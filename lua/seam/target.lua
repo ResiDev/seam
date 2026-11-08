@@ -58,11 +58,16 @@ end
 function M.parse(s)
   s = vim.trim(s or '')
   local what, view, display = s, nil, nil
-  -- the last '@' starts the view, unless what follows is a path's (@scope/pkg.ts)
+  -- the last '@' starts the view, unless what follows is a path's: a file
+  -- (@scope/pkg.ts), or a folder (packages/@scope/utils) when the word
+  -- after an '@' that starts a folder's name is no view's
   local at = s:match '^.*()@'
   if at then
     local tail = s:sub(at + 1)
     local v, d = tail:match '^(%a*)/?(%a*)$'
+    if v and s:sub(at - 1, at - 1) == '/' and not vim.tbl_contains(M.VIEWS, v) then
+      v = nil
+    end
     if v then
       what, view, display = s:sub(1, at - 1), v, d ~= '' and d or nil
     end
@@ -198,12 +203,13 @@ local function names_in(m, path)
   end, list)
 end
 
--- where a file or folder's path is, or why it is not
+-- where a file or folder's path is, or why it is not; whatever the lens
+-- hides, as M.hidden says
 local function find_path(m, path)
   if index.is_test(path) then
     return nil, path .. " is a test: seam's tree leaves tests out"
   end
-  local files = outline.files(m)
+  local files = outline.files(m, true)
   if files[path] then
     return 'file'
   end
@@ -246,6 +252,11 @@ function M.resolve(m, t)
     local e = f and f.decls[1]
     if not e then
       return nil, ('no type %s in the repo; nearest: %s'):format(w.name, nearest(w.name, sorted_keys(m.flows), 3))
+    elseif #f.decls > 1 then
+      local paths = vim.tbl_map(function(d)
+        return d.path .. ':' .. w.name
+      end, f.decls)
+      return nil, ('%d types are named %s: write %s'):format(#paths, w.name, either(paths))
     end
     at = { kind = 'type', path = e.path, name = w.name }
   elseif w.kind == 'path' then
@@ -299,6 +310,27 @@ function M.resolve(m, t)
     end
   end
   return at
+end
+
+--- Why the lens keeps `at` out of the tree, nil when it does not: a link
+--- resolves whatever the lens hides, the lens is the reader's.
+---@param m table the model shown, its lens applied
+---@param at seam.TargetAt
+---@return string|nil why
+function M.hidden(m, at)
+  local c = at.contract
+  if c and not vim.tbl_contains(m.contracts, c) then
+    return ('the lens hides %s (%s); L to see it'):format(c.name, c.path)
+  end
+  local shown
+  if at.kind == 'dir' then
+    shown = outline.files_under(m, at.path) > 0
+  else
+    shown = outline.files(m)[at.path] or not outline.files(m, true)[at.path]
+  end
+  if not shown then
+    return ('the lens hides %s; L to see it'):format(at.path)
+  end
 end
 
 --- What `/` holds for a target that does not resolve.

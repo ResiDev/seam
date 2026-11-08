@@ -7,6 +7,8 @@
 -- declarations naming it; and each name taken from a library, a package from
 -- outside the repo, with every place it is named.
 local repo, out = arg[1], arg[2]
+-- the format seam.index reads, from the plugin this script is in
+local FORMAT = dofile(vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h') .. '/lua/seam/format.lua')
 local site = vim.fn.stdpath 'data' .. '/site/parser/'
 local function add_lang(lang)
   local ok, found = pcall(vim.treesitter.language.add, lang)
@@ -403,7 +405,12 @@ for _, path in ipairs(files) do
       _decl = decl,
       _range = { decl:range() },
     }
-    f.exports[name] = e
+    -- `const Status = {…}; type Status = …`: the value keeps the name, as
+    -- in remember, so a use of it is the value's whichever comes first
+    local was = f.exports[name]
+    if not (was and (kind == 'type' or kind == 'interface') and was.kind ~= 'type' and was.kind ~= 'interface') then
+      f.exports[name] = e
+    end
     EXPORTS[e.id] = e
     LIST[#LIST + 1] = e
   end
@@ -740,12 +747,30 @@ for path, f in pairs(F) do
   end
   local own = {} -- same-file top-level names -> the export, or where it is declared
   for name, t in pairs(f.top) do
-    own[name] = f.exports[name] or { id = path .. ':' .. t.line .. ':' .. name, kind = t.kind, path = path }
+    local e = f.exports[name]
+    -- the export when it is this declaration, not a type of its name
+    own[name] = e and e.line == t.line and e or { id = path .. ':' .. t.line .. ':' .. name, kind = t.kind, path = path }
   end
+  -- row -> the top-level declarations on it, { id, span }
   local at_row = {}
   for name, t in pairs(f.top) do
     for r = t.span[1], t.span[3] do
-      at_row[r] = own[name].id
+      at_row[r] = at_row[r] or {}
+      table.insert(at_row[r], { id = own[name].id, span = t.span })
+    end
+  end
+  -- the top-level declaration holding row `r`, column `c`: by the row
+  -- alone unless several share it, `export const a = x, b = y`
+  local function held_by(r, c)
+    local list = at_row[r]
+    if not list or #list == 1 then
+      return list and list[1].id
+    end
+    for _, h in ipairs(list) do
+      local sp = h.span
+      if (r > sp[1] or c >= sp[2]) and (r < sp[3] or c < sp[4]) then
+        return h.id
+      end
     end
   end
 
@@ -791,7 +816,7 @@ for path, f in pairs(F) do
       nuses = nuses + 1
     end
     if hit and NAMED[hit.kind] and not excluded(node) then
-      local by = at_row[(node:start())]
+      local by = held_by(node:start())
       if by and by ~= hit.id then
         USERS[hit.id] = USERS[hit.id] or {}
         USERS[hit.id][by] = true
@@ -958,7 +983,7 @@ table.sort(NODES, function(a, b)
 end)
 fh:write(vim.json.encode {
   source = 'treesitter',
-  version = 9,
+  version = FORMAT,
   repo = repo,
   ms = timing,
   packages = pkgs,

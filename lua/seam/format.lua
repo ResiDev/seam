@@ -1,0 +1,11 @@
+-- The treesitter index's format, written by scripts/extract.lua and read
+-- by seam.index, one number for both: 3 adds the call graph, `nodes` and
+-- their calls; 4 the names taken from libraries, `libs`, and where each is
+-- named; 5 a library known by the repo's dependencies, not its tsconfig
+-- paths; 6 each library use outside a function the top-level declaration
+-- holding it, `top`; 7 else the title of the test holding it; 8 each
+-- top-level value its own node, `kind = 'value'`, with what it calls; 9
+-- each value's and type's `users`, the declarations at a file's top naming
+-- it; 10 a value and a type of one name, the value's users, and two
+-- declarations on one row each their own.
+return 10

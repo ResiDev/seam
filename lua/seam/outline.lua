@@ -154,11 +154,12 @@ function M.listed(m, path, shows)
 end
 
 --- Every file the tree holds, path -> true: those with a function or an
---- export, no test, through the lens.
+--- export, no test, through the lens unless `all`.
 ---@param m table
+---@param all? boolean
 ---@return table<string, true>
-local function files(m)
-  local top = graph.visible(m, 'top')
+local function files(m, all)
+  local top = graph.visible(not all and m or nil, 'top')
   local out = {}
   local function add(path)
     if not out[path] and not index.is_test(path) and top(path) then
@@ -284,7 +285,7 @@ function M.fan(m)
     local top, up = graph.visible(m, 'top'), graph.visible(m, 'up')
     for id, n in pairs(g.nodes) do
       if n.kind ~= 'module' and not n.test then
-        fan[id] = { used = n.kind == 'value' and #M.users(m, id, up) or M.used_by(g, id, up), calls = #data.calls(m, id) }
+        fan[id] = { used = M.used(m, id, up), calls = #data.calls(m, id) }
       end
     end
     local into, outof, dirs = {}, {}, {}
@@ -440,6 +441,27 @@ function M.users(m, id, visible)
     end
   end
   return out
+end
+
+--- How many use the node or type `id`: a function's callers (M.used_by),
+--- a value's or a type's users (M.users), as `visible` lets them.
+---@param m table
+---@param id string a node's id, or a type's as M.type_id says
+---@param visible fun(path: string): boolean
+---@return integer
+function M.used(m, id, visible)
+  local n = m.graph and m.graph.nodes[id]
+  if n and n.kind ~= 'value' then
+    return M.used_by(m.graph, id, visible)
+  end
+  return #M.users(m, id, visible)
+end
+
+--- What those are to a node: a value is used, a function called.
+---@param node table
+---@return 'used by'|'called by'
+function M.use_word(node)
+  return node.kind == 'value' and 'used by' or 'called by'
 end
 
 --- The id the index knows the type `name` declared in `path` by.

@@ -369,7 +369,10 @@ run/
   A type's: the functions, values and types naming it, and no calls
   (decided 2026-11-07, `design/mocks/tree17-used.png`); who names a value
   or type is the index's `users`, each use in the repo, its own file too,
-  held by the declaration at a file's top it sits in. A file's or a
+  held by the declaration at a file's top it sits in, by its column when
+  one row holds several; a value and a type of one name (`const Status`,
+  `type Status`) share the value's (format 10). A class, not in `users`,
+  counts the uses the server found in `/`. A file's or a
   folder's: the functions outside it that call into it, or name its values
   and types, and those outside it that it calls, a call inside it not
   counted.
@@ -1306,8 +1309,11 @@ display := one of that view's displays for that row (Map: folder, type, library;
 
 `src/store.ts:save@Map`, `type:Card@Map/type`, `src/billing/@Map/library`,
 `src/store.ts`. A path is from the repo's root; a name is the tree's, found
-as `here` finds a word in that file, but only one declared there. No view,
-the view seam has chosen. `seam.target` parses the string once and
+as `here` finds a word in that file, but only one declared there. A type
+two files declare is written by its file, `src/a.ts:Card`; `type:Card`
+says so and names both. An `@` starting a folder's name is the path's
+(`packages/@scope/utils`) unless a view's name follows it. No view, the
+view seam has chosen, never the view you came from. `seam.target` parses the string once and
 resolves it against a model; neither touches the open state. `check` reads
 the repo's treesitter index from disk (`index.peek`, kept per repo until
 its files change, no lens: what the lens hides is the reader's choice, not
@@ -1315,10 +1321,13 @@ a wrong link), so it runs headless and while seam shows another repo; no
 index, or an older one, says to open it with `:Seam` once. Its whys say
 what is wrong and what is near: `src/store.ts has no function, value or contract
 named sav; it has save, load, …`, `a type's Map has no display 'library':
-folder or type`. `show` starts seam on the repo, sets the view and display,
-then the row (a type in the pane, its file's row under it), the pane drawn
-at once; one that does not resolve, or the lens hides, says why and leaves
-the tree's `/` holding its name. It adds no screen: it opens the existing
+folder or type`. `show` resolves as `check` does, on the treesitter index
+whatever source `S` shows, then asks the lens; typed in seam's tab it is
+the repo seam shows. It lands in one step (`screen_tree.land`): the view
+and display, then the row (a type in the pane, its file's row under it),
+`gc` let go when the row did not change, the pane drawn at once; one that
+does not resolve, or the lens hides, says why and leaves the tree's `/`
+holding its name. It adds no screen: it opens the existing
 ones in a given state.
 
 **Prototype: the view you came from** (2026-11-07, unmocked, the head's
@@ -1337,8 +1346,11 @@ it be, `<Tab>` away gives the window back seam's buffer. Neovim's own
 window options per buffer do the rest: the buffer comes with its window's
 options (numbers, wrap, its status line) and seam's pane gets its own back.
 `<C-w>l` goes into it (from the pane's head on), `<C-w>h` back; seam maps
-nothing in it. Wiped, its tab goes; shown in the pane then, Neovim closes
-the pane's window with it and the screen is laid out again.
+nothing in it. Its status line in the pane is seam's, set for it in that
+window only; Neovim keeps that with the buffer, so it gets its own back
+when it leaves the pane, `<Tab>` away, `q`, or the window closed. Wiped or
+deleted (`:bd`), its tab goes; shown in the pane then, Neovim closes the
+pane's window with it and the screen is laid out again.
 
 ## Code layout
 
@@ -1349,6 +1361,7 @@ lua/seam/
   target.lua        a link's target: the string parsed, then resolved in a model to a row, its view and display, or why not
   state.lua         the one table every screen reads: repo, models, tab, windows, what is shown
   index.lua         the model from a source's JSON, the lens applied, its types hung on, where indexes live, indexing
+  format.lua        the treesitter index's format, one number for extract.lua and index.lua
   theme.lua         highlight groups, hues
   lens.lua          the lens: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar

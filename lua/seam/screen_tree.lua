@@ -174,15 +174,19 @@ local function press(k)
   end
 end
 
---- Show the repo type `name` in the pane, its Types view (or `view`), the
---- tree's cursor where it was; the next move of it shows its row again.
+--- Show the repo type `name` in the pane, the one declared in `path` when
+--- several are, its Types view (or `view`), the tree's cursor where it
+--- was; the next move of it shows its row again.
 ---@param name string
 ---@param view? string
+---@param path? string
 ---@return boolean found
-function M.show_type(name, view)
+function M.show_type(name, view, path)
   local m = index.model()
   local f = valid() and m.flows and m.flows[name]
-  local e = f and f.decls[1]
+  local e = f and (vim.iter(f.decls):find(function(d)
+    return d.path == path
+  end) or f.decls[1])
   if not e then
     return false
   end
@@ -190,13 +194,38 @@ function M.show_type(name, view)
     row = { kind = 'type', key = 'type:' .. name, name = name, path = e.path, line = e.line, end_line = e.end_line, decl_kind = e.kind },
     at = api.nvim_win_get_cursor(st.owin.tree)[1],
   }
-  if view and require('seam.views').has(st.ptype.row, view) then
-    st.view.aside = view
-  else
-    st.view.at, st.view.aside = view or 'Types', nil
-  end
+  views.choose(st.view, view or 'Types')
   moved()
   return true
+end
+
+--- Land on `at`, a place as seam.target finds it, in `view` and its
+--- `display` as views.choose takes them: its row shown where it lives,
+--- drawn once, and a type in the pane over its file's row. False when the
+--- tree has no row for it.
+---@param at seam.TargetAt
+---@param view? string
+---@param display? string|false
+---@return boolean found
+function M.land(at, view, display)
+  st.outline = st.outline or outline.new()
+  st.view = st.view or views.new()
+  st.ptype = nil
+  views.choose(st.view, view, display)
+  layout()
+  local m = index.model()
+  -- a function the source shown has no node for (S): its file
+  local found = outline.reveal(m, st.outline, at.id or at.path) or (at.id ~= nil and outline.reveal(m, st.outline, at.path))
+  M.redraw(not found)
+  -- asked for, it shows though nothing in it changed: gc lets go
+  if found and st.outline.only_changed and not outline.find(st.orows, st.outline.cursor) then
+    st.outline.only_changed = nil
+    M.redraw(false)
+  end
+  if at.kind == 'type' then
+    return M.show_type(at.name, view, at.path)
+  end
+  return found
 end
 
 --- Back from a type shown in the pane to the tree's row, drawn now:
@@ -250,8 +279,7 @@ function M.search(query, on)
   local top, up = graph.visible(m, 'top'), graph.visible(m, 'up')
   for id, n in pairs(g and g.nodes or {}) do
     if n.kind ~= 'module' and not n.test and top(n.path) then
-      local used = n.kind == 'value' and #outline.users(m, id, up) or outline.used_by(g, id, up)
-      items[#items + 1] = { id = id, name = n.name, used_by = used }
+      items[#items + 1] = { id = id, name = n.name, used_by = outline.used(m, id, up) }
       nodes[id] = n
     end
   end
@@ -266,7 +294,8 @@ function M.search(query, on)
     if e and top(e.path) and not index.is_test(e.path) then
       local id = 'type:' .. name
       local tid = outline.type_id(m, e.path, name)
-      items[#items + 1] = { id = id, name = name, used_by = tid and #outline.users(m, tid, up) or 0 }
+      -- a class has no users in the index: the server's count of its uses
+      items[#items + 1] = { id = id, name = name, used_by = tid and outline.used(m, tid, up) or e.nusers or 0 }
       nodes[id] = { kind = 'type', name = name, path = e.path, line = e.line }
     end
   end

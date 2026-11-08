@@ -49,6 +49,8 @@ eq(parse 'src/billing/@Map/library', { what = { kind = 'path', path = 'src/billi
 eq(parse 'src/store.ts', { what = { kind = 'path', path = 'src/store.ts' } }, 'a file, its view as seam picks it')
 eq(parse './src/store.ts:$save', { what = { kind = 'name', path = 'src/store.ts', name = '$save' } }, 'a ./ and a $ in a name')
 eq(parse 'packages/@scope/pkg.ts:save', { what = { kind = 'name', path = 'packages/@scope/pkg.ts', name = 'save' } }, "an @ in a path is the path's")
+eq(parse 'packages/@scope/utils', { what = { kind = 'path', path = 'packages/@scope/utils' } }, "an @ starting a folder's name is the path's")
+eq(parse 'packages/@scope/utils@Map', { what = { kind = 'path', path = 'packages/@scope/utils' }, view = 'Map' }, 'a folder of a scope, its Map')
 
 says(parse '', { 'empty' }, 'nothing')
 says(parse '@Map', { 'empty' }, 'a view of nothing')
@@ -110,6 +112,16 @@ else
   vim.fn.writefile({ '{"version":3,"exports":[],"nodes":[]}' }, index.dir(old) .. '/treesitter.json')
   says(seam.check('src/a.ts', old), { 'older than it reads', ':Seam once' }, 'a repo indexed by an older seam')
   vim.fn.delete(index.dir(old), 'rf')
+
+  -- the lens is the reader's: a file it hides resolves, and hidden says why
+  -- the tree has no row for it
+  local tg, lens = require 'seam.target', require 'seam.lens'
+  local lm = index.read(index.dir(repo) .. '/treesitter.json')
+  lens.apply({ rules = { { path = dir .. '/', cols = lens.all 'hide' } } }, lm)
+  local at = tg.resolve(lm, (tg.parse(file)))
+  eq(at and at.kind, 'file', 'a file the lens hides resolves')
+  says(at and tg.hidden(lm, at), { 'the lens hides ' .. file, 'L to see it' }, 'and hidden says the lens keeps it out')
+  eq(at and tg.hidden(m, at), nil, 'with no lens it is shown')
 
   eq({ st.root, next(st.models), st.view, st.tab }, {}, "checking leaves seam's state alone")
   local t = vim.uv.hrtime()

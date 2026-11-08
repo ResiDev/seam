@@ -304,6 +304,32 @@ function M.aside(row, sv, name)
   return true
 end
 
+--- Land on the view called `name`: a tab chosen, a view aside shown over
+--- the tabs; on `display` when given, its first when false, the one used
+--- last when nil. With no name the tab chosen stays, unless it is the view
+--- you came from: you land on what you asked for, not on it.
+---@param sv seam.ViewState
+---@param name? string
+---@param display? string|false
+function M.choose(sv, name, display)
+  if not name then
+    local at = find(M.list, sv.at)
+    if at and at.holds then
+      sv.at = M.list[1].name
+    end
+    return
+  end
+  local v = assert(find(M.list, name), name)
+  if v.tab then
+    sv.at, sv.aside = name, nil
+  else
+    sv.aside = name
+  end
+  if display ~= nil then
+    sv.display[name] = display or nil
+  end
+end
+
 --- The view's next display, or the one before. False when it has one.
 ---@param row seam.ORow|nil
 ---@param sv seam.ViewState

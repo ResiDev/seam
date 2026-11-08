@@ -1,4 +1,4 @@
-# make check: the formatting, here's, the types', the Types view's, the outline's, the names', what changed's, the Map's, the package lookups' and the targets' specs,
+# make check: the formatting, here's, the types', the Types view's, the outline's, the names', what changed's, the Map's, the package lookups', the targets', the held buffer's and the extractor's specs,
 # then every screen driven through its keys on a real repo (SEAM_REPO, the
 # lab's excalidraw copy by default).
 STYLUA ?= $(HOME)/.local/share/nvim/mason/bin/stylua
@@ -23,6 +23,7 @@ spec:
 	nvim --headless --clean -l tests/lookup.lua
 	nvim --headless --clean -l tests/target.lua
 	nvim --headless --clean -l tests/held.lua
+	nvim --headless --clean -l tests/extract.lua
 
 test: spec
 	SEAM_REPO=$(SEAM_REPO) SEAM_MAX=$(SEAM_MAX) nvim --headless -c 'luafile tests/check.lua'

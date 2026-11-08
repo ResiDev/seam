@@ -240,7 +240,7 @@ local function side_labels(x, m)
   if x.kind == 'type' then
     return { 'made by', 'taken by' }
   end
-  return { 'calls', x.kind == 'fn' and m.graph.nodes[x.id].kind == 'value' and 'used by' or 'called by' }
+  return { 'calls', x.kind == 'fn' and outline.use_word(m.graph.nodes[x.id]) or 'called by' }
 end
 
 -- folder with T off: today's both ways, names only, each side by folder
@@ -578,7 +578,7 @@ function M.draw(out, x, m, display, ctx)
   end
   local top, bottom = sides(x, m)
   if #top == 0 and #bottom == 0 then
-    local value = x.kind == 'fn' and m.graph.nodes[x.id].kind == 'value'
+    local value = x.kind == 'fn' and outline.use_word(m.graph.nodes[x.id]) == 'used by'
     out[#out + 1] = row():add(value and ' nothing uses it and it calls nothing' or ' nothing calls it and it calls nothing', 'SeamLabel')
     return
   end
@@ -614,11 +614,15 @@ function M.count(m, x)
     return nil
   end
   if x.kind == 'fn' then
-    if m.graph.nodes[x.id].kind == 'value' then
-      return ('used by %d, calls %d'):format(#outline.users(m, x.id, graph.visible(m, 'up')), #data.calls(m, x.id))
+    local node = m.graph.nodes[x.id]
+    local n
+    if node.kind == 'value' then
+      n = #outline.users(m, x.id, graph.visible(m, 'up'))
+    else
+      local callers, tests = data.callers(m, x.id)
+      n = #callers + #tests
     end
-    local callers, tests = data.callers(m, x.id)
-    return ('called by %d, calls %d'):format(#callers + #tests, #data.calls(m, x.id))
+    return ('%s %d, calls %d'):format(outline.use_word(node), n, #data.calls(m, x.id))
   elseif x.kind == 'type' then
     local makers, takers = data.flow(m, x.name)
     return ('made by %d, taken by %d'):format(#makers, #takers)

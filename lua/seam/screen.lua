@@ -244,6 +244,16 @@ function M.show(c)
   tree_screen.show(type(c) == 'table' and target_of(c) or c)
 end
 
+--- Start over on the tree, landed on `at` (seam.screen_tree.land).
+---@param at seam.TargetAt
+---@param view? string
+---@param display? string
+---@return boolean found
+function M.land(at, view, display)
+  st.code = nil
+  return tree_screen.land(at, view, display)
+end
+
 ---------------------------------------------------------------- types
 
 --- The types landed while seam was open: the screen shown drawn again with them.
@@ -313,6 +323,11 @@ end
 function M.close()
   require('seam.lookup').stop()
   if st.tab and api.nvim_tabpage_is_valid(st.tab) then
+    -- the buffer held leaves the pane with its own status line
+    local w = require('seam.pane').wins()
+    if w then
+      require('seam.views.held').hide(w.pane)
+    end
     if #api.nvim_list_tabpages() > 1 then
       api.nvim_set_current_tabpage(st.tab)
       vim.cmd 'tabclose'

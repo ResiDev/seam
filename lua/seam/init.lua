@@ -12,7 +12,11 @@ M.lens_changed = screen.lens_changed
 M.open_lens = screen.open_lens
 M.close = screen.close
 
+-- the repo of the buffer you are in; in seam's tab, the one seam shows
 local function repo_root()
+  if st.root and st.tab and api.nvim_get_current_tabpage() == st.tab then
+    return st.root
+  end
   local buf = api.nvim_buf_get_name(0)
   return vim.fs.root(buf ~= '' and buf or vim.fn.getcwd(), { '.git', 'package.json' }) or vim.fn.getcwd()
 end
@@ -63,9 +67,8 @@ function M.start(root, opts)
   opts = opts or {}
   local buf = opts.from or arriving()
   if buf then
-    -- you land on what you asked for, not on where you came from
-    if st.view and st.view.at == require('seam.views.held').NAME then
-      st.view.at = 'Code'
+    if st.view then
+      require('seam.views').choose(st.view)
     end
     M.hold(buf)
   end
@@ -129,10 +132,11 @@ function M.here(how)
   M.start(root, {
     after = function()
       local m = index.model()
+      local tree = require 'seam.screen_tree'
       if how == 'types' then
         screen.show(path)
-        if not require('seam.screen_tree').show_type(word) then
-          require('seam.screen_tree').search(word)
+        if not tree.show_type(word, nil, path) then
+          tree.search(word)
         end
         return
       end
@@ -143,19 +147,13 @@ function M.here(how)
       -- several, or nothing: the / picker holding the word
       local function pick()
         screen.show()
-        require('seam.screen_tree').search(word)
+        tree.search(word)
       end
       -- a page is the row's Map now, its callers under it, and so is called by
-      local function used_by()
-        if how == 'page' or how == 'called_by' then
-          st.view = st.view or require('seam.views').new()
-          st.view.aside = 'Map'
-        end
-      end
+      local view = (how == 'page' or how == 'called_by') and 'Map' or nil
       -- the tree on a function, and for calls its code screen over it
       local function fn(node)
-        used_by()
-        screen.show(node.id)
+        screen.land({ kind = 'fn', id = node.id, path = node.path }, view)
         if how == 'calls' then
           require('seam.screen_code').open { kind = 'fn', id = node.id }
         end
@@ -163,8 +161,9 @@ function M.here(how)
       local c = r.contract
       if c then
         local node = m.graph and m.graph.nodes[c.id]
-        if not vim.tbl_contains(m.contracts, c) then
-          say('the lens hides ' .. c.name .. ' (' .. c.path .. '); L to see it')
+        local no = require('seam.target').hidden(m, { kind = 'file', path = c.path, contract = c })
+        if no then
+          say(no)
           return pick()
         end
         if node then
@@ -172,12 +171,9 @@ function M.here(how)
         elseif how == 'calls' then
           say(c.name .. ' is not a function, component or class: its contract')
         end
-        used_by()
-        screen.show(c)
         -- a type has no row: it shows in the pane, its file's row under it
-        if (how == 'page' or how == 'called_by') and m.flows and m.flows[c.name] then
-          require('seam.screen_tree').show_type(c.name, 'Map')
-        end
+        local ty = view and m.flows and m.flows[c.name]
+        screen.land({ kind = ty and 'type' or 'file', path = c.path, name = c.name }, view)
       elseif r.node and not r.node.test then
         fn(r.node)
       elseif r.candidates then
@@ -237,38 +233,21 @@ function M.show(target, opts)
   M.start(opts.root, {
     from = opts.from,
     after = function()
-      local m = index.model()
-      local tree = require 'seam.screen_tree'
       local function pick(msg)
         vim.notify('seam: ' .. msg, vim.log.levels.WARN)
         screen.show()
-        tree.search(tg.query(t))
+        require('seam.screen_tree').search(tg.query(t))
       end
-      local at, no = tg.resolve(m, t)
-      if not at then
+      -- resolved as check does, on the treesitter index whatever source S shows
+      local rm = st.models.treesitter or index.model()
+      local at, no = tg.resolve(rm, t)
+      no = no or tg.hidden(rm, at)
+      if no then
         return pick(no)
       end
-      local c = at.contract
-      if c and not vim.tbl_contains(m.contracts, c) then
-        return pick('the lens hides ' .. c.name .. ' (' .. c.path .. '); L to see it')
-      end
-      st.view = st.view or require('seam.views').new()
-      if t.view == 'Map' then
-        st.view.aside = 'Map'
-      elseif t.view then
-        st.view.at, st.view.aside = t.view, nil
-      end
       -- a view named without a display opens on its first, not the last one used
-      if t.view then
-        st.view.display[t.view] = t.display
-      end
-      screen.show()
-      -- a type has no row: it shows in the pane, its file's row under it
-      local shown = tree.reveal(at.id or at.path)
-      if at.kind == 'type' then
-        tree.show_type(at.name, t.view)
-      elseif not shown then
-        return pick('the lens hides ' .. at.path .. '; L to see it')
+      if not screen.land(at, t.view, t.display or false) then
+        return pick(at.path .. ' has no row in the tree')
       end
       -- drawn now, not once the cursor rests: no key follows to wake it
       require('seam.pane').flush()

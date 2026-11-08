@@ -114,7 +114,7 @@ local function show_in_tree(it)
   end
   if it.kind == 'type' then
     local at = api.nvim_win_get_cursor(require('seam.pane').wins().pane)
-    if scr.show_type(it.name, 'Map') then
+    if scr.show_type(it.name, 'Map', it.path) then
       st.ptype.pane_at = at
     end
   else
