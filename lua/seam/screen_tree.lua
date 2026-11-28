@@ -474,6 +474,13 @@ local function tree_keys(buf)
     S().ask_changes()
   end, o(buf))
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
+  vim.keymap.set('n', 'gb', function()
+    if st.batch then
+      require('seam.screen_batch').show()
+    else
+      require('seam').batch(nil, { root = st.root })
+    end
+  end, o(buf))
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'
   end, o(buf))

@@ -223,13 +223,26 @@ end
 ---@param out table[]
 ---@param row seam.ORow
 ---@param m table
-function M.draw(out, row, m)
+---@param _? string
+---@param ctx? seam.ViewCtx
+function M.draw(out, row, m, _, ctx)
   local path, s, e, nodes = M.span(row, m)
   if e < s then
     out[#out + 1] = draw.row():add(' nothing to read here', 'SeamLabel')
     return
   end
+  local start_idx = #out + 1
   M.lines(out, m, path, s, e, nodes)
+  local st = require 'seam.state'
+  if st.batch and st.batch.tour then
+    local fo = require('seam.screen_batch').fold_opts()
+    require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
+      width = ctx and ctx.width or 80,
+      indent = '      ',
+      fold_level = fo.fold_level,
+      folded = fo.folded,
+    })
+  end
 end
 
 return M

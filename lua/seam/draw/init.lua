@@ -126,7 +126,11 @@ function M.put(buf, rows)
     end
     for _, v in ipairs(r.virt or {}) do
       if v[1] <= #lines[i] then
-        api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], { virt_text = { { v[2], v[3] or 'SeamVirt' } }, virt_text_pos = 'inline' })
+        local opts = { virt_text = { { v[2], v[3] or 'SeamVirt' } }, virt_text_pos = v[4] or 'inline' }
+        if v[5] then
+          opts.priority = v[5]
+        end
+        api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], opts)
       end
     end
     if r.line_hl then

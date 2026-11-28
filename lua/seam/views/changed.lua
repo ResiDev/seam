@@ -417,14 +417,35 @@ function M.draw(out, x, m, display, ctx)
   end
   local path, name = subject(m, x)
   if not name then
-    return file_rows(out, C, path, fold)
+    local start_idx = #out + 1
+    file_rows(out, C, path, fold)
+    if st.batch and st.batch.tour then
+      local fo = require('seam.screen_batch').fold_opts()
+      require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
+        width = ctx and ctx.width or 80,
+        indent = '       ',
+        fold_level = fo.fold_level,
+        folded = fo.folded,
+      })
+    end
+    return
   end
   local items, ka, kb, a0, b0 = M.decl_items(C, path, name, fold)
   if not items then
     out[#out + 1] = row():add(' its own lines are the same at both ends', 'SeamLabel')
     return
   end
+  local start_idx = #out + 1
   M.lines(out, items, ka, kb, path, a0, b0)
+  if st.batch and st.batch.tour then
+    local fo = require('seam.screen_batch').fold_opts()
+    require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
+      width = ctx and ctx.width or 80,
+      indent = '       ',
+      fold_level = fo.fold_level,
+      folded = fo.folded,
+    })
+  end
 end
 
 return M
