@@ -147,8 +147,33 @@ end
 
 ---------------------------------------------------------------- the lines
 
+-- True when `spans` cover all non-whitespace bytes of `text` (a wholly added/replaced line,
+-- where painting word-diff bg over the entire text just adds visual glare & jagged wrap edges).
+local function whole_line(text, spans)
+  if not (text and spans and #spans > 0) then
+    return false
+  end
+  local first_nb = text:find '%S'
+  if not first_nb then
+    return true
+  end
+  local last_nb = #text - #(text:match '%s*$' or '')
+  local covered = 0
+  for _, s in ipairs(spans) do
+    local lo = math.max(s[1], first_nb - 1)
+    local hi = math.min(s[2], last_nb)
+    if hi > lo then
+      covered = covered + (hi - lo)
+    end
+  end
+  return covered >= (last_nb - first_nb + 1)
+end
+
 -- the bytes of `spans` on row `r`, its line starting at byte `start`, lit with `hl`
-local function lit(r, start, spans, hl)
+local function lit(r, start, spans, hl, text)
+  if whole_line(text, spans) then
+    return
+  end
   for _, s in ipairs(spans or {}) do
     r.h[#r.h + 1] = { start + s[1], start + s[2], hl, 200 }
   end
@@ -169,7 +194,7 @@ function M.del_row(text, spans, indent, at, change)
   local start = r.b
   r:add(text, 'SeamDiffDeleteFg')
   r.bg = 'SeamDiffDelete'
-  lit(r, start, spans, 'SeamDiffDeleteText')
+  lit(r, start, spans, 'SeamDiffDeleteText', text)
   return r
 end
 
@@ -180,7 +205,7 @@ end
 ---@param spans integer[][]|nil
 function M.add_lit(r, start, spans)
   r.bg = 'SeamDiffAdd'
-  lit(r, start, spans, 'SeamDiffAddText')
+  lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
 end
 
 --- Rows of laid-out lines: an added or unchanged line numbered, as code;
