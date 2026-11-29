@@ -182,6 +182,16 @@ end
 ---@return seam.Place|nil
 function M.at(buf, lnum, col)
   local meta = (metas[buf] or {})[lnum] or {}
+  if meta.refs and #meta.refs > 0 then
+    for _, rf in ipairs(meta.refs) do
+      if col >= rf.s and col < rf.e then
+        local t = rf.targets and rf.targets[1]
+        if t and t.path then
+          return { path = t.path, line = t.line or 1, name = t.name }
+        end
+      end
+    end
+  end
   if meta.at ~= nil then
     return meta.at or nil
   end
@@ -189,6 +199,19 @@ function M.at(buf, lnum, col)
   for _, c in ipairs(spans) do
     if col >= c[4] and col < c[4] + c[5] then
       return span_place(c, col)
+    end
+  end
+  if meta.refs and #meta.refs > 0 then
+    local best, best_d = nil, math.huge
+    for _, rf in ipairs(meta.refs) do
+      local d = col < rf.s and (rf.s - col) or (col - (rf.e - 1))
+      if d < best_d then
+        best, best_d = rf, d
+      end
+    end
+    local t = best and best.targets and best.targets[1]
+    if t and t.path then
+      return { path = t.path, line = t.line or 1, name = t.name }
     end
   end
   if meta.kind == 'file' and meta.path then

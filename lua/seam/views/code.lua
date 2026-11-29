@@ -231,14 +231,25 @@ function M.draw(out, row, m, _, ctx)
     out[#out + 1] = draw.row():add(' nothing to read here', 'SeamLabel')
     return
   end
+  local st = require 'seam.state'
+  local batch = st.batch and st.batch.tour and require 'seam.batch' or nil
+  local fo = batch and require('seam.screen_batch').fold_opts() or nil
+  local w = ctx and ctx.width or 80
+  if batch then
+    for _, pr in ipairs(batch.prose_banner_rows(st.batch.tour, path, { s, e }, w, fo.notes_folded)) do
+      out[#out + 1] = pr
+    end
+  end
   local start_idx = #out + 1
   M.lines(out, m, path, s, e, nodes)
-  local st = require 'seam.state'
-  if st.batch and st.batch.tour then
-    local fo = require('seam.screen_batch').fold_opts()
-    require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
-      width = ctx and ctx.width or 80,
+  if batch then
+    batch.splice_code_rows(out, start_idx, path, st.batch.tour, {
+      width = w,
       indent = '      ',
+      range = { s, e },
+      show_notes = true,
+      notes = batch.notes_for_file(st.batch.tour, path, { s, e }),
+      notes_folded = fo.notes_folded,
       fold_level = fo.fold_level,
       folded = fo.folded,
     })

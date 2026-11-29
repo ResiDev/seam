@@ -337,8 +337,18 @@ end
 ---@param back string the window `<Esc>` goes back to, its word
 ---@return table row, table pane, table seam
 function M.hints(back)
+  local w = M.wins()
+  local cur_meta = (w and api.nvim_win_is_valid(w.pane)) and draw.meta(st.obuf.pane, api.nvim_win_get_cursor(w.pane)[1]) or {}
+  if cur_meta.kind == 'thread' and cur_meta.comment_id then
+    return { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { 'za', 'fold' } },
+      { { ']t [t', 'thread' }, { 'gr', 'review' } },
+      { { '<Esc>', back }, 'q' }
+  end
   local x = M.subject()
   local row = require('seam.map.keys').hints()
+  if cur_meta.kind == 'code' then
+    row[#row + 1] = { 'c', 'thread' }
+  end
   local lv = require('seam.foot').next_level()
   if lv then
     row[#row + 1] = { '=', lv }
@@ -444,12 +454,221 @@ function M.keys(buf)
       require('seam.screen_code').back(vim.v.count1)
     end
   end, o(buf))
-  -- the Map's keys; elsewhere h and l move as they do
+  -- the Map's keys; elsewhere h and l move as they do; J on a thread row opens it full-screen
   local mk = require 'seam.map.keys'
   for _, k in ipairs { 'l', 'h', 'T', 'J' } do
     vim.keymap.set('n', k, function()
+      if k == 'J' then
+        local w = M.wins()
+        local cur = w and api.nvim_win_get_cursor(w.pane)[1] or nil
+        local m = cur and draw.meta(st.obuf.pane, cur) or {}
+        if m.kind == 'thread' and m.comment_id then
+          require('seam.screen_batch').open_thread(m.comment_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
+          return
+        end
+      end
       if not mk.key(k) and (k == 'l' or k == 'h') then
         vim.cmd('normal! ' .. vim.v.count1 .. k)
+      end
+    end, o(buf))
+  end
+
+  -- Inline review threads inside Seam Tree's right Code pane
+  local function pane_file()
+    local x = M.subject()
+    if not x then
+      return nil
+    end
+    if x.path then
+      return x.path
+    end
+    if x.id then
+      local g = index.model().graph
+      return g and g.nodes[x.id] and g.nodes[x.id].path or nil
+    end
+    return nil
+  end
+  vim.keymap.set('n', '<CR>', function()
+    local w = M.wins()
+    local cur = w and api.nvim_win_get_cursor(w.pane)[1] or nil
+    local m = cur and draw.meta(st.obuf.pane, cur) or {}
+    if m.kind == 'thread' and m.comment_id then
+      require('seam.screen_batch').open_thread(m.comment_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'gr', function()
+    require('seam.screen_batch').open_from_seam(st.screen)
+  end, o(buf))
+  vim.keymap.set('n', 'gR', function()
+    require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })
+  end, o(buf))
+  vim.keymap.set('n', 'c', function()
+    local w = M.wins()
+    if not w then
+      return
+    end
+    local sb = require 'seam.screen_batch'
+    local pf = pane_file()
+    sb.ensure_active_review(function()
+      local _, anchor, cur = sb.target_at(w.pane, st.obuf.pane, pf)
+      if not (anchor and anchor.file) then
+        vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
+        return
+      end
+      sb.compose_inline(w.pane, st.obuf.pane, { force_new = true, anchor = anchor, anchor_row = cur })
+    end)
+  end, o(buf))
+  vim.keymap.set('x', 'c', function()
+    local w = M.wins()
+    if not w then
+      return
+    end
+    local v1 = vim.fn.line 'v'
+    local v2 = vim.fn.line '.'
+    local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
+    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
+    local sb = require 'seam.screen_batch'
+    local pf = pane_file()
+    sb.ensure_active_review(function()
+      local file, min_l, max_l, buf_from, buf_to
+      for l = r_start, r_end do
+        local m = draw.meta(st.obuf.pane, l)
+        if m.kind == 'code' and m.lnum then
+          local p = (m.at and m.at.path) or pf
+          if p and (not file or file == p) then
+            file = p
+            min_l = min_l and math.min(min_l, m.lnum) or m.lnum
+            max_l = max_l and math.max(max_l, m.lnum) or m.lnum
+            buf_from = buf_from or l
+            buf_to = l
+          end
+        end
+      end
+      if not (file and min_l and max_l) then
+        vim.notify('seam: select one or more code lines to anchor a range thread', vim.log.levels.INFO)
+        return
+      end
+      local fl = require('seam.code').file(file).lines
+      sb.compose_inline(w.pane, st.obuf.pane, {
+        force_new = true,
+        anchor = {
+          file = file,
+          lines = { min_l, max_l },
+          from = fl[min_l] and vim.trim(fl[min_l]) or nil,
+          to = fl[max_l] and vim.trim(fl[max_l]) or nil,
+        },
+        anchor_row = buf_to,
+        highlight_rows = { buf_from, buf_to },
+      })
+    end)
+  end, o(buf))
+  vim.keymap.set('n', 'r', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if not (w and sb.active_tour()) then
+      return
+    end
+    local c, anchor, cur = sb.target_at(w.pane, st.obuf.pane, pane_file())
+    if not c then
+      vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
+      return
+    end
+    sb.compose_inline(w.pane, st.obuf.pane, { force_new = false, comment = c, anchor = anchor, anchor_row = cur })
+  end, o(buf))
+  vim.keymap.set('n', 'e', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if w and sb.active_tour() then
+      sb.edit_at(w.pane, st.obuf.pane)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'd', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if w and sb.active_tour() then
+      sb.delete_at(w.pane, st.obuf.pane)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'a', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if not (w and sb.active_tour()) then
+      return
+    end
+    local c = sb.target_at(w.pane, st.obuf.pane, pane_file())
+    if c then
+      sb.resolve_thread(c.id)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 't', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if not (w and sb.active_tour()) then
+      return
+    end
+    local c = sb.target_at(w.pane, st.obuf.pane, pane_file())
+    if c then
+      sb.pick_label(c.id)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'za', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if w and sb.active_tour() then
+      sb.toggle_fold_at(w.pane, st.obuf.pane, pane_file())
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'zm', function()
+    local sb = require 'seam.screen_batch'
+    if sb.active_tour() then
+      sb.step_fold_level(1)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'zr', function()
+    local sb = require 'seam.screen_batch'
+    if sb.active_tour() then
+      sb.step_fold_level(-1)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'zM', function()
+    local sb = require 'seam.screen_batch'
+    if sb.active_tour() then
+      sb.set_fold_level(3)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'zR', function()
+    local sb = require 'seam.screen_batch'
+    if sb.active_tour() then
+      sb.set_fold_level(0)
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'zn', function()
+    local sb = require 'seam.screen_batch'
+    if sb.active_tour() then
+      sb.toggle_notes_fold()
+    end
+  end, o(buf))
+  for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
+    vim.keymap.set('n', k[1], function()
+      local w = M.wins()
+      if not w then
+        return
+      end
+      local n = api.nvim_buf_line_count(st.obuf.pane)
+      local cur = api.nvim_win_get_cursor(w.pane)[1]
+      local cur_cid = draw.meta(st.obuf.pane, cur).comment_id
+      local i = cur + k[2]
+      while i >= 1 and i <= n do
+        local m = draw.meta(st.obuf.pane, i)
+        if m.kind == 'thread' and m.comment_id ~= cur_cid then
+          while i > 1 and draw.meta(st.obuf.pane, i - 1).comment_id == m.comment_id do
+            i = i - 1
+          end
+          api.nvim_win_set_cursor(w.pane, { i, 0 })
+          vim.cmd 'normal! zz'
+          return
+        end
+        i = i + k[2]
       end
     end, o(buf))
   end

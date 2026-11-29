@@ -108,19 +108,71 @@ function M.fold_opts()
   }
 end
 
--- Resolve a file + line to a seam ORow (fn if inside a known node, else file).
-local function resolve_place_row(m, path, line)
+-- Resolve a file + line (or chunk range [s, e] with optional label) to a seam ORow.
+-- For a chunk range, prefers a symbol matching `label`, or a single node covering the chunk,
+-- rather than grabbing an incidental 1-line `const` that happens to sit on `s`.
+local function resolve_place_row(m, path, line, end_line, label)
   local g = m and m.graph
-  line = line or 1
+  local s = line or 1
+  local e = (end_line and end_line >= s) and end_line or s
+  local is_range = end_line ~= nil and e > s
+  local want_name = label and (label:match '^<([%a_$][%w_$]*)' or label:match '^([%a_$][%w_$]*)') or nil
+
   local best = nil
   if g and g.nodes then
+    local file_nodes = {}
     for _, n in pairs(g.nodes) do
       if n.path == path and n.kind ~= 'module' and not n.test then
+        file_nodes[#file_nodes + 1] = n
+      end
+    end
+
+    -- 1. If a chunk label names a symbol whose span overlaps [s, e], prefer it
+    if want_name then
+      for _, n in ipairs(file_nodes) do
         local ns = n.line or 1
         local ne = n.end_line or ns
-        if line >= ns and line <= ne then
-          if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
-            best = n
+        if n.name == want_name and ne >= s and ns <= e then
+          best = n
+          break
+        end
+      end
+    end
+
+    -- 2. Otherwise match by span
+    if not best then
+      if is_range then
+        -- Prefer the tightest node that fully encloses [s, e]
+        for _, n in ipairs(file_nodes) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if ns <= s and ne >= e then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
+          end
+        end
+        -- Or a primary function/component covering most (>= 60%) of the chunk
+        if not best then
+          local chunk_len = e - s + 1
+          local best_ov = 0
+          for _, n in ipairs(file_nodes) do
+            local ns = n.line or 1
+            local ne = n.end_line or ns
+            local ov = math.min(ne, e) - math.max(ns, s) + 1
+            if ov > best_ov and ov >= chunk_len * 0.6 then
+              best, best_ov = n, ov
+            end
+          end
+        end
+      else
+        for _, n in ipairs(file_nodes) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if s >= ns and s <= ne then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
           end
         end
       end
@@ -207,13 +259,9 @@ local function keep_lines_for(tour, chunk, show_notes, skip_threads, highlight_r
   return keep
 end
 
-local function notes_for(chunk, grp)
+local function notes_for(chunk)
   if chunk.notes and #chunk.notes > 0 then
     return chunk.notes
-  end
-  local text = (chunk.summary and chunk.summary ~= '') and chunk.summary or (grp and grp.body) or nil
-  if text and text ~= '' then
-    return { { line = chunk.lines and chunk.lines[1] or 1, text = text } }
   end
   return nil
 end
@@ -327,17 +375,20 @@ local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
   end
   out[#out + 1] = h
 
-  if not inline_mode then
-    if opts.show_group_body and grp and grp.body and grp.body ~= '' then
-      batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
-    end
-    if chunk.summary and chunk.summary ~= '' then
-      batch.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
-    end
+  local has_top_prose = false
+  if opts.show_group_body and grp and grp.body and grp.body ~= '' then
+    batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+    has_top_prose = true
+  end
+  if chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) then
+    batch.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
+    has_top_prose = true
+  end
+  if has_top_prose then
     out[#out + 1] = row()
   end
 
-  local ns = inline_mode and notes_for(chunk, grp) or nil
+  local ns = inline_mode and notes_for(chunk) or nil
   local keep = keep_lines_for(tour, chunk, inline_mode and not fo.notes_folded, opts.skip_threads, opts.highlight_range)
   if ns and not fo.notes_folded then
     for _, n in ipairs(ns) do
@@ -412,6 +463,17 @@ local function draw_top_head()
     if th then
       h:add(' › ', 'SeamLabel'):add('#' .. th.id .. ' ' .. trunc(batch.thread_title(th), 48), 'SeamBold')
     end
+  elseif b.level == 'prose' then
+    local sec = cur_section()
+    if b.prose_group then
+      if sec then
+        h:add(' › ', 'SeamLabel'):add(sec.title, 'SeamText')
+      end
+      h:add(' › ', 'SeamLabel'):add(b.prose_group.title, 'SeamBold')
+    elseif sec then
+      h:add(' › ', 'SeamLabel'):add(sec.title, 'SeamBold')
+      h:add(('  [%d/%d]'):format(b.sec_idx, #tour.sections), 'SeamLabel')
+    end
   else
     h:add(('   %s'):format(plural(#tour.sections, 'section')), 'SeamLabel')
     if mc.you > 0 then
@@ -437,21 +499,27 @@ local function draw_pane_home(entry, keep_view)
   local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
   if not entry then
     draw.put(st.bbuf.phead, { row():add(' Reviews', 'SeamBold'), row(), row():add(' No review files found in .reviews/', 'SeamLabel') })
-    draw.put(st.bbuf.pane, { row(), row():add('  Create a review JSON under .reviews/<name>.json', 'SeamLabel') })
+    draw.put(st.bbuf.pane, { row(), row():add('  Press n to start a new threads-only review in .reviews/', 'SeamPath') })
     restore_pane_view(saved_view)
     return
   end
 
   local tour = entry.tour
   local open_rev = entry.status == 'open'
+  local is_active = st.batch and st.batch.tour and st.batch.tour._path == entry.path
   local h = row():add(' ' .. entry.title, 'SeamBold')
   h:add(open_rev and '   ● open' or '   ✓ closed', open_rev and 'SeamUnread' or 'SeamSignAdd')
+  if is_active then
+    h:add('   active', 'SeamTitle')
+  end
   if entry.base and entry.base ~= 'HEAD' then
     h:add('   ' .. entry.base:sub(1, 7) .. ' → now', 'SeamRange')
   end
 
   local t = row():add(' '):add(' Review Preview ', 'SeamTab')
-  t:add('   J / <CR> open   s ' .. (open_rev and 'close' or 'reopen') .. '   R reload   gt tree', 'SeamLabel')
+  if is_active then
+    t:add('   active in Seam (x to clear)', 'SeamTitle')
+  end
   draw.put(st.bbuf.phead, { h, row(), t })
 
   local out = { row() }
@@ -783,6 +851,21 @@ end
 local function draw_pane_overview(sec, keep_view)
   local b = st.batch
   local tour = b.tour
+  if not sec then
+    draw.put(st.bbuf.phead, {
+      row():add(' ' .. (tour and tour.title or 'Review'), 'SeamBold'),
+      row(),
+      row():add(' '):add(' Changes ', 'SeamTab'):add('   threads-only review · L / 2 threads', 'SeamLabel'),
+    })
+    draw.put(st.bbuf.pane, {
+      row(),
+      row():add('  This review has no Changes tour sections — it is a threads-only review.', 'SeamLabel'),
+      row(),
+      row():add('  Press L or 2 to view and manage its Threads, or gt to explore code in Seam Tree.', 'SeamPath'),
+    })
+    vim.wo[st.bwin.pane].wrap = true
+    return
+  end
   local stats = batch.section_stats(st.root, tour, sec)
   local pw = api.nvim_win_get_width(st.bwin.pane)
   local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
@@ -792,7 +875,12 @@ local function draw_pane_overview(sec, keep_view)
     if stats.open_comments > 0 then
       h:add('   ● ' .. stats.open_comments, 'SeamUnread')
     end
-    local t = row():add(' '):add(' Prose ', 'SeamTab'):add('   j / k next section   L threads   K reviews', 'SeamLabel')
+    local t = row():add(' '):add(' Prose ', 'SeamTab')
+    if b.level == 'prose' then
+      t:add('   j / k scroll   L / H section   K / <Esc> changes', 'SeamLabel')
+    else
+      t:add('   J full-screen   j / k next section   L threads   K reviews', 'SeamLabel')
+    end
     draw.put(st.bbuf.phead, { h, row(), t })
 
     local out = { row() }
@@ -870,9 +958,14 @@ local function draw_pane_overview(sec, keep_view)
       end
       first_block = false
       if multi_group and grp.title and grp.title ~= '' then
-        out[#out + 1] = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id })
+        local gh = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id })
           :add(('  %d. '):format(code_group_n), 'SeamTitle')
-          :add(grp.title, 'SeamSection')
+        batch.add_inline(gh, grp.title, 'SeamSection')
+        out[#out + 1] = gh
+        out[#out + 1] = row()
+      end
+      if grp.body and grp.body ~= '' then
+        batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
         out[#out + 1] = row()
       end
       for ci, chunk in ipairs(grp.chunks) do
@@ -891,7 +984,7 @@ local function draw_pane_overview(sec, keep_view)
             pane_w = pw,
             explain_mode = b.explain_mode,
             whole_file = b.whole_file,
-            show_group_body = ci == 1,
+            show_group_body = false,
             chunk_key = ckey,
             default_folded = false,
           })
@@ -993,7 +1086,7 @@ local function draw_pane_section(item, keep_view)
   -- Individual chunk row
   local grp, chunk = item.group, item.chunk
   local m = index.model()
-  local orow = resolve_place_row(m, chunk.file, chunk.lines and chunk.lines[1] or 1)
+  local orow = resolve_place_row(m, chunk.file, chunk.lines and chunk.lines[1] or 1, chunk.lines and chunk.lines[2] or nil, chunk.label)
   local modes = chunk_modes(orow)
   if not vim.tbl_contains(modes, b.pane_mode) then
     b.pane_mode = 'Explain'
@@ -1098,10 +1191,14 @@ local function build_left_home()
       end
     end
     local item = { kind = 'review', ri = ri, entry = entry, key = 'rev:' .. entry.path }
-    local prefix = is_open and ' ● ' or ' ✓ '
-    local prefix_hl = is_open and 'SeamTitle' or 'SeamSignAdd'
+    local is_active = b.tour and b.tour._path == entry.path
+    local prefix = is_active and ' ◆ ' or (is_open and ' ● ' or ' ✓ ')
+    local prefix_hl = is_active and 'SeamTitle' or (is_open and 'SeamTitle' or 'SeamSignAdd')
     local mc = entry.counts or { you = 0, waiting = 0, open = 0, total = 0 }
     add_wrapped_left(out, rows, item, prefix, prefix_hl, entry.title, is_open and 'SeamBold' or 'SeamText', '   ', w - 6, function(r)
+      if is_active then
+        r:add('  active', 'SeamTitle')
+      end
       if mc.you > 0 then
         r:add('  ●' .. mc.you, 'SeamUnread')
       end
@@ -1522,7 +1619,7 @@ end
 ---------------------------------------------------------------- layout & redraw
 
 local function layout()
-  local want_mode = (st.batch and st.batch.level == 'thread') and 'full' or 'split'
+  local want_mode = (st.batch and (st.batch.level == 'thread' or st.batch.level == 'prose')) and 'full' or 'split'
   if st.screen == 'batch' and valid() and st.bwin.mode == want_mode then
     return
   end
@@ -1597,7 +1694,7 @@ function M.redraw(force_pane, keep_pane_view)
   if not b then
     return
   end
-  local want_mode = b.level == 'thread' and 'full' or 'split'
+  local want_mode = (b.level == 'thread' or b.level == 'prose') and 'full' or 'split'
   if not valid() or st.bwin.mode ~= want_mode then
     layout()
   end
@@ -1613,6 +1710,35 @@ function M.redraw(force_pane, keep_pane_view)
     end
     draw_top_head()
     draw_pane_thread(th, keep_pane_view)
+    vim.cmd 'redrawstatus'
+    return
+  end
+  if b.level == 'prose' then
+    local sec = cur_section()
+    draw_top_head()
+    if b.prose_group then
+      local pw = api.nvim_win_get_width(st.bwin.pane)
+      local saved_view = keep_pane_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
+      local h = row():add(' ¶ ', 'SeamTitle'):add(b.prose_group.title, 'SeamBold')
+      local t = row():add(' '):add(' Prose ', 'SeamTab'):add('   j / k scroll   K / <Esc> back', 'SeamLabel')
+      draw.put(st.bbuf.phead, { h, row(), t })
+      local out = { row() }
+      batch.add_markdown(out, b.prose_group.body or '', pw, '  ')
+      draw.put(st.bbuf.pane, out)
+      vim.wo[st.bwin.pane].wrap = true
+      restore_pane_view(saved_view)
+      S().paint()
+    else
+      draw_pane_overview(sec, keep_pane_view)
+    end
+    if not keep_pane_view then
+      for i = 1, api.nvim_buf_line_count(st.bbuf.pane) do
+        if vim.trim(api.nvim_buf_get_lines(st.bbuf.pane, i - 1, i, false)[1] or '') ~= '' then
+          api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
+          break
+        end
+      end
+    end
     vim.cmd 'redrawstatus'
     return
   end
@@ -1667,6 +1793,7 @@ end
 ---------------------------------------------------------------- inline threads: new, reply, edit, delete, label, fold
 
 local function refresh_active_screen()
+  st.reviews_cache = nil
   if st.batch then
     st.batch.rev = (st.batch.rev or 0) + 1
   end
@@ -1675,6 +1802,7 @@ local function refresh_active_screen()
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   elseif st.screen == 'tree' then
+    require('seam.screen_tree').redraw(true)
     require('seam.pane').redraw()
   end
 end
@@ -1888,6 +2016,10 @@ function M.compose_inline(win, buf, opts)
   local s = anchor.lines and anchor.lines[1] or 1
   local e = anchor.lines and (anchor.lines[2] or s) or s
   local loc = basename(anchor.file) .. (e > s and (':' .. s .. '-' .. e) or (':' .. s))
+  local compose_lbl = loc
+  if st.screen ~= 'batch' and b.tour and b.tour.title then
+    compose_lbl = loc .. '  ·  ' .. trunc(b.tour.title, 28)
+  end
   compose.open {
     win = win,
     buf = buf,
@@ -1897,7 +2029,7 @@ function M.compose_inline(win, buf, opts)
     header_prefix = '╰─ ● ',
     labels = batch.LABELS,
     label_kind = 'note',
-    label = loc,
+    label = compose_lbl,
     hint = 'send',
     on_save = function(body, label_kind)
       local th = batch.add_comment(b.tour, anchor, body, { label = label_kind or 'note' })
@@ -2381,6 +2513,8 @@ local function push_nav()
     pane_view = valid() and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil,
     return_to = b.return_to,
     return_changes_view = b.return_changes_view,
+    prose_return = b.prose_return,
+    prose_group = b.prose_group,
   }
   if #b.nav_stack > 30 then
     table.remove(b.nav_stack, 1)
@@ -2412,10 +2546,12 @@ local function pop_nav()
   end
   b.return_to = prev.return_to
   b.return_changes_view = prev.return_changes_view
+  b.prose_return = prev.prose_return
+  b.prose_group = prev.prose_group
   b.shown_key = nil
   layout()
   M.redraw(true, false)
-  if b.level == 'thread' or prev.in_pane then
+  if b.level == 'thread' or b.level == 'prose' or prev.in_pane then
     api.nvim_set_current_win(st.bwin.pane)
     if prev.pane_view then
       restore_pane_view(prev.pane_view)
@@ -2466,13 +2602,23 @@ local function enter_pane(jump_first_chunk)
     return
   end
   api.nvim_set_current_win(st.bwin.pane)
-  if jump_first_chunk then
-    local buf = st.bbuf.pane
-    local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
-    if cur == 1 then
+  local buf = st.bbuf.pane
+  local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
+  if cur == 1 then
+    local moved = false
+    if jump_first_chunk then
       for i = 1, api.nvim_buf_line_count(buf) do
         local m = draw.meta(buf, i)
         if m.kind == 'code' or m.kind == 'chunk_head' or m.kind == 'thread' then
+          api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
+          moved = true
+          break
+        end
+      end
+    end
+    if not moved then
+      for i = 1, api.nvim_buf_line_count(buf) do
+        if vim.trim(api.nvim_buf_get_lines(buf, i - 1, i, false)[1] or '') ~= '' then
           api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
           break
         end
@@ -2513,6 +2659,19 @@ leave_pane = function()
   if not (b and valid()) then
     return
   end
+  if b.level == 'prose' then
+    local ret = b.prose_return or 'overview'
+    b.prose_return = nil
+    b.prose_group = nil
+    b.level = ret
+    b.tab = 'changes'
+    b.shown_key = nil
+    M.redraw(true, false)
+    if valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
+      api.nvim_set_current_win(st.bwin.left)
+    end
+    return
+  end
   if b.level == 'thread' then
     local ret = b.return_to
     local saved_changes = b.return_changes_view
@@ -2528,6 +2687,16 @@ leave_pane = function()
       b.level = 'overview'
       b.tab = 'threads'
       require('seam.screen_code').resume()
+      return
+    end
+    if ret == 'tree' then
+      b.level = 'overview'
+      b.tab = 'threads'
+      S().show()
+      local w = require('seam.pane').wins()
+      if w and w.pane and api.nvim_win_is_valid(w.pane) then
+        api.nvim_set_current_win(w.pane)
+      end
       return
     end
     if ret == 'changes' then
@@ -2558,7 +2727,7 @@ leave_pane = function()
   update_pane(true)
 end
 
-local function open_in_seam_code(path, line)
+local function open_in_seam_code(path, line, end_line, label)
   if not path then
     return
   end
@@ -2568,13 +2737,198 @@ local function open_in_seam_code(path, line)
     b.return_pane_view = api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview)
   end
   local m = index.model()
-  local orow = resolve_place_row(m, path, line or 1)
+  local orow = resolve_place_row(m, path, line or 1, end_line, label)
   local sc = require 'seam.screen_code'
   if orow.kind == 'fn' then
-    sc.open({ kind = 'fn', id = orow.id, line = line or 1 }, { from = 'batch' })
+    local node = m and m.graph and m.graph.nodes[orow.id]
+    local target_line = nil
+    if line and node then
+      local ns, ne = node.line or 1, node.end_line or node.line or 1
+      if line >= ns and line <= ne then
+        target_line = line
+      end
+    end
+    sc.open({ kind = 'fn', id = orow.id, line = target_line }, { from = 'batch' })
   else
     sc.open({ kind = 'file', path = path, line = line or 1 }, { from = 'batch' })
   end
+end
+
+-- Find the backticked prose reference under (or nearest to) the cursor on its line.
+-- Returns `ref, exact` where `exact` is true when cursor col sits inside `[ref.s, ref.e)`.
+local function prose_ref_at(win, buf)
+  if not (win and api.nvim_win_is_valid(win) and buf and api.nvim_buf_is_valid(buf)) then
+    return nil, false
+  end
+  local cur = api.nvim_win_get_cursor(win)
+  local refs = draw.meta(buf, cur[1]).refs
+  if not (refs and #refs > 0) then
+    return nil, false
+  end
+  local col = cur[2]
+  local best, best_d = nil, math.huge
+  for _, rf in ipairs(refs) do
+    if col >= rf.s and col < rf.e then
+      return rf, true
+    end
+    local d = col < rf.s and (rf.s - col) or (col - (rf.e - 1))
+    if d < best_d then
+      best, best_d = rf, d
+    end
+  end
+  return best, false
+end
+
+local function open_ref_target(t)
+  if not t then
+    return
+  end
+  local b = st.batch
+  if valid() then
+    b.return_pane = in_pane()
+    b.return_pane_view = api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview)
+  end
+  local sc = require 'seam.screen_code'
+  if t.kind == 'fn' and t.id then
+    sc.open({ kind = 'fn', id = t.id, line = t.line or 1 }, { from = 'batch' })
+  elseif t.kind == 'type' and t.decl then
+    sc.open(sc.type_at(t.decl), { from = 'batch' })
+  elseif t.path then
+    open_in_seam_code(t.path, t.line or 1)
+  end
+end
+
+-- Follow a resolved prose reference: jump immediately if unique, else pop a 1-key picker.
+local function follow_prose_ref(ref)
+  if not (ref and ref.targets and #ref.targets > 0) then
+    return false
+  end
+  if #ref.targets == 1 then
+    open_ref_target(ref.targets[1])
+    return true
+  end
+  local back_win = api.nvim_get_current_win()
+  local targets = ref.targets
+  local rows, max_w = {}, 34
+  for i, t in ipairs(targets) do
+    local key = i <= 9 and tostring(i) or ' '
+    local r = row()
+    r:add(' ' .. key .. ' ', 'SeamKey')
+    local lbl = t.name and (t.kind == 'type' and t.name or (t.node_kind == 'value' and t.name or (t.name .. '()'))) or basename(t.path)
+    r:add(' ' .. lbl .. '  ', t.kind == 'type' and 'SeamType' or 'SeamBold')
+    local loc = (t.path or '') .. (t.line and t.line > 1 and (':' .. t.line) or '')
+    r:add(loc, 'SeamPath')
+    r:add ' '
+    rows[#rows + 1] = r
+    max_w = math.max(max_w, r.w)
+  end
+  local pbuf = draw.scratch 'ref-picker'
+  draw.put(pbuf, rows)
+  local pw = math.min(max_w + 2, math.max(44, vim.o.columns - 8))
+  local ph = math.min(#rows, 12)
+  local pwin = api.nvim_open_win(pbuf, true, {
+    relative = 'cursor',
+    row = 1,
+    col = 0,
+    width = pw,
+    height = ph,
+    style = 'minimal',
+    border = 'rounded',
+    title = ' Jump to `' .. trunc(ref.text or '', 32) .. '` ',
+    title_pos = 'left',
+    footer = ' 1-9 / <CR> open · <Esc> cancel ',
+    footer_pos = 'right',
+    zindex = 120,
+  })
+  vim.wo[pwin].cursorline = true
+  vim.wo[pwin].winhighlight = 'NormalFloat:Normal,FloatBorder:SeamSep,FloatTitle:SeamTitle'
+
+  local closed = false
+  local function close_picker(restore)
+    if closed then
+      return
+    end
+    closed = true
+    if api.nvim_win_is_valid(pwin) then
+      api.nvim_win_close(pwin, true)
+    end
+    if api.nvim_buf_is_valid(pbuf) then
+      pcall(api.nvim_buf_delete, pbuf, { force = true })
+    end
+    if restore and api.nvim_win_is_valid(back_win) then
+      api.nvim_set_current_win(back_win)
+    end
+  end
+  local function choose(idx)
+    local t = targets[idx]
+    close_picker(false)
+    if t then
+      open_ref_target(t)
+    end
+  end
+
+  local po = { buffer = pbuf, nowait = true, silent = true }
+  for i = 1, math.min(9, #targets) do
+    vim.keymap.set('n', tostring(i), function()
+      choose(i)
+    end, po)
+  end
+  vim.keymap.set('n', '<CR>', function()
+    choose(api.nvim_win_get_cursor(pwin)[1])
+  end, po)
+  vim.keymap.set('n', '<Esc>', function()
+    close_picker(true)
+  end, po)
+  vim.keymap.set('n', 'q', function()
+    close_picker(true)
+  end, po)
+  api.nvim_create_autocmd('BufLeave', {
+    buffer = pbuf,
+    once = true,
+    callback = function()
+      close_picker(false)
+    end,
+  })
+  return true
+end
+
+-- Jump cursor in the pane to the next or previous underlined prose reference (`]r` / `[r`).
+local function jump_prose_ref(dir)
+  if not valid() then
+    return
+  end
+  local buf, win = st.bbuf.pane, st.bwin.pane
+  local cur = api.nvim_win_get_cursor(win)
+  local stops = {}
+  for i = 1, api.nvim_buf_line_count(buf) do
+    for _, rf in ipairs(draw.meta(buf, i).refs or {}) do
+      stops[#stops + 1] = { i, rf.s }
+    end
+  end
+  if #stops == 0 then
+    return
+  end
+  local pick
+  if dir > 0 then
+    for _, s in ipairs(stops) do
+      if s[1] > cur[1] or (s[1] == cur[1] and s[2] > cur[2]) then
+        pick = s
+        break
+      end
+    end
+    pick = pick or stops[1]
+  else
+    for k = #stops, 1, -1 do
+      local s = stops[k]
+      if s[1] < cur[1] or (s[1] == cur[1] and s[2] < cur[2]) then
+        pick = s
+        break
+      end
+    end
+    pick = pick or stops[#stops]
+  end
+  api.nvim_win_set_cursor(win, pick)
+  vim.cmd 'redrawstatus'
 end
 
 -- Jump from a thread in the `Threads` tab or full-screen Thread view straight to its anchored line in `Changes`!
@@ -2657,9 +3011,10 @@ local function open_review(path)
   end
   local b = st.batch
   batch.reset_cache()
+  st.reviews_cache = nil
   b.tour = tour
   b.level = 'overview'
-  b.tab = 'changes'
+  b.tab = #(tour.sections or {}) > 0 and 'changes' or 'threads'
   b.thread_filter = 'all'
   b.thread_id = nil
   b.sec_idx = 1
@@ -2670,12 +3025,323 @@ local function open_review(path)
   b.nav_stack = {}
   b.shown_key = nil
   local base = batch.base_ref(tour)
-  if base and base ~= 'HEAD' then
+  if base and base ~= '' then
     st.range = { from = base }
     st.diff = true
     S().ask_changes()
   end
   M.redraw(true, false)
+end
+
+---------------------------------------------------------------- normal Seam integration: active review, head badge, switcher & picker
+
+--- Currently active review for this Seam session (nil when none selected).
+---@return table|nil
+function M.active_tour()
+  return st.batch and st.batch.tour or nil
+end
+
+--- Cached count of open reviews in `st.root` (refreshes at most every 2s or on mutation).
+---@return integer
+function M.open_reviews_count()
+  if not st.root then
+    return 0
+  end
+  local now = vim.uv.now()
+  local c = st.reviews_cache
+  if c and c.root == st.root and (now - c.ts) < 2000 then
+    return c.open
+  end
+  local open = 0
+  for _, e in ipairs(batch.list(st.root)) do
+    if e.status == 'open' then
+      open = open + 1
+    end
+  end
+  st.reviews_cache = { root = st.root, open = open, ts = now }
+  return open
+end
+
+--- Append a quiet active-review or open-reviews badge onto Seam Tree / Code top head bars.
+---@param r table draw.row
+function M.head_badge(r)
+  if not st.root then
+    return
+  end
+  local tour = M.active_tour()
+  if tour then
+    local mc = batch.move_counts(tour.threads)
+    r:add('   │   ', 'SeamSep')
+    r:add('● ', 'SeamTitle')
+    r:add(trunc(tour.title or 'Review', 30), 'SeamText')
+    if mc.you > 0 then
+      r:add('  ●' .. mc.you, 'SeamUnread')
+    end
+    if mc.waiting > 0 then
+      r:add(' ◐' .. mc.waiting, 'SeamRange')
+    end
+    r:add('  (gr)', 'SeamDim')
+    return
+  end
+  local n = M.open_reviews_count()
+  if n > 0 then
+    r:add('   │   ', 'SeamSep')
+    r:add('reviews: ', 'SeamLabel')
+    r:add(n .. ' open', 'SeamRange')
+    r:add('  (gr)', 'SeamDim')
+  end
+end
+
+--- Make `tour` the active review for this Seam session without changing screens.
+---@param tour table
+function M.activate(tour)
+  if not tour then
+    return
+  end
+  batch.reset_cache()
+  st.reviews_cache = nil
+  local has_sec = #(tour.sections or {}) > 0
+  if not st.batch then
+    st.batch = {
+      tour = tour,
+      reviews = batch.list(st.root),
+      home_idx = 1,
+      level = 'overview',
+      tab = has_sec and 'changes' or 'threads',
+      thread_filter = 'all',
+      thread_id = nil,
+      sec_idx = 1,
+      sec_cursors = {},
+      pane_mode = 'Explain',
+      explain_mode = 'inline',
+      whole_file = false,
+      fold_level = 0,
+      folded = {},
+      chunk_folds = {},
+      nav_stack = {},
+      notes_folded = false,
+      rows = {},
+      shown_key = nil,
+      rev = 0,
+    }
+  else
+    st.batch.tour = tour
+    st.batch.tab = has_sec and 'changes' or 'threads'
+    st.batch.sec_idx = 1
+    st.batch.thread_id = nil
+    st.batch.folded = {}
+    st.batch.chunk_folds = {}
+    st.batch.shown_key = nil
+  end
+  refresh_active_screen()
+end
+
+--- Clear the active review so normal Seam shows pure code with no thread overlays.
+function M.deactivate()
+  st.reviews_cache = nil
+  if st.batch then
+    st.batch.tour = nil
+    st.batch.shown_key = nil
+  end
+  vim.notify('seam: active review cleared', vim.log.levels.INFO)
+  refresh_active_screen()
+end
+
+--- Prompt for a title, create a fresh threads-only `.reviews/<slug>.json`, activate it, and call `cb(tour)`.
+---@param cb? fun(tour: table)
+function M.prompt_new_review(cb)
+  if not st.root then
+    return
+  end
+  local r = vim.system({ 'git', '-C', st.root, 'rev-parse', '--abbrev-ref', 'HEAD' }, { text = true }):wait()
+  local branch = (r.code == 0 and r.stdout) and vim.trim(r.stdout) or ''
+  local default_title = (branch ~= '' and branch ~= 'HEAD' and branch ~= 'main' and branch ~= 'master') and branch or 'Review notes'
+  vim.ui.input({ prompt = 'New review title: ', default = default_title }, function(input)
+    if not input or vim.trim(input) == '' then
+      return
+    end
+    local tour, err = batch.create(st.root, input)
+    if not tour then
+      vim.notify('seam: ' .. (err or 'could not create review'), vim.log.levels.ERROR)
+      return
+    end
+    M.activate(tour)
+    vim.notify('seam: created review "' .. tour.title .. '"', vim.log.levels.INFO)
+    if cb then
+      cb(tour)
+    elseif st.screen == 'batch' then
+      st.batch.level = 'overview'
+      st.batch.tab = 'threads'
+      M.redraw(true, false)
+    end
+  end)
+end
+
+--- Compact floating picker to select/switch the active review (or create a new threads-only review).
+---@param cb? fun(tour: table) called after activating a review
+---@param opts? { title?: string, allow_none?: boolean, allow_home?: boolean }
+function M.pick_review(cb, opts)
+  opts = opts or {}
+  if not st.root then
+    return
+  end
+  local back_win = api.nvim_get_current_win()
+  local entries = batch.list(st.root)
+  local active_path = st.batch and st.batch.tour and st.batch.tour._path or nil
+
+  -- Only list open reviews when picking a comment target; list all when switching via gR
+  local shown = {}
+  for _, e in ipairs(entries) do
+    if opts.allow_none or e.status == 'open' then
+      shown[#shown + 1] = e
+    end
+  end
+
+  local actions = {}
+  local rows = {}
+  for i, e in ipairs(shown) do
+    if i <= 9 then
+      local is_act = active_path ~= nil and e.path == active_path
+      local mc = e.counts or { you = 0, waiting = 0 }
+      local r = row()
+      r:add(is_act and ' ● ' or '   ', is_act and 'SeamTitle' or 'SeamLabel')
+      r:add(tostring(i), 'SeamKey')
+      r:add('  ')
+      r:add(trunc(e.title, 34), e.status == 'open' and 'SeamBold' or 'SeamLabel')
+      if e.status == 'closed' then
+        r:add('  ✓ closed', 'SeamSignAdd')
+      else
+        if mc.you > 0 then
+          r:add('  ●' .. mc.you, 'SeamUnread')
+        end
+        if mc.waiting > 0 then
+          r:add(' ◐' .. mc.waiting, 'SeamRange')
+        end
+      end
+      rows[#rows + 1] = r
+      actions[#actions + 1] = { key = tostring(i), kind = 'entry', entry = e }
+    end
+  end
+
+  local nr = row()
+  nr:add('   '):add('n', 'SeamKey'):add('  + New review (threads only)', 'SeamTitle')
+  rows[#rows + 1] = nr
+  actions[#actions + 1] = { key = 'n', kind = 'new' }
+
+  if opts.allow_home then
+    local hr = row()
+    hr:add('   '):add('o', 'SeamKey'):add('  Open Reviews Home', 'SeamText')
+    rows[#rows + 1] = hr
+    actions[#actions + 1] = { key = 'o', kind = 'home' }
+  end
+  if opts.allow_none and active_path then
+    local xr = row()
+    xr:add('   '):add('x', 'SeamKey'):add('  Clear active review (hide threads)', 'SeamLabel')
+    rows[#rows + 1] = xr
+    actions[#actions + 1] = { key = 'x', kind = 'clear' }
+  end
+
+  local pbuf = draw.scratch 'review-picker'
+  draw.put(pbuf, rows)
+  local width = 56
+  local win = api.nvim_open_win(pbuf, true, {
+    relative = 'cursor',
+    row = 1,
+    col = 0,
+    width = width,
+    height = #rows,
+    style = 'minimal',
+    border = 'rounded',
+    title = opts.title or ' Active review ',
+    title_pos = 'left',
+    footer = ' 1-9 / n / <CR> · <Esc> ',
+    footer_pos = 'right',
+    zindex = 70,
+  })
+  vim.wo[win].cursorline = true
+  vim.wo[win].winhighlight = 'NormalFloat:SeamCompose,FloatBorder:SeamSep'
+
+  local done = false
+  local function close()
+    if done then
+      return
+    end
+    done = true
+    if api.nvim_win_is_valid(win) then
+      api.nvim_win_close(win, true)
+    end
+    if api.nvim_buf_is_valid(pbuf) then
+      pcall(api.nvim_buf_delete, pbuf, { force = true })
+    end
+    if api.nvim_win_is_valid(back_win) then
+      api.nvim_set_current_win(back_win)
+    end
+  end
+
+  local function run(act)
+    close()
+    if act.kind == 'entry' then
+      local tour = batch.load(act.entry.path)
+      if tour then
+        M.activate(tour)
+        vim.notify('seam: active review -> "' .. tour.title .. '"', vim.log.levels.INFO)
+        if cb then
+          cb(tour)
+        end
+      end
+    elseif act.kind == 'new' then
+      M.prompt_new_review(cb)
+    elseif act.kind == 'home' then
+      M.show(nil, { home = true })
+    elseif act.kind == 'clear' then
+      M.deactivate()
+    end
+  end
+
+  local ko = { buffer = pbuf, nowait = true, silent = true }
+  vim.keymap.set('n', '<Esc>', close, ko)
+  vim.keymap.set('n', 'q', close, ko)
+  vim.keymap.set('n', '<CR>', function()
+    local i = api.nvim_win_get_cursor(win)[1]
+    if actions[i] then
+      run(actions[i])
+    end
+  end, ko)
+  for _, act in ipairs(actions) do
+    vim.keymap.set('n', act.key, function()
+      run(act)
+    end, ko)
+  end
+  api.nvim_create_autocmd('WinLeave', {
+    buffer = pbuf,
+    once = true,
+    callback = close,
+  })
+end
+
+--- Ensure an active review exists before creating a thread from normal Seam:
+--- if one is active, runs `cb(tour)` immediately; else opens the 1-key review picker.
+---@param cb fun(tour: table)
+function M.ensure_active_review(cb)
+  local tour = M.active_tour()
+  if tour then
+    cb(tour)
+    return
+  end
+  M.pick_review(cb, { title = ' Add thread to review ' })
+end
+
+--- `gr` from normal Seam (Tree or Code): open the active review, or Reviews Home when none is active.
+---@param _from? 'tree'|'code'
+function M.open_from_seam(_from)
+  if st.batch and st.batch.tour then
+    if st.batch.level == 'home' then
+      st.batch.level = 'overview'
+    end
+    M.show()
+  else
+    M.show(nil, { home = true })
+  end
 end
 
 local function open_home()
@@ -2746,8 +3412,13 @@ local function enter_from_left()
     return
   end
   if b.level == 'overview' then
-    if batch.is_prose_section(item.sec) and #(item.sec.groups or {}) == 0 then
-      enter_pane(false)
+    if batch.is_prose_section(item.sec) then
+      b.sec_idx = item.si
+      b.prose_return = 'overview'
+      b.prose_group = nil
+      b.level = 'prose'
+      b.shown_key = nil
+      M.redraw(true, false)
       return
     end
     b.sec_idx = item.si
@@ -2757,12 +3428,18 @@ local function enter_from_left()
     return
   end
   if item.kind == 'chunk' then
-    open_in_seam_code(item.chunk.file, item.chunk.lines and item.chunk.lines[1] or 1)
+    local ch = item.chunk
+    open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
   elseif item.kind == 'group' then
     if batch.is_prose_group(item.group) then
-      enter_pane(false)
+      b.prose_return = 'section'
+      b.prose_group = item.group
+      b.level = 'prose'
+      b.shown_key = nil
+      M.redraw(true, false)
     elseif item.group.chunks[1] then
-      open_in_seam_code(item.group.chunks[1].file, item.group.chunks[1].lines and item.group.chunks[1].lines[1] or 1)
+      local ch = item.group.chunks[1]
+      open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
     end
   end
 end
@@ -2783,9 +3460,19 @@ local function enter_from_pane()
     M.toggle_fold_at(st.bwin.pane, st.bbuf.pane)
     return
   end
-  -- On an inline thread bubble in Changes/Section: drill straight into that thread full-screen!
+  local ref, exact = prose_ref_at(st.bwin.pane, st.bbuf.pane)
+  -- On an inline thread bubble in Changes/Section: follow exact prose ref under cursor, else open thread full-screen
   if not is_thread_view() and m.kind == 'thread' and m.comment_id then
+    if ref and exact then
+      follow_prose_ref(ref)
+      return
+    end
     M.open_thread(m.comment_id, { return_to = 'changes' })
+    return
+  end
+  -- On prose / notes / thread messages (non-code rows): follow the backticked reference on this line
+  if ref and m.kind ~= 'code' and m.kind ~= 'chunk_head' then
+    follow_prose_ref(ref)
     return
   end
   local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
@@ -2834,6 +3521,26 @@ local function step_section(d)
     end
     local nxt = list[((idx - 1 + d) % #list) + 1]
     b.thread_id = nxt.id
+    b.shown_key = nil
+    M.redraw(true, false)
+    return
+  end
+  if b.level == 'prose' then
+    if b.prose_group then
+      return
+    end
+    local n = #b.tour.sections
+    if n == 0 then
+      return
+    end
+    b.sec_idx = ((b.sec_idx - 1 + d) % n) + 1
+    local nxt = cur_section()
+    if nxt and batch.is_prose_section(nxt) then
+      b.level = 'prose'
+    else
+      b.level = 'section'
+      b.pane_mode = 'Explain'
+    end
     b.shown_key = nil
     M.redraw(true, false)
     return
@@ -3024,16 +3731,17 @@ function M.status()
     local item = cur_item()
     local title = item and item.entry and item.entry.title or 'Reviews'
     return hints.status('reviews · ' .. trunc(title, 36), {
-      { { 'J / <CR>', 'open' }, { 's', 'close/reopen' }, { 'R', 'reload' } },
+      { { 'J / <CR>', 'open' }, { 'n', 'new' }, { 's', 'close/reopen' }, { 'x', 'clear active' }, { 'R', 'reload' } },
       { { 'gt', 'tree' }, { '?', 'keys' }, 'q' },
     }, 0)
   end
   local has_back = #(b.nav_stack or {}) > 0
   if in_pane() then
+    local pref = prose_ref_at(st.bwin.pane, st.bbuf.pane)
     if is_thread_view() then
       local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
       local left = th and ('thread #%d [%s] · %s'):format(th.id, th.label or 'note', batch.comment_loc(th, false)) or 'thread'
-      local g2 = { { 'g', 'changes' }, { 'J', 'code' }, { '<S-Tab>', 'chunks' } }
+      local g2 = { { 'g', 'changes' }, { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' }, { '<S-Tab>', 'chunks' } }
       if b.level == 'thread' then
         g2[#g2 + 1] = { 'H/L', 'thread' }
       end
@@ -3046,18 +3754,39 @@ function M.status()
         { { b.level == 'thread' and 'K / <Esc>' or '<Esc>', 'threads' }, { '?', 'keys' }, 'q' },
       }, 0)
     end
+    if b.level == 'prose' then
+      local sec = cur_section()
+      local title = (b.prose_group and b.prose_group.title) or (sec and sec.title) or 'prose'
+      local left = 'prose · ' .. trunc(title, 40)
+      local g1 = {}
+      if pref then
+        g1[#g1 + 1] = { 'J / <CR>', trunc(pref.text, 24) }
+      end
+      g1[#g1 + 1] = { ']r [r', 'ref' }
+      if not b.prose_group then
+        g1[#g1 + 1] = { 'H/L', 'section' }
+      end
+      g1[#g1 + 1] = { '2', 'threads' }
+      if has_back then
+        g1[#g1 + 1] = { 'gb', 'back' }
+      end
+      return hints.status(left, {
+        g1,
+        { { 'K / <Esc>', b.prose_return == 'section' and 'section' or 'changes' }, { '?', 'keys' }, 'q' },
+      }, 0)
+    end
     local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
     local loc = anchor and anchor.file and (basename(anchor.file) .. (anchor.lines and (':' .. anchor.lines[1]) or '')) or 'prose'
     local fl = batch.FOLD_LABELS[b.fold_level or 0] or ''
     local left = ('pane · %s  [%s]'):format(loc, b.fold_level and b.fold_level > 0 and fl or b.explain_mode)
-    local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' } }
+    local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
     if has_back then
       g2[#g2 + 1] = { 'gb', 'back' }
     else
       g2[#g2 + 1] = { '2', 'threads' }
     end
     return hints.status(left, {
-      { { 'c / V+c', 'new thread' }, { 'r', 'reply' }, { 'a', 'accept' }, { 't', 'label' }, { 'J', 'code' } },
+      { { 'c / V+c', 'new thread' }, { 'r', 'reply' }, { 'a', 'accept' }, { 't', 'label' }, { 'J', pref and trunc(pref.text, 20) or 'code' } },
       g2,
       { { '<Esc>', 'left' }, { '?', 'keys' }, 'q' },
     }, 0)
@@ -3074,9 +3803,10 @@ function M.status()
   if b.level == 'overview' then
     local item = cur_item()
     local title = item and item.sec and item.sec.title or ''
+    local is_prose = item and item.sec and batch.is_prose_section(item.sec)
     local left = ('changes · %s'):format(trunc(title, 34))
     return hints.status(left, {
-      { { 'l / <CR>', 'pane' }, { 'J', 'groups' }, { 'L / 2', 'threads' }, { 'K', 'reviews' } },
+      { { 'l / <CR>', 'pane' }, { 'J', is_prose and 'read' or 'groups' }, { 'L / 2', 'threads' }, { 'K', 'reviews' } },
       { { 'E', b.explain_mode == 'inline' and 'top' or 'inline' }, { 'zm/zr', 'fold' }, { '<M-j> <M-k>', 'scroll' } },
       { { 'gt', 'tree' }, { '?', 'keys' }, 'q' },
     }, 0)
@@ -3097,6 +3827,11 @@ function M.subject_place()
     return nil
   end
   if in_pane() then
+    local ref = prose_ref_at(st.bwin.pane, st.bbuf.pane)
+    if ref and ref.targets and ref.targets[1] and ref.targets[1].path then
+      local t = ref.targets[1]
+      return { path = t.path, line = t.line or 1, name = t.name }
+    end
     local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
     if anchor and anchor.file then
       return { path = anchor.file, line = (anchor.lines and anchor.lines[1]) or 1 }
@@ -3215,7 +3950,18 @@ local function bind_left(buf)
   end, o(buf))
   vim.keymap.set('n', 'gb', pop_nav, o(buf))
   vim.keymap.set('n', 'f', cycle_thread_filter, o(buf))
-  vim.keymap.set('n', 'n', start_general_thread, o(buf))
+  vim.keymap.set('n', 'n', function()
+    if st.batch and st.batch.level == 'home' then
+      M.prompt_new_review()
+      return
+    end
+    start_general_thread()
+  end, o(buf))
+  vim.keymap.set('n', 'x', function()
+    if st.batch and st.batch.level == 'home' then
+      M.deactivate()
+    end
+  end, o(buf))
   vim.keymap.set('n', 'c', function()
     if st.batch.level == 'home' then
       return
@@ -3368,6 +4114,12 @@ local function bind_pane(buf)
       return m.kind == 'thread' and m.comment_id ~= cur_m.comment_id
     end)
   end, o(buf))
+  vim.keymap.set('n', ']r', function()
+    jump_prose_ref(1)
+  end, o(buf))
+  vim.keymap.set('n', '[r', function()
+    jump_prose_ref(-1)
+  end, o(buf))
   vim.keymap.set('n', 'L', function()
     step_section(1)
   end, o(buf))
@@ -3410,7 +4162,18 @@ local function bind_pane(buf)
     M.fold_all_chunks(false, false)
   end, o(buf))
   vim.keymap.set('n', 'zn', M.toggle_notes_fold, o(buf))
-  vim.keymap.set('n', 'n', start_general_thread, o(buf))
+  vim.keymap.set('n', 'n', function()
+    if st.batch and st.batch.level == 'home' then
+      M.prompt_new_review()
+      return
+    end
+    start_general_thread()
+  end, o(buf))
+  vim.keymap.set('n', 'x', function()
+    if st.batch and st.batch.level == 'home' then
+      M.deactivate()
+    end
+  end, o(buf))
   vim.keymap.set('n', 'c', function()
     local b = st.batch
     local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
@@ -3558,9 +4321,11 @@ function M.show(tour, opts)
   M.init()
   if opts.home then
     batch.reset_cache()
+    st.reviews_cache = nil
     local reviews = batch.list(st.root)
+    local prev_tour = st.batch and st.batch.tour or nil
     st.batch = {
-      tour = tour or (reviews[1] and reviews[1].tour) or nil,
+      tour = tour or prev_tour,
       reviews = reviews,
       home_idx = 1,
       level = 'home',
@@ -3583,12 +4348,13 @@ function M.show(tour, opts)
     }
   elseif tour then
     batch.reset_cache()
+    st.reviews_cache = nil
     st.batch = {
       tour = tour,
       reviews = batch.list(st.root),
       home_idx = 1,
       level = 'overview',
-      tab = opts.tab or 'changes',
+      tab = opts.tab or (#(tour.sections or {}) > 0 and 'changes' or 'threads'),
       thread_filter = 'all',
       thread_id = nil,
       sec_idx = 1,
@@ -3606,7 +4372,7 @@ function M.show(tour, opts)
       rev = 0,
     }
     local base = batch.base_ref(tour)
-    if base and base ~= 'HEAD' then
+    if base and base ~= '' then
       st.range = { from = base }
       st.diff = true
       S().ask_changes()

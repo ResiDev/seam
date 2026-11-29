@@ -324,6 +324,91 @@ function M.discover(root)
   return entries[1] and entries[1].path or nil
 end
 
+--- Create a new empty (threads-only) review JSON under `<root>/.reviews/<slug>.json` and load it.
+---@param root string
+---@param title string
+---@param base? string
+---@return table|nil, string|nil
+function M.create(root, title, base)
+  title = vim.trim(title or '')
+  if title == '' then
+    title = 'Review notes'
+  end
+  local dir = root .. '/.reviews'
+  vim.fn.mkdir(dir, 'p')
+  local slug = title:lower():gsub('[^a-z0-9]+', '-'):gsub('^%-+', ''):gsub('%-+$', '')
+  if slug == '' then
+    slug = 'review'
+  end
+  local path = dir .. '/' .. slug .. '.json'
+  local idx = 2
+  while vim.uv.fs_stat(path) do
+    path = dir .. '/' .. slug .. '-' .. idx .. '.json'
+    idx = idx + 1
+  end
+  local data = {
+    title = title,
+    status = 'open',
+    diff = { from = base or 'HEAD' },
+    sections = {},
+    threads = {},
+  }
+  local ok = pcall(vim.fn.writefile, { vim.json.encode(data) }, path)
+  if not ok then
+    return nil, 'could not write ' .. path
+  end
+  return M.load(path)
+end
+
+--- Count open threads in `tour` per file, folder prefix, and graph function node (for Seam Tree badges).
+---@param tour table|nil
+---@param m table|nil
+---@return { files: table<string, integer>, dirs: table<string, integer>, fns: table<string, integer> }
+function M.open_counts_for_tree(tour, m)
+  local res = { files = {}, dirs = {}, fns = {} }
+  if not (tour and tour.threads) then
+    return res
+  end
+  local by_file_nodes = {}
+  if m and m.graph and m.graph.nodes then
+    for id, n in pairs(m.graph.nodes) do
+      if n.path and n.kind ~= 'module' and not n.test then
+        by_file_nodes[n.path] = by_file_nodes[n.path] or {}
+        by_file_nodes[n.path][#by_file_nodes[n.path] + 1] = n
+      end
+    end
+  end
+  for _, t in ipairs(tour.threads) do
+    if (t.status or 'open') == 'open' and t.file then
+      res.files[t.file] = (res.files[t.file] or 0) + 1
+      -- Propagate to every ancestor directory
+      local dir = t.file:match '^(.+)/[^/]+$'
+      while dir and dir ~= '' do
+        res.dirs[dir] = (res.dirs[dir] or 0) + 1
+        dir = dir:match '^(.+)/[^/]+$'
+      end
+      -- Match smallest enclosing function/component node if anchored to lines
+      local s, e = M.comment_range(t)
+      if s and by_file_nodes[t.file] then
+        local best = nil
+        for _, n in ipairs(by_file_nodes[t.file]) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if (e or s) >= ns and s <= ne then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
+          end
+        end
+        if best then
+          res.fns[best.id] = (res.fns[best.id] or 0) + 1
+        end
+      end
+    end
+  end
+  return res
+end
+
 --- Flat list of chunks in a section, preserving group metadata.
 function M.section_chunks(sec)
   local out = {}
@@ -509,6 +594,146 @@ function M.comments_for_file(tour, path, range)
     end
   end
   return by_line, ranges, unlined
+end
+
+--- Group prose and chunk summaries from the review matching `path` (and optional `[s, e]` range).
+---@param tour table|nil
+---@param path string
+---@param range? integer[]
+---@return { title?: string, body?: string, summary?: string }[]
+function M.prose_for_file(tour, path, range)
+  local out = {}
+  if not (tour and path) then
+    return out
+  end
+  local rs = range and range[1] or nil
+  local re = range and (range[2] or range[1]) or nil
+  local by_grp = {}
+  for _, sec in ipairs(tour.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file == path then
+          local cs = ch.lines and ch.lines[1] or nil
+          local ce = ch.lines and (ch.lines[2] or ch.lines[1]) or nil
+          local overlaps = (not rs) or (not cs) or (ce >= math.max(1, rs - 2) and cs <= re + 2)
+          if overlaps then
+            local gkey = (sec.id or '') .. '\0' .. (grp.id or grp.title or '')
+            local entry = by_grp[gkey]
+            if not entry then
+              entry = { title = grp.title, body = grp.body, summaries = {}, _seen = {} }
+              by_grp[gkey] = entry
+              out[#out + 1] = entry
+            end
+            if ch.summary and ch.summary ~= '' and ch.summary ~= grp.body and not entry._seen[ch.summary] then
+              entry._seen[ch.summary] = true
+              entry.summaries[#entry.summaries + 1] = ch.summary
+            end
+          end
+        end
+      end
+    end
+  end
+  local clean = {}
+  for _, e in ipairs(out) do
+    local has_body = e.body and vim.trim(e.body) ~= ''
+    local has_sum = #e.summaries > 0
+    if has_body or has_sum then
+      clean[#clean + 1] = {
+        title = e.title,
+        body = has_body and e.body or nil,
+        summaries = e.summaries,
+      }
+    end
+  end
+  return clean
+end
+
+--- Render review prose rows to prepend above code in Seam Code / Tree Code pane.
+---@param tour table|nil
+---@param path string
+---@param range? integer[]
+---@param width integer
+---@param notes_folded? boolean
+---@return table[]
+function M.prose_banner_rows(tour, path, range, width, notes_folded)
+  local entries = M.prose_for_file(tour, path, range)
+  if #entries == 0 then
+    return {}
+  end
+  local rows = {}
+  if notes_folded then
+    local label = entries[1].title or 'review notes'
+    if #entries > 1 then
+      label = label .. (' (+%d more)'):format(#entries - 1)
+    end
+    local r = row { kind = 'review_prose' }
+    r:add('  ▎ ', 'SeamTitle'):add(draw.trunc(label, math.max(20, (width or 80) - 22)), 'SeamLabel')
+    r:add('  (zn show)', 'SeamDim')
+    rows[#rows + 1] = r
+    rows[#rows + 1] = row { kind = 'review_prose' }
+    return rows
+  end
+  for ei, e in ipairs(entries) do
+    if ei > 1 then
+      rows[#rows + 1] = row { kind = 'review_prose' }
+    end
+    if e.title and e.title ~= '' then
+      local h = row { kind = 'review_prose' }
+      h:add('  ▎ ', 'SeamTitle')
+      M.add_inline(h, e.title, 'SeamBold')
+      rows[#rows + 1] = h
+    end
+    if e.body then
+      local before = #rows
+      M.add_prose(rows, e.body, width, 'SeamTitle', 'SeamText', '  ')
+      for k = before + 1, #rows do
+        rows[k].meta.kind = 'review_prose'
+      end
+    end
+    for _, sum in ipairs(e.summaries or {}) do
+      local before = #rows
+      M.add_prose(rows, sum, width, 'SeamRange', 'SeamText', '  ')
+      for k = before + 1, #rows do
+        rows[k].meta.kind = 'review_prose'
+      end
+    end
+  end
+  rows[#rows + 1] = row { kind = 'review_prose' }
+  return rows
+end
+
+--- Inline AI notes from all review chunks matching `path` (and optional `[s, e]` range).
+---@param tour table|nil
+---@param path string
+---@param range? integer[]
+---@return table[]
+function M.notes_for_file(tour, path, range)
+  local out, seen = {}, {}
+  if not (tour and path) then
+    return out
+  end
+  local rs = range and range[1] or nil
+  local re = range and (range[2] or range[1]) or nil
+  for _, sec in ipairs(tour.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file == path then
+          for _, n in ipairs(ch.notes or {}) do
+            if n.line and n.text and n.text ~= '' then
+              if not rs or (n.line >= rs and n.line <= re) then
+                local k = tostring(n.line) .. '\0' .. n.text
+                if not seen[k] then
+                  seen[k] = true
+                  out[#out + 1] = n
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
 end
 
 --- Threads covering `path:line` (exact line or range `[s, e]` containing `line`).
@@ -786,7 +1011,233 @@ function M.wrap_text(text, width)
   return out
 end
 
+-- Cached lookup tables for resolving `backticked` references in prose against index.model().
+local function prose_ref_index(m)
+  if not m then
+    return nil
+  end
+  if m._prose_refs then
+    return m._prose_refs
+  end
+  local outline = require 'seam.outline'
+  local by_path, all_paths, by_base, by_name = {}, {}, {}, {}
+  local function add_file(p)
+    if not p or p == '' or by_path[p] then
+      return
+    end
+    by_path[p] = { kind = 'file', path = p, line = 1 }
+    all_paths[#all_paths + 1] = p
+    local base = basename(p)
+    by_base[base] = by_base[base] or {}
+    by_base[base][#by_base[base] + 1] = p
+  end
+  for p in pairs(outline.files(m)) do
+    add_file(p)
+  end
+  local seen_sym = {}
+  if m.graph and m.graph.nodes then
+    for _, n in pairs(m.graph.nodes) do
+      if n.path then
+        add_file(n.path)
+      end
+      if n.name and n.name ~= '' and n.kind ~= 'module' and not n.test and n.path then
+        local line = math.max(1, n.line or 1)
+        local key = n.path .. ':' .. line .. ':' .. n.name
+        if not seen_sym[key] then
+          seen_sym[key] = true
+          by_name[n.name] = by_name[n.name] or {}
+          by_name[n.name][#by_name[n.name] + 1] = {
+            kind = 'fn',
+            id = n.id,
+            name = n.name,
+            node_kind = n.kind,
+            path = n.path,
+            line = line,
+          }
+        end
+      end
+    end
+  end
+  local is_test = require('seam.index').is_test
+  for _, c in ipairs(m.contracts or {}) do
+    if c.name and c.name ~= '' and c.path and not is_test(c.path) then
+      add_file(c.path)
+      local line = math.max(1, c.line or 1)
+      local key = c.path .. ':' .. line .. ':' .. c.name
+      if not seen_sym[key] then
+        seen_sym[key] = true
+        by_name[c.name] = by_name[c.name] or {}
+        by_name[c.name][#by_name[c.name] + 1] = {
+          kind = 'type',
+          name = c.name,
+          decl = { name = c.name, path = c.path, line = line, end_line = c.end_line, kind = c.kind or 'type' },
+          path = c.path,
+          line = line,
+        }
+      end
+    end
+  end
+  for name, f in pairs(m.flows or {}) do
+    local d = f and f.decls and f.decls[1]
+    if d and d.path and not is_test(d.path) then
+      add_file(d.path)
+      local line = math.max(1, d.line or 1)
+      local key = d.path .. ':' .. line .. ':' .. name
+      if not seen_sym[key] then
+        seen_sym[key] = true
+        by_name[name] = by_name[name] or {}
+        by_name[name][#by_name[name] + 1] = {
+          kind = 'type',
+          name = name,
+          decl = d,
+          path = d.path,
+          line = line,
+        }
+      end
+    end
+  end
+  table.sort(all_paths)
+  for _, list in pairs(by_base) do
+    table.sort(list)
+  end
+  for _, list in pairs(by_name) do
+    table.sort(list, function(a, b)
+      if a.path ~= b.path then
+        return a.path < b.path
+      end
+      return (a.line or 1) < (b.line or 1)
+    end)
+  end
+  m._prose_refs = { by_path = by_path, all_paths = all_paths, by_base = by_base, by_name = by_name }
+  return m._prose_refs
+end
+
+local function tour_file_set(tour)
+  if not tour then
+    return nil
+  end
+  local set = {}
+  for _, sec in ipairs(tour.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file then
+          set[ch.file] = true
+        end
+      end
+    end
+  end
+  for _, th in ipairs(tour.threads or {}) do
+    if th.file then
+      set[th.file] = true
+    end
+    for _, msg in ipairs(th.messages or {}) do
+      for _, ch in ipairs(msg.chunks or {}) do
+        if ch.file then
+          set[ch.file] = true
+        end
+      end
+    end
+  end
+  return set
+end
+
+--- Resolve a `backticked` prose token to one or more Seam targets (`fn`, `type`, or `file`).
+--- Returns nil when the token does not match any indexed repo file or symbol.
+---@param tok string
+---@param m? table
+---@param tour? table
+---@return table[]|nil
+function M.resolve_ref(tok, m, tour)
+  tok = vim.trim(tok or '')
+  if tok == '' or #tok > 140 then
+    return nil
+  end
+  local st = require 'seam.state'
+  m = m or (st.cur and st.models and st.models[st.cur]) or nil
+  if not m then
+    return nil
+  end
+  tour = tour or (st.batch and st.batch.tour) or nil
+  local idx = prose_ref_index(m)
+  if not idx then
+    return nil
+  end
+
+  local matches = {}
+
+  -- 1. File/path reference with optional :line or :start-end (no whitespace)
+  if not tok:find '%s' then
+    local raw_path, lstr = tok:match '^([^:]+):(%d+)%-%d+$'
+    if not raw_path then
+      raw_path, lstr = tok:match '^([^:]+):(%d+)$'
+    end
+    if not raw_path then
+      raw_path = tok
+    end
+    local line = tonumber(lstr) or 1
+    local clean = raw_path:gsub('^%./', ''):gsub('/+$', '')
+    if idx.by_path[clean] then
+      matches[#matches + 1] = { kind = 'file', path = clean, line = line }
+    elseif clean:find('/', 1, true) then
+      local tail = '/' .. clean
+      for _, p in ipairs(idx.all_paths) do
+        if p == clean or p:sub(-#tail) == tail then
+          matches[#matches + 1] = { kind = 'file', path = p, line = line }
+        end
+      end
+    elseif idx.by_base[clean] then
+      for _, p in ipairs(idx.by_base[clean]) do
+        matches[#matches + 1] = { kind = 'file', path = p, line = line }
+      end
+    elseif st.root and (clean:find('%.', 1, true) or clean:find('/', 1, true)) and not clean:find('^[/%.]') then
+      local stat = vim.uv.fs_stat(st.root .. '/' .. clean)
+      if stat and stat.type == 'file' then
+        matches[#matches + 1] = { kind = 'file', path = clean, line = line }
+      end
+    end
+  end
+
+  -- 2. Symbol / component / type reference: `useShelf()`, `<ScreenLoading>`, `<ScreenLoading />`, `Shelf`
+  if #matches == 0 then
+    local sym = tok:match '^<([%a_$][%w_$]*)%s*/?>$'
+      or tok:match '^([%a_$][%w_$]*)%(%s*%)$'
+      or tok:match '^([%a_$][%w_$]*)$'
+    if sym and #sym >= 2 and idx.by_name[sym] then
+      for _, t in ipairs(idx.by_name[sym]) do
+        matches[#matches + 1] = t
+      end
+    end
+  end
+
+  if #matches == 0 then
+    return nil
+  end
+  if #matches > 1 and tour then
+    local tfiles = tour_file_set(tour)
+    if tfiles then
+      local in_tour, other = {}, {}
+      for _, t in ipairs(matches) do
+        if t.path and tfiles[t.path] then
+          in_tour[#in_tour + 1] = t
+        else
+          other[#other + 1] = t
+        end
+      end
+      if #in_tour == 1 then
+        return in_tour
+      elseif #in_tour > 1 then
+        for _, t in ipairs(other) do
+          in_tour[#in_tour + 1] = t
+        end
+        return in_tour
+      end
+    end
+  end
+  return matches
+end
+
 -- Render text with inline `code` and **bold** spans highlighted (nested supported).
+-- Backticked tokens that resolve in the repo index are underlined (`SeamProseRef`) and recorded on `r.meta.refs`.
 function M.add_inline(r, s, base_hl)
   local i = 1
   while i <= #s do
@@ -800,7 +1251,19 @@ function M.add_inline(r, s, base_hl)
       if ca > i then
         r:add(s:sub(i, ca - 1), base_hl)
       end
-      r:add(s:sub(ca + 1, cb - 1), 'SeamPunct')
+      local tok = s:sub(ca + 1, cb - 1)
+      local col_s = r.b
+      local refs = M.resolve_ref(tok)
+      r:add(tok, refs and 'SeamProseRef' or 'SeamPunct')
+      if refs then
+        r.meta.refs = r.meta.refs or {}
+        r.meta.refs[#r.meta.refs + 1] = {
+          s = col_s,
+          e = r.b,
+          text = tok,
+          targets = refs,
+        }
+      end
       i = cb + 1
     else
       if ba > i then
@@ -839,7 +1302,7 @@ function M.add_markdown(out, text, width, indent, row_meta, bar)
   local raw = vim.split((text or ''):gsub('\r\n', '\n'), '\n', { plain = true })
 
   local function mk()
-    local r = row(row_meta)
+    local r = row(row_meta and vim.tbl_extend('force', {}, row_meta) or nil)
     r:add(pad)
     if bar then
       r:add(bar.prefix, bar.hl)
@@ -916,7 +1379,7 @@ function M.note_rows(note, path, width, indent)
   local rows = {}
   local meta = { kind = 'annotation', at = { path = path, line = note.line or 1 } }
   for i, line in ipairs(wrapped) do
-    local r = row(meta)
+    local r = row(vim.tbl_extend('force', {}, meta))
     r:add(pad)
     r:add(i == 1 and '┌─ ' or '│  ', 'SeamTitle')
     if line ~= '' then
@@ -1022,9 +1485,11 @@ function M.comment_rows(t, width, indent, state)
   h:add(open and '   (J open · r reply · a accept)' or '   (accepted · J open · a reopen)', 'SeamDim')
   rows[#rows + 1] = h
 
-  local w = math.min(math.max(28, (width or 80) - #pad - 9), 78)
+  local pad_w = api.nvim_strwidth(pad)
   for mi, msg in ipairs(t.messages or {}) do
     local who = msg.author or 'you'
+    local prefix_w = pad_w + 5 + #who + 2
+    local w = math.min(math.max(20, (width or 80) - prefix_w - 2), 78)
     -- In inline code bubbles, render concise wrapped prose (strip fence delimiters gracefully)
     local clean_lines = {}
     for _, ln in ipairs(vim.split(msg.text or '', '\n', { plain = true })) do
@@ -1046,7 +1511,7 @@ function M.comment_rows(t, width, indent, state)
       at = at,
     }
     for idx, line in ipairs(wrapped) do
-      local r = row(mmeta)
+      local r = row(vim.tbl_extend('force', {}, mmeta))
       r:add(pad .. '   ')
       r:add('│ ', bar_hl)
       if idx == 1 then

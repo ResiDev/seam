@@ -27,6 +27,7 @@ function M.setup()
   s('SeamUseName', { bg = '#33406a' })
   s('SeamUse', { underline = true, sp = '#c0caf5' })
   s('SeamRef', { underline = true, sp = '#7aa2f7' })
+  s('SeamProseRef', { fg = '#89ddff', underline = true, sp = '#7aa2f7' })
   s('SeamTab', { fg = '#c0caf5', bg = '#3b4261', bold = true })
   -- the keys: lit, their word dim, a dim bar between groups; the status line's own on its background
   s('SeamKey', { fg = '#7aa2f7', bold = true })

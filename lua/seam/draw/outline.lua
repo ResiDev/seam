@@ -125,7 +125,9 @@ function M.head(buf, m, o, x)
     end
     r:add(' › ', 'SeamLabel'):add(M.name(m, x), 'SeamBold')
   end
-  draw.put(buf, { M.range(r) })
+  M.range(r)
+  require('seam.screen_batch').head_badge(r)
+  draw.put(buf, { r })
 end
 
 --- Whether the rows have their two counts: in a sorted order, or the tree
@@ -192,6 +194,8 @@ function M.rows(buf, m, o, rows)
   local counted, flat = M.counted(o), WORDS[o.order] ~= nil
   local USED_END, CALLS_END = ends(o)
   local lit, dim = o.order == 'used' and 'SeamBold' or 'SeamLabel', o.order == 'calls' and 'SeamBold' or 'SeamLabel'
+  local st = require 'seam.state'
+  local tcounts = (st.batch and st.batch.tour) and require('seam.batch').open_counts_for_tree(st.batch.tour, m) or nil
   for _, x in ipairs(rows) do
     local r = tree_row(m, x)
     -- the range's sign in the left column
@@ -238,6 +242,20 @@ function M.rows(buf, m, o, rows)
       r:to(USED_END - #tostring(x.used)):add(tostring(x.used), lit)
       if x.calls then
         r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), dim)
+      end
+    end
+    if tcounts then
+      local tc = nil
+      if x.kind == 'fn' and x.id then
+        tc = tcounts.fns[x.id]
+      elseif x.kind == 'file' and x.path then
+        tc = tcounts.files[x.path]
+      elseif x.kind == 'dir' and x.item then
+        tc = tcounts.dirs[outline.full(x.item)]
+      end
+      if tc and tc > 0 then
+        r.virt = r.virt or {}
+        r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180 }
       end
     end
     out[#out + 1] = r

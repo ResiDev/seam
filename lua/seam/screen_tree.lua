@@ -314,7 +314,7 @@ function M.all_keys()
   if pane.inside() then
     return pane.all_keys 'tree'
   end
-  local seam = { { 'L', 'the lens: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
+  local seam = { { 'gr / gR', 'open reviews / switch active review' }, { 'L', 'the lens: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
   if #st.names > 1 then
     seam[#seam + 1] = { 'S', 'the next source' }
   end
@@ -433,6 +433,10 @@ function M.status()
     )
     seam = { 'L', 'q' }
   end
+  local sb = require 'seam.screen_batch'
+  if sb.active_tour() or sb.open_reviews_count() > 0 then
+    table.insert(seam, #seam, { 'gr', sb.active_tour() and 'review' or 'reviews' })
+  end
   return hints.status(left, { row, pgroup, seam }, rules)
 end
 
@@ -474,12 +478,14 @@ local function tree_keys(buf)
     S().ask_changes()
   end, o(buf))
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
+  vim.keymap.set('n', 'gr', function()
+    require('seam.screen_batch').open_from_seam 'tree'
+  end, o(buf))
+  vim.keymap.set('n', 'gR', function()
+    require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })
+  end, o(buf))
   vim.keymap.set('n', 'gb', function()
-    if st.batch then
-      require('seam.screen_batch').show()
-    else
-      require('seam').batch(nil, { root = st.root })
-    end
+    require('seam.screen_batch').open_from_seam 'tree'
   end, o(buf))
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'
