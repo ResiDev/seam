@@ -340,7 +340,7 @@ function M.hints(back)
   local w = M.wins()
   local cur_meta = (w and api.nvim_win_is_valid(w.pane)) and draw.meta(st.obuf.pane, api.nvim_win_get_cursor(w.pane)[1]) or {}
   if cur_meta.kind == 'thread' and cur_meta.comment_id then
-    return { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { 'za', 'fold' } },
+    return { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } },
       { { ']t [t', 'thread' }, { 'gr', 'review' } },
       { { '<Esc>', back }, 'q' }
   end
@@ -428,7 +428,28 @@ end
 --- The keys of the pane's head and view, on both screens.
 ---@param buf integer
 function M.keys(buf)
-  vim.keymap.set('n', '<Tab>', M.step(1), o(buf))
+  local function pane_file()
+    local x = M.subject()
+    if not x then
+      return nil
+    end
+    if x.path then
+      return x.path
+    end
+    if x.id then
+      local g = index.model().graph
+      return g and g.nodes[x.id] and g.nodes[x.id].path or nil
+    end
+    return nil
+  end
+  vim.keymap.set('n', '<Tab>', function()
+    local w = M.wins()
+    local sb = require 'seam.screen_batch'
+    if w and sb.active_tour() and sb.toggle_fold_at(w.pane, st.obuf.pane, pane_file()) then
+      return
+    end
+    M.step(1)()
+  end, o(buf))
   vim.keymap.set('n', '<S-Tab>', M.step(1, true), o(buf))
   M.view_keys(buf)
   vim.keymap.set('n', '+', function()
@@ -474,20 +495,6 @@ function M.keys(buf)
   end
 
   -- Inline review threads inside Seam Tree's right Code pane
-  local function pane_file()
-    local x = M.subject()
-    if not x then
-      return nil
-    end
-    if x.path then
-      return x.path
-    end
-    if x.id then
-      local g = index.model().graph
-      return g and g.nodes[x.id] and g.nodes[x.id].path or nil
-    end
-    return nil
-  end
   vim.keymap.set('n', '<CR>', function()
     local w = M.wins()
     local cur = w and api.nvim_win_get_cursor(w.pane)[1] or nil
@@ -498,6 +505,19 @@ function M.keys(buf)
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
     require('seam.screen_batch').open_from_seam(st.screen)
+  end, o(buf))
+  vim.keymap.set('n', 'gt', function()
+    if st.screen ~= 'code' then
+      return
+    end
+    local x = M.subject()
+    if x and x.kind == 'fn' and x.id then
+      require('seam.screen').show(x.id)
+    elseif x and x.path then
+      require('seam.screen').show(x.path)
+    else
+      require('seam.screen').show()
+    end
   end, o(buf))
   vim.keymap.set('n', 'gR', function()
     require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })

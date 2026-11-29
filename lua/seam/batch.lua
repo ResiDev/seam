@@ -1462,8 +1462,8 @@ function M.comment_rows(t, width, indent, state)
     end
     local preview = has_title and t.title or M.thread_title(t)
     local room = math.max(16, (width or 80) - h.w - 22)
-    h:add(' ' .. draw.trunc(preview, room), open and 'SeamText' or 'SeamLabel')
-    h:add(('  (%s · za)'):format(draw.plural(nmsg, 'msg')), 'SeamDim')
+    h:add(' ' .. draw.trunc(preview, room), open and 'SeamText' or 'SeamPath')
+    h:add(('  (%s · <Tab>)'):format(draw.plural(nmsg, 'msg')), 'SeamDim')
     return { h }
   end
 
@@ -1475,7 +1475,8 @@ function M.comment_rows(t, width, indent, state)
   h:add('#' .. tostring(t.id), 'SeamLabel')
   h:add(' [' .. lbl .. ']', lbl_hl)
   if has_title then
-    h:add(' ' .. t.title, open and 'SeamBold' or 'SeamLabel')
+    h:add ' '
+    M.add_inline(h, t.title, open and 'SeamBold' or 'SeamText')
     if s and e and e > s then
       h:add(('  L%d-%d'):format(s, e), 'SeamPath')
     end
@@ -1519,7 +1520,7 @@ function M.comment_rows(t, width, indent, state)
       else
         r:add(string.rep(' ', #who + 2))
       end
-      M.add_inline(r, line, open and 'SeamText' or 'SeamLabel')
+      M.add_inline(r, line, 'SeamText')
       rows[#rows + 1] = r
     end
     if msg.chunks and #msg.chunks > 0 then

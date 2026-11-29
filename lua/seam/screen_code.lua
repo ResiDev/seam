@@ -158,12 +158,32 @@ local function width_of(rows)
   return math.min(math.max(M.MIN, w + 2), M.W, math.floor(vim.o.columns * M.SHARE))
 end
 
+-- opened from a review that is still active: L and H step through its parts
+local function in_review()
+  return st.code and st.code.from == 'batch' and require('seam.screen_batch').active_tour() ~= nil
+end
+
+-- the review's part the code screen is on: the one it was opened on, else
+-- the chunk holding the first place on the trail
+local function cur_stop()
+  if st.code.stop then
+    return st.code.stop
+  end
+  local e = st.code.trail[1]
+  return e and require('seam.screen_batch').stop_at(e.path, e.line) or nil
+end
+
 local function heads(m, e)
   local h = row():add(' Seams', 'SeamLabel')
   for i, x in ipairs(st.code.trail) do
     h:add(' › ', 'SeamLabel'):add(label(m, x), i == #st.code.trail and 'SeamBold' or 'SeamText')
   end
-  require('seam.screen_batch').head_badge(h)
+  if in_review() then
+    local w = st.cwin and st.cwin.head and api.nvim_win_is_valid(st.cwin.head) and api.nvim_win_get_width(st.cwin.head) or vim.o.columns
+    require('seam.screen_batch').head_place(h, cur_stop(), w)
+  else
+    require('seam.screen_batch').head_badge(h)
+  end
   draw.put(st.obuf.head, { h })
   local c = row():add ' '
   if e.kind == 'fn' then
@@ -249,15 +269,48 @@ local function light(n)
   end
 end
 
+-- the underlined `ref` in a review's prose the cursor sits on, nil off one
+local function ref_under()
+  local cur = api.nvim_win_get_cursor(st.cwin.code)
+  for _, rf in ipairs(draw.meta(st.cbuf.code, cur[1]).refs or {}) do
+    if cur[2] >= rf.s and cur[2] < rf.e then
+      return rf
+    end
+  end
+end
+
+-- what the pane shows for a ref: the function, type or file it found
+local function ref_row(m, rf)
+  local t = rf and rf.targets and rf.targets[1]
+  if not t then
+    return nil
+  end
+  local note = #rf.targets > 1 and ('1 of ' .. #rf.targets) or nil
+  if t.kind == 'fn' and t.id and m.graph.nodes[t.id] then
+    local path = m.graph.nodes[t.id].path
+    return { kind = 'fn', id = t.id, path = path, key = 'f:' .. path .. '\n' .. t.id, note = note }
+  elseif t.kind == 'type' and t.decl then
+    local d = t.decl
+    local x = type_row { name = d.name or t.name, path = d.path or t.path, line = d.line or t.line, end_line = d.end_line, kind = d.kind or 'type' }
+    x.note = note
+    return x
+  elseif t.path then
+    return { kind = 'file', path = t.path, key = 'f:' .. t.path, note = note }
+  end
+end
+
 local function moved()
   if st.screen ~= 'code' or st.drawing or not valid() or api.nvim_get_current_win() ~= st.cwin.code then
     return
   end
   draw.cursor_line(st.cwin.code)
   local e = top()
+  local m = index.model()
   local n = answer()
-  local x = n and name_row(index.model(), e, n) or entry_row(e)
+  local rf = not n and ref_under() or nil
+  local x = n and name_row(m, e, n) or ref_row(m, rf) or entry_row(e)
   st.code.n = n
+  st.code.ref = x.kind ~= 'name' and rf or nil
   light(n)
   local key = x.key .. (x.note or '')
   if st.code.shown ~= key then
@@ -371,7 +424,7 @@ function M.open(e, opts)
   if not (st.cbuf and api.nvim_buf_is_valid(st.cbuf.code)) then
     M.init()
   end
-  st.code = { trail = { e }, display = st.code and st.code.display or 'code', from = opts and opts.from or nil }
+  st.code = { trail = { e }, display = st.code and st.code.display or 'code', from = opts and opts.from or nil, stop = opts and opts.stop or nil }
   show()
 end
 
@@ -423,15 +476,32 @@ function M.resume()
   show()
 end
 
---- The screen drawn again, the cursor kept.
+--- The screen drawn again, the cursor kept (tracking source line across overlay changes).
 function M.redraw()
   if st.screen ~= 'code' or not top() then
     return
   end
+  local e = top()
+  local keep_lnum, keep_col
   if valid() then
-    top().cursor = here()
+    local cur = api.nvim_win_get_cursor(st.cwin.code)
+    local meta = draw.meta(st.cbuf.code, cur[1])
+    if meta.kind == 'code' and meta.lnum then
+      keep_lnum, keep_col = meta.lnum, cur[2]
+      e.cursor = nil
+    else
+      e.cursor = here()
+    end
   end
   show()
+  if keep_lnum and valid() then
+    local r = M.row_of(keep_lnum)
+    if r then
+      local line = api.nvim_buf_get_lines(st.cbuf.code, r - 1, r, false)[1] or ''
+      api.nvim_win_set_cursor(st.cwin.code, { r, math.min(keep_col or 0, math.max(0, #line - 1)) })
+      moved()
+    end
+  end
 end
 
 --- `gs` in the code: the code, or its types.
@@ -548,8 +618,11 @@ function M.all_keys()
     {
       'Seam',
       {
+        { 'gt', 'show this function or file in the tree' },
+        { 'gr / gR', 'open review / switch or clear active review' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
-        { 'L', 'the lens: what seam shows, and the range of changes' },
+        in_review() and { 'L H', 'the next and previous part of the review; from the pane, L the lens' }
+          or { 'L', 'the lens: what seam shows, and the range of changes' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -569,6 +642,8 @@ function M.status()
   local n = st.code.n
   if n then
     left = left .. '   ' .. (n.object and (n.object .. '.') or '') .. n.name .. (n.kind == 'call' and '()' or '') .. (n.type and (': ' .. n.type) or '')
+  elseif st.code.ref then
+    left = left .. '   ' .. st.code.ref.text
   end
   local rules = st.lens and #st.lens.rules or 0
   if pane.inside() and require('seam.views.held').shown(st.cwin.pane) then
@@ -596,11 +671,11 @@ function M.status()
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
   if cur_meta.kind == 'thread' and cur_meta.comment_id then
     return hints.status(left, {
-      { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { 'za', 'fold' } },
+      { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } },
       { { ']t [t', 'next thread' }, 'K', 'q' },
     }, rules)
   end
-  if j_target() then
+  if j_target() or st.code.ref then
     rg[#rg + 1] = 'J'
   end
   rg[#rg + 1] = { 'c', 'thread' }
@@ -611,9 +686,15 @@ function M.status()
     pg[#pg + 1] = '<M-j> <M-k>'
   end
   local sb = require 'seam.screen_batch'
-  local sg = { '/', 'L', 'q' }
-  if sb.active_tour() or sb.open_reviews_count() > 0 then
-    table.insert(sg, 1, { 'gr', sb.active_tour() and 'review' or 'reviews' })
+  local sg = { { 'gt', 'tree' }, '/', 'L', 'q' }
+  if in_review() then
+    table.remove(sg, 3)
+    table.insert(rg, 1, { 'H L', 'part' })
+  end
+  if sb.active_tour() then
+    table.insert(sg, 1, { 'gr/gR', 'review' })
+  elseif sb.open_reviews_count() > 0 then
+    table.insert(sg, 1, { 'gr', 'reviews' })
   end
   return hints.status(left, { rg, pg, sg }, rules)
 end
@@ -727,7 +808,14 @@ local function code_keys(buf)
   vim.keymap.set('n', 'gs', function()
     M.step_display(1)
   end, o(buf))
-  vim.keymap.set('n', '<Tab>', pane.step(1), o(buf))
+  vim.keymap.set('n', '<Tab>', function()
+    local sb = require 'seam.screen_batch'
+    local e = top()
+    if sb.active_tour() and sb.toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
+      return
+    end
+    pane.step(1)()
+  end, o(buf))
   vim.keymap.set('n', '<S-Tab>', pane.step(1, true), o(buf))
   pane.view_keys(buf)
   vim.keymap.set('n', '<M-j>', pane.scroll '<C-d>', o(buf))
@@ -758,13 +846,34 @@ local function code_keys(buf)
     })
   end, o(buf))
   vim.keymap.set('n', 'L', function()
-    S().open_lens()
+    if in_review() then
+      require('seam.screen_batch').step_stop(vim.v.count1, cur_stop())
+    else
+      S().open_lens()
+    end
+  end, o(buf))
+  vim.keymap.set('n', 'H', function()
+    if in_review() then
+      require('seam.screen_batch').step_stop(-vim.v.count1, cur_stop())
+    else
+      vim.cmd('normal! ' .. vim.v.count1 .. 'H')
+    end
   end, o(buf))
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))
   vim.keymap.set('n', 'q', function()
     S().close()
+  end, o(buf))
+  vim.keymap.set('n', 'gt', function()
+    local e = top()
+    if e and e.kind == 'fn' and e.id then
+      S().show(e.id)
+    elseif e and e.path then
+      S().show(e.path)
+    else
+      S().show()
+    end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
     require('seam.screen_batch').open_from_seam 'code'

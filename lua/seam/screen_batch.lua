@@ -777,7 +777,7 @@ local function draw_pane_thread(th, keep_view)
     }
 
     local mh = row(head_meta)
-    mh:add('  ')
+    mh:add '  '
     mh:add('▎ ', bar_hl)
     mh:add(who, is_you and 'SeamTitle' or 'SeamRange')
     mh:add(('  #%d'):format(mi), 'SeamDim')
@@ -958,8 +958,7 @@ local function draw_pane_overview(sec, keep_view)
       end
       first_block = false
       if multi_group and grp.title and grp.title ~= '' then
-        local gh = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id })
-          :add(('  %d. '):format(code_group_n), 'SeamTitle')
+        local gh = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id }):add(('  %d. '):format(code_group_n), 'SeamTitle')
         batch.add_inline(gh, grp.title, 'SeamSection')
         out[#out + 1] = gh
         out[#out + 1] = row()
@@ -1345,7 +1344,7 @@ local function build_left_threads()
         add_wrapped_left(out, rows, item, ' ' .. glyph, ghl, title, grp.key == 'accepted' and 'SeamText' or 'SeamBold', '   ', w - 2)
 
         local meta_r = row()
-        meta_r:add('   ')
+        meta_r:add '   '
         meta_r:add('[' .. lbl .. ']', lbl_hl)
         meta_r:add(' ' .. batch.comment_loc(th, false), 'SeamPath')
         local nmsg = #(th.messages or {})
@@ -1437,7 +1436,7 @@ local function build_left_section()
         local badge = copen > 0 and (' ●' .. copen) or ''
         local lbl = chunk.label or basename(chunk.file)
         local cr = row { at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 } }
-        cr:add('      ')
+        cr:add '      '
         local room = math.max(12, w - 8 - #stat_str - #badge)
         cr:add(#lbl > room and trunc(lbl, room) or lbl, 'SeamName')
         if stat_str ~= '' then
@@ -1774,7 +1773,14 @@ function M.redraw(force_pane, keep_pane_view)
     end)
   else
     local saved = b.sec_cursors[b.sec_idx]
-    if saved and saved <= #out and rows[saved] then
+    local want = b.want_key
+    b.want_key = nil
+    local at_want = want and find_row(rows, #out, function(it)
+      return it.key == want
+    end)
+    if at_want and rows[at_want] and rows[at_want].key == want then
+      target_line = at_want
+    elseif saved and saved <= #out and rows[saved] then
       target_line = saved
     else
       target_line = find_row(rows, #out, function(it)
@@ -1861,14 +1867,12 @@ function M.target_at(win, buf, fallback_file)
     local active_th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
     if meta.kind == 'code' and meta.at and meta.at.path and meta.lnum then
       local snip = snippet_at(meta.at.path, meta.lnum)
-      return active_th,
-        {
-          file = meta.at.path,
-          lines = { meta.lnum, meta.lnum },
-          from = snip,
-          to = snip,
-        },
-        cur
+      return active_th, {
+        file = meta.at.path,
+        lines = { meta.lnum, meta.lnum },
+        from = snip,
+        to = snip,
+      }, cur
     end
     if active_th then
       return active_th,
@@ -2201,7 +2205,7 @@ function M.pick_label(thread_id)
     local r = row()
     r:add(active and ' ● ' or '   ', active and 'SeamTitle' or 'SeamLabel')
     r:add(item.key, 'SeamKey')
-    r:add('  ')
+    r:add '  '
     r:add('[' .. item.name .. ']', item.hl)
     r:to(22)
     r:add(item.desc, 'SeamLabel')
@@ -2326,7 +2330,7 @@ function M.set_fold_at(win, buf, want_folded, fallback_file)
     refresh_active_screen()
     return true
   end
-  if m.kind == 'annotation' then
+  if m.kind == 'annotation' or m.kind == 'review_prose' then
     if want_folded == nil or want_folded ~= (b.notes_folded or false) then
       M.toggle_notes_fold()
     end
@@ -2343,6 +2347,12 @@ function M.set_fold_at(win, buf, want_folded, fallback_file)
     if p then
       local list = batch.comments_at_line(b.tour, p, m.lnum)
       c = list[1]
+      if not c and b.notes_folded and #batch.notes_for_file(b.tour, p, { m.lnum, m.lnum }) > 0 then
+        if want_folded == nil or want_folded == false then
+          M.toggle_notes_fold()
+        end
+        return true
+      end
     end
   end
   if not c then
@@ -2727,7 +2737,7 @@ leave_pane = function()
   update_pane(true)
 end
 
-local function open_in_seam_code(path, line, end_line, label)
+local function open_in_seam_code(path, line, end_line, label, stop)
   if not path then
     return
   end
@@ -2748,10 +2758,144 @@ local function open_in_seam_code(path, line, end_line, label)
         target_line = line
       end
     end
-    sc.open({ kind = 'fn', id = orow.id, line = target_line }, { from = 'batch' })
+    sc.open({ kind = 'fn', id = orow.id, line = target_line }, { from = 'batch', stop = stop })
   else
-    sc.open({ kind = 'file', path = path, line = line or 1 }, { from = 'batch' })
+    sc.open({ kind = 'file', path = path, line = line or 1 }, { from = 'batch', stop = stop })
   end
+end
+
+---------------------------------------------------------------- the review's stops, for the code screen
+
+---@class seam.ReviewStop one chunk of the review, in the order it is read
+---@field si integer its section
+---@field code_gi integer its group's number among the section's code groups
+---@field sec table
+---@field group table
+---@field chunk table
+---@field key string its row's key on the section's list
+
+--- The active review's chunks in reading order: section by section, each
+--- code group's chunks in turn; prose sections and groups have none.
+---@return seam.ReviewStop[]
+function M.review_stops()
+  local tour = M.active_tour()
+  local out = {}
+  for si, sec in ipairs(tour and tour.sections or {}) do
+    local code_gi = 0
+    for gi, grp in ipairs(sec.groups or {}) do
+      if not batch.is_prose_group(grp) then
+        code_gi = code_gi + 1
+        for ci, ch in ipairs(grp.chunks or {}) do
+          if ch.file then
+            out[#out + 1] = {
+              si = si,
+              code_gi = code_gi,
+              sec = sec,
+              group = grp,
+              chunk = ch,
+              key = ('chunk:%s:%d:%s'):format(grp.id, ci, ch.file),
+            }
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+local function stop_index(key)
+  for i, sp in ipairs(M.review_stops()) do
+    if sp.key == key then
+      return i
+    end
+  end
+end
+
+--- The stop the code screen is on: the one it was opened on, else the
+--- first chunk of `path` holding `line`, else the first of `path`.
+---@param path string|nil
+---@param line integer|nil
+---@return integer|nil
+function M.stop_at(path, line)
+  local first
+  for i, sp in ipairs(M.review_stops()) do
+    local ch = sp.chunk
+    if ch.file == path then
+      local a = ch.lines and ch.lines[1] or 1
+      local z = ch.lines and (ch.lines[2] or a) or math.huge
+      if line and line >= a and line <= z then
+        return i
+      end
+      first = first or i
+    end
+  end
+  return first
+end
+
+--- Open stop `i` on the code screen, the review's section list left on it
+--- for `K`.
+---@param i integer
+function M.open_stop(i)
+  local sp = M.review_stops()[i]
+  local b = st.batch
+  if not (sp and b) then
+    return
+  end
+  b.sec_idx = sp.si
+  b.level = 'section'
+  b.pane_mode = 'Explain'
+  b.want_key = sp.key
+  b.shown_key = nil
+  local ch = sp.chunk
+  open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, i)
+end
+
+--- `L` `H` on the code screen in a review: the next or previous stop.
+---@param d integer
+---@param from integer|nil the stop the code screen is on
+function M.step_stop(d, from)
+  local n = #M.review_stops()
+  if n == 0 then
+    return
+  end
+  local i = from and (from + d) or (d > 0 and 1 or n)
+  if i < 1 or i > n then
+    vim.api.nvim_echo({ { d > 0 and 'seam: the last part of the review' or 'seam: the first part of the review', 'SeamDim' } }, false, {})
+    return
+  end
+  M.open_stop(i)
+end
+
+--- Where the code screen is in the review, on the head `r`:
+--- `● title  ›  § 2 section  ›  1. group  ›  chunk   3/12`.
+---@param r table
+---@param i integer|nil the stop
+---@param width integer
+function M.head_place(r, i, width)
+  local tour = M.active_tour()
+  if not tour then
+    return
+  end
+  local stops = M.review_stops()
+  local sp = i and stops[i]
+  r:add('   │   ', 'SeamSep')
+  r:add('● ', 'SeamTitle')
+  r:add(trunc(tour.title or 'Review', 28), 'SeamText')
+  if not sp then
+    r:add(('   %d parts'):format(#stops), 'SeamDim')
+    r:add('   L first', 'SeamDim')
+    return
+  end
+  local room = math.max(16, math.floor((width - r.w - 24) / 3))
+  r:add('  ›  ', 'SeamSep')
+  r:add('§' .. sp.si .. ' ', 'SeamTitle')
+  r:add(trunc(sp.sec.title or '', room), 'SeamBold')
+  r:add('  ›  ', 'SeamSep')
+  r:add(sp.code_gi .. '. ', 'SeamTitle')
+  r:add(trunc(sp.group.title or '', room), 'SeamText')
+  r:add('  ›  ', 'SeamSep')
+  r:add(trunc(sp.chunk.label or basename(sp.chunk.file), room), 'SeamName')
+  r:add(('   %d/%d'):format(i, #stops), 'SeamRange')
 end
 
 -- Find the backticked prose reference under (or nearest to) the cursor on its line.
@@ -3080,7 +3224,7 @@ function M.head_badge(r)
     if mc.waiting > 0 then
       r:add(' ◐' .. mc.waiting, 'SeamRange')
     end
-    r:add('  (gr)', 'SeamDim')
+    r:add('  (gr · gR switch/clear)', 'SeamDim')
     return
   end
   local n = M.open_reviews_count()
@@ -3136,12 +3280,16 @@ function M.activate(tour)
   refresh_active_screen()
 end
 
---- Clear the active review so normal Seam shows pure code with no thread overlays.
+--- Clear the active review so normal Seam shows pure code with no review overlays.
 function M.deactivate()
   st.reviews_cache = nil
   if st.batch then
     st.batch.tour = nil
+    st.batch.level = 'home'
     st.batch.shown_key = nil
+  end
+  if st.code and st.code.from == 'batch' then
+    st.code.from = nil
   end
   vim.notify('seam: active review cleared', vim.log.levels.INFO)
   refresh_active_screen()
@@ -3206,7 +3354,7 @@ function M.pick_review(cb, opts)
       local r = row()
       r:add(is_act and ' ● ' or '   ', is_act and 'SeamTitle' or 'SeamLabel')
       r:add(tostring(i), 'SeamKey')
-      r:add('  ')
+      r:add '  '
       r:add(trunc(e.title, 34), e.status == 'open' and 'SeamBold' or 'SeamLabel')
       if e.status == 'closed' then
         r:add('  ✓ closed', 'SeamSignAdd')
@@ -3236,7 +3384,7 @@ function M.pick_review(cb, opts)
   end
   if opts.allow_none and active_path then
     local xr = row()
-    xr:add('   '):add('x', 'SeamKey'):add('  Clear active review (hide threads)', 'SeamLabel')
+    xr:add('   '):add('x', 'SeamKey'):add('  Clear active review (plain code)', 'SeamText')
     rows[#rows + 1] = xr
     actions[#actions + 1] = { key = 'x', kind = 'clear' }
   end
@@ -3429,7 +3577,7 @@ local function enter_from_left()
   end
   if item.kind == 'chunk' then
     local ch = item.chunk
-    open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
+    open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stop_index(item.key))
   elseif item.kind == 'group' then
     if batch.is_prose_group(item.group) then
       b.prose_return = 'section'
@@ -3439,7 +3587,8 @@ local function enter_from_left()
       M.redraw(true, false)
     elseif item.group.chunks[1] then
       local ch = item.group.chunks[1]
-      open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
+      local key = ('chunk:%s:%d:%s'):format(item.group.id, 1, ch.file)
+      open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stop_index(key))
     end
   end
 end
@@ -3902,6 +4051,36 @@ local function start_general_thread()
   M.compose_inline(st.bwin.pane, st.bbuf.pane, { force_new = true, general = true })
 end
 
+local function reveal_in_tree()
+  local b = st.batch
+  if not b or b.level == 'home' then
+    S().show()
+    return
+  end
+  local m = index.model()
+  if not in_pane() then
+    local item = cur_item()
+    if item and item.kind == 'chunk' and item.chunk and item.chunk.file then
+      local ch = item.chunk
+      local orow = resolve_place_row(m, ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
+      S().show(orow.kind == 'fn' and orow.id or ch.file)
+      return
+    elseif item and item.kind == 'group' and item.group and item.group.chunks and item.group.chunks[1] then
+      local ch = item.group.chunks[1]
+      local orow = resolve_place_row(m, ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
+      S().show(orow.kind == 'fn' and orow.id or ch.file)
+      return
+    end
+  end
+  local place = M.subject_place()
+  if place and place.path then
+    local orow = resolve_place_row(m, place.path, place.line or 1)
+    S().show(orow.kind == 'fn' and orow.id or place.path)
+    return
+  end
+  S().show()
+end
+
 local function bind_left(buf)
   vim.keymap.set('n', 'j', function()
     move_step(1)
@@ -4048,9 +4227,7 @@ local function bind_left(buf)
   end
   vim.keymap.set('n', '<M-j>', scroll_pane '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', scroll_pane '<C-u>', o(buf))
-  vim.keymap.set('n', 'gt', function()
-    S().show()
-  end, o(buf))
+  vim.keymap.set('n', 'gt', reveal_in_tree, o(buf))
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))
@@ -4218,9 +4395,7 @@ local function bind_pane(buf)
     end
     M.pick_label(c.id)
   end, o(buf))
-  vim.keymap.set('n', 'gt', function()
-    S().show()
-  end, o(buf))
+  vim.keymap.set('n', 'gt', reveal_in_tree, o(buf))
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))

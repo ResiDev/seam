@@ -124,6 +124,7 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the code |
 | `/` | search the names, as in the tree: a function or a file goes on to its code screen, a type shows in the pane |
 | `L` | the lens, as from the tree; closed, the code and the pane drawn again under it |
+| `L` `H` | opened from a review that is still active: the review's next or previous part, each chunk in the order the review reads, on the code screen; the head says where, `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`; `K` back to the review on that chunk. The lens is then `L` from the pane |
 | `gf` `gd` | in your own code: the line under the cursor; on the head, what the code is |
 | `?` | every key here |
 | `q` | close seam |

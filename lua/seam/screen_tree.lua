@@ -434,8 +434,10 @@ function M.status()
     seam = { 'L', 'q' }
   end
   local sb = require 'seam.screen_batch'
-  if sb.active_tour() or sb.open_reviews_count() > 0 then
-    table.insert(seam, #seam, { 'gr', sb.active_tour() and 'review' or 'reviews' })
+  if sb.active_tour() then
+    table.insert(seam, #seam, { 'gr/gR', 'review' })
+  elseif sb.open_reviews_count() > 0 then
+    table.insert(seam, #seam, { 'gr', 'reviews' })
   end
   return hints.status(left, { row, pgroup, seam }, rules)
 end
