@@ -418,7 +418,7 @@ function M.all_keys()
           { 'g', 'in Threads: jump to this thread in Changes; in Changes: open thread in Threads' },
           { 'gb', 'jump back to where you came from (e.g. Changes -> Thread)' },
           { 'J / <CR>', 'expand folded chunk, open thread full-screen, or open seam Code on this line' },
-          { '1 / 2 / gc', 'switch to Changes / Threads tab' },
+          { '2 / 3 / gc', 'switch to Changes / Threads tab' },
           { 'E / W', 'toggle AI notes inline vs top / chunk vs whole file' },
           { '<Esc> / K', 'back to left pane / previous view' },
         },
@@ -440,8 +440,8 @@ function M.all_keys()
           { 'g', 'jump to highlighted thread inside Changes (gb returns here)' },
           { '<S-Tab> / zR / zM', 'toggle / expand / collapse all chunks in highlighted thread' },
           { 'f', 'cycle filter: all -> your turn -> waiting -> open -> accepted' },
-          { 'H / L / 1', 'switch back to Changes tab' },
-          { 'K / <BS>', 'up to Reviews Home' },
+          { 'H / 2', 'switch back to Changes tab' },
+          { 'gr', 'the reviews: choose or clear the active one' },
         },
       },
     }
@@ -454,8 +454,8 @@ function M.all_keys()
           { 'j k', 'move across prose & code sections (all chunks show live on right)' },
           { 'l / <CR>', 'enter right pane to read & start/reply to inline threads' },
           { 'J', 'drill into grouped Groups & Chunks (with Types / Map)' },
-          { 'H / L / 2 / gc', 'switch to Threads tab' },
-          { 'K / <BS>', 'up to Reviews Home' },
+          { 'L / 3 / gc', 'switch to Threads tab' },
+          { 'gr', 'the reviews: choose or clear the active one' },
           { 'E / zn / zm / zr', 'notes inline/top · fold notes · fold threads' },
           { ']t [t', 'jump to next / previous section with open threads' },
         },
@@ -464,7 +464,7 @@ function M.all_keys()
         'Pane & Seam',
         {
           { '<C-d> <C-u> <M-j> <M-k>', 'scroll the right pane' },
-          { 'gt', 'switch to seam Tree screen (gb returns here)' },
+          { 'H / 1 / gt', 'switch to seam Tree screen (gb returns here)' },
           { 'gf', 'open file in your code tab' },
           { 'q', 'close seam' },
         },
@@ -482,7 +482,7 @@ function M.all_keys()
         { 'K / <BS>', 'back to Changes tab' },
         { 'L H', 'next / previous section' },
         { '<Tab>', 'cycle right pane: Explain · Types · Map' },
-        { 'gc / 2', 'switch to Threads tab' },
+        { 'gc / 3', 'switch to Threads tab' },
         { 'E / zn / zm / zr', 'notes inline/top · fold notes · fold threads' },
         { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
@@ -528,7 +528,7 @@ function M.status()
       if not b.prose_group then
         g1[#g1 + 1] = { 'H/L', 'section' }
       end
-      g1[#g1 + 1] = { '2', 'threads' }
+      g1[#g1 + 1] = { '3', 'threads' }
       if has_back then
         g1[#g1 + 1] = { 'gb', 'back' }
       end
@@ -545,7 +545,7 @@ function M.status()
     if has_back then
       g2[#g2 + 1] = { 'gb', 'back' }
     else
-      g2[#g2 + 1] = { '2', 'threads' }
+      g2[#g2 + 1] = { '3', 'threads' }
     end
     return hints.status(left, {
       { { 'c / V+c', 'new thread' }, { 'r', 'reply' }, { 'a', 'accept' }, { 't', 'label' }, { 'J', pref and trunc(pref.text, 20) or 'code' } },
@@ -582,7 +582,7 @@ function M.status()
   local left = ('section %d/%d · %s'):format(b.sec_idx, #b.doc.sections, trunc(where, 30))
   return hints.status(left, {
     { { 'l', 'pane' }, { 'J', 'code' }, { 'K', 'changes' }, { 'L H', 'section' } },
-    { { '<Tab>', 'view' }, { '2', 'threads' }, { 'zm/zr', 'fold' } },
+    { { '<Tab>', 'view' }, { '3', 'threads' }, { 'zm/zr', 'fold' } },
     { { 'gt', 'tree' }, { '?', 'keys' }, 'q' },
   }, 0)
 end

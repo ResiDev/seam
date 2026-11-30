@@ -260,6 +260,11 @@ function M.types_landed()
   if not (st.tab and api.nvim_tabpage_is_valid(st.tab)) then
     return
   end
+  -- a thread being written sits on rows of the screen shown: drawn again once it is sent or dropped
+  local compose = require 'seam.review.compose'
+  if compose.is_open() then
+    return compose.when_closed(M.types_landed)
+  end
   if st.screen == 'tree' then
     tree_screen.redraw(true)
   elseif st.screen == 'code' then

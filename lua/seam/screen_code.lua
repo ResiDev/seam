@@ -880,9 +880,7 @@ local function code_keys(buf)
     arrange.switch 'tree'
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
-    if st.review and st.review.doc then
-      require('seam.review.screen').show()
-    end
+    require('seam.review.screen').resume()
   end, o(buf))
   local function active_doc()
     return active.doc()

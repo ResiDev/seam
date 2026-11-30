@@ -665,7 +665,7 @@ local function tree_keys(buf)
   arrange.keys(buf)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
   vim.keymap.set('n', 'gb', function()
-    require('seam.review.picker').open()
+    require('seam.review.screen').resume()
   end, o(buf))
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'

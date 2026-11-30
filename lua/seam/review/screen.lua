@@ -493,4 +493,12 @@ function M.show(doc, opts)
   end
 end
 
+--- `gb` on the tree and on the code screen: back to the review screen as it was left. With no
+--- review active, nothing.
+function M.resume()
+  if active.doc() then
+    M.show()
+  end
+end
+
 return M

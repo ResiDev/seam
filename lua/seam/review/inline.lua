@@ -14,6 +14,12 @@ local M = {}
 
 local row, trunc = draw.row, draw.trunc
 
+-- is `buf` the review screen's pane, where a thread shown full-screen is the one meant? The tree's
+-- pane and the code screen call in here too, and the review screen may never have been opened
+local function review_pane(buf)
+  return st.rbuf ~= nil and buf == st.rbuf.pane
+end
+
 local function snippet_at(path, line)
   if not (path and line) then
     return nil
@@ -73,7 +79,7 @@ function M.target_at(win, buf, fallback_file)
 
   -- On Threads tab or full-screen Thread view: code lines inside an attached chunk anchor a NEW thread
   -- to that code line, while the active thread itself is returned as `th` for `r`/`a`/`t`!
-  if active.on_thread() and buf == st.rbuf.pane then
+  if active.on_thread() and review_pane(buf) then
     local active_th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     if meta.kind == 'code' and meta.at and meta.at.path and meta.lnum then
       local snip = snippet_at(meta.at.path, meta.lnum)
@@ -174,10 +180,10 @@ function M.compose(win, buf, opts)
   end
 
   local cur = opts.anchor_row or api.nvim_win_get_cursor(win)[1]
-  local indent = opts.indent or (buf == st.rbuf.pane and '       ' or '      ')
+  local indent = opts.indent or (review_pane(buf) and '       ' or '      ')
 
   if existing then
-    local on_thread_page = active.on_thread() and buf == st.rbuf.pane
+    local on_thread_page = active.on_thread() and review_pane(buf)
     local cstate = rdraw.thread_state(existing, folds.opts())
     if cstate ~= 'expanded' and not on_thread_page then
       b.folded = b.folded or {}
@@ -311,7 +317,7 @@ local function own_message_at(win, buf)
   local cur = api.nvim_win_get_cursor(win)[1]
   local m = draw.meta(buf, cur)
   local cid = m.thread_id
-  if not cid and active.on_thread() and buf == st.rbuf.pane then
+  if not cid and active.on_thread() and review_pane(buf) then
     cid = b.thread_id
   end
   if not cid then
@@ -347,7 +353,7 @@ function M.edit_at(win, buf)
     return
   end
   local b = st.review
-  if rdraw.thread_state(c, folds.opts()) ~= 'expanded' and not (active.on_thread() and buf == st.rbuf.pane) then
+  if rdraw.thread_state(c, folds.opts()) ~= 'expanded' and not (active.on_thread() and review_pane(buf)) then
     b.folded = b.folded or {}
     b.folded[c.id] = false
     active.refresh()
@@ -358,7 +364,7 @@ function M.edit_at(win, buf)
     return
   end
   local meta = draw.meta(buf, sr)
-  local indent = meta.thread_page and '  ' or (buf == st.rbuf.pane and '       ' or '      ')
+  local indent = meta.thread_page and '  ' or (review_pane(buf) and '       ' or '      ')
   compose.open {
     win = win,
     buf = buf,

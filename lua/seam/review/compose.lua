@@ -8,6 +8,8 @@ local M = {}
 
 local ns = api.nvim_create_namespace 'seam.review.compose'
 local active = nil
+-- what waits for the composer to close (M.when_closed)
+local waiting = {}
 
 local function trim_buf(buf)
   if not api.nvim_buf_is_valid(buf) then
@@ -268,6 +270,11 @@ function M.open(opts)
         opts.on_cancel()
       end
     end
+    local due = waiting
+    waiting = {}
+    for _, fn in ipairs(due) do
+      fn()
+    end
   end
 
   local ko = { buffer = cbuf, nowait = true, silent = true }
@@ -336,8 +343,22 @@ function M.open(opts)
   return cwin, cbuf
 end
 
+--- Is a message being written?
+---@return boolean
 function M.is_open()
   return active ~= nil and not active.done
+end
+
+--- Run `fn` once no message is being written: now, or when the one open is sent or dropped. A
+--- screen drawn again under the composer would take its rows and the cursor from it.
+---@param fn fun()
+function M.when_closed(fn)
+  if not M.is_open() then
+    return fn()
+  end
+  if not vim.tbl_contains(waiting, fn) then
+    waiting[#waiting + 1] = fn
+  end
 end
 
 return M

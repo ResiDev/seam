@@ -69,6 +69,7 @@ The status line says where you are on the left, and on the right only the keys t
 | `S` | the next source, when there are several |
 | `R` | read the index again |
 | `gf` `gd` | in your own code: on a function's row, its declaration; on a file's, its first line; on a folder, nothing; on the head or the pane's head, the row's |
+| `gb` | with a review active, back to the review's screen as you left it; with none, nothing |
 | `?` | every key on the screen in a float, grouped: this row, the pane, the tree, seam; `?` or `<Esc>` close it |
 | `q` | close seam |
 
@@ -126,6 +127,7 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `L` | the lens, as from the tree; closed, the code and the pane drawn again under it |
 | `L` `H` | opened from a review that is still active: the review's next or previous part, each chunk in the order the review reads, on the code screen; the head says where, `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`; `K` back to the review on that chunk. The lens is then `L` from the pane |
 | `gf` `gd` | in your own code: the line under the cursor; on the head, what the code is |
+| `gb` | with a review active, back to the review's screen as you left it, as from the tree |
 | `?` | every key here |
 | `q` | close seam |
 

@@ -494,13 +494,13 @@ function M.overview(sec, keep_view)
     draw.put(st.rbuf.phead, {
       row():add(' ' .. (doc and doc.title or 'Review'), 'SeamBold'),
       row(),
-      row():add(' '):add(' Changes ', 'SeamTab'):add('   threads-only review · L / 2 threads', 'SeamLabel'),
+      row():add(' '):add(' Changes ', 'SeamTab'):add('   threads-only review · L / 3 threads', 'SeamLabel'),
     })
     draw.put(st.rbuf.pane, {
       row(),
       row():add('  This review has no Changes tour sections — it is a threads-only review.', 'SeamLabel'),
       row(),
-      row():add('  Press L or 2 to view and manage its Threads, or gt to explore code in Seam Tree.', 'SeamPath'),
+      row():add('  Press L or 3 to view and manage its Threads, or gt to explore code in Seam Tree.', 'SeamPath'),
     })
     vim.wo[st.rwin.pane].wrap = true
     return
