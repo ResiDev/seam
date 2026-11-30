@@ -445,7 +445,7 @@ function M.draw(out, x, m, display, ctx)
     local start_idx = #out + 1
     file_rows(out, C, path, fold)
     if st.review and st.review.doc then
-      local fo = require('seam.review.screen').fold_opts()
+      local fo = require('seam.review.folds').opts()
       require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
         width = ctx and ctx.width or 80,
         indent = '       ',
@@ -463,7 +463,7 @@ function M.draw(out, x, m, display, ctx)
   local start_idx = #out + 1
   M.lines(out, items, ka, kb, path, a0, b0)
   if st.review and st.review.doc then
-    local fo = require('seam.review.screen').fold_opts()
+    local fo = require('seam.review.folds').opts()
     require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
       width = ctx and ctx.width or 80,
       indent = '       ',

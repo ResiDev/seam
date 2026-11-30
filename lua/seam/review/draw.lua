@@ -7,10 +7,6 @@ local M = {}
 
 local row = draw.row
 
-local function basename(p)
-  return p and (p:match '[^/]+$' or p) or ''
-end
-
 M.LABEL_HL = {
   bug = 'SeamUnread',
   flaw = 'SeamRange',
@@ -63,7 +59,7 @@ local function prose_ref_index(m)
     end
     by_path[p] = { kind = 'file', path = p, line = 1 }
     all_paths[#all_paths + 1] = p
-    local base = basename(p)
+    local base = rdoc.basename(p)
     by_base[base] = by_base[base] or {}
     by_base[base][#by_base[base] + 1] = p
   end

@@ -97,7 +97,7 @@ function M.status()
   elseif st.screen == 'code' then
     return require('seam.screen_code').status()
   elseif st.screen == 'review' then
-    return require('seam.review.screen').status()
+    return require('seam.review.keys').status()
   end
   return tree_screen.status()
 end
@@ -196,7 +196,7 @@ local function subject()
     return x and x.kind == 'file' and { path = x.path, line = 1 } or nil
   end
   if st.screen == 'review' then
-    return require('seam.review.screen').subject_place()
+    return require('seam.review.nav').subject_place()
   end
 end
 

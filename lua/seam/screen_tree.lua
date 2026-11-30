@@ -3,6 +3,7 @@
 -- each, the status line's hints, and `?`. The windows and helpers it shares
 -- are seam.screen's.
 local api = vim.api
+local active = require 'seam.review.active'
 local changes = require 'seam.changes'
 local graph = require 'seam.graph'
 local hints = require 'seam.hints'
@@ -565,8 +566,7 @@ function M.status()
     )
     seam = { 'L', 'q' }
   end
-  local review = require 'seam.review.screen'
-  if review.active_doc() then
+  if active.doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
   end
   table.insert(seam, #seam, { 'gr', 'reviews' })
@@ -635,17 +635,17 @@ local function tree_keys(buf)
   end
   tab_key('1', function() end)
   tab_key('2', function()
-    require('seam.review.screen').show_tab('changes', (M.at()))
+    require('seam.review.nav').show_tab('changes', (M.at()))
   end)
   tab_key('3', function()
-    require('seam.review.screen').show_tab('threads', (M.at()))
+    require('seam.review.nav').show_tab('threads', (M.at()))
   end)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.review.screen').reviews_dialog()
+    require('seam.review.picker').open()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
-    require('seam.review.screen').reviews_dialog()
+    require('seam.review.picker').open()
   end, o(buf))
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'

@@ -234,7 +234,7 @@ function M.draw(out, row, m, _, ctx)
   local st = require 'seam.state'
   local doc = st.review and st.review.doc
   local rdraw = doc and require 'seam.review.draw'
-  local fo = doc and require('seam.review.screen').fold_opts() or nil
+  local fo = doc and require('seam.review.folds').opts() or nil
   local w = ctx and ctx.width or 80
   if doc then
     for _, pr in ipairs(rdraw.prose_banner_rows(doc, path, { s, e }, w, fo.notes_folded)) do

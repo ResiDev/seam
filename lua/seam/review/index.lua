@@ -149,4 +149,80 @@ function M.open_threads(doc, m)
   return res
 end
 
+-- Resolve a file + line (or chunk range [s, e] with optional label) to a seam ORow.
+-- For a chunk range, prefers a symbol matching `label`, or a single node covering the chunk,
+-- rather than grabbing an incidental 1-line `const` that happens to sit on `s`.
+function M.row(m, path, line, end_line, label)
+  local g = m and m.graph
+  local s = line or 1
+  local e = (end_line and end_line >= s) and end_line or s
+  local is_range = end_line ~= nil and e > s
+  local want_name = label and (label:match '^<([%a_$][%w_$]*)' or label:match '^([%a_$][%w_$]*)') or nil
+
+  local best = nil
+  if g and g.nodes then
+    local file_nodes = {}
+    for _, n in pairs(g.nodes) do
+      if n.path == path and n.kind ~= 'module' and not n.test then
+        file_nodes[#file_nodes + 1] = n
+      end
+    end
+
+    -- 1. If a chunk label names a symbol whose span overlaps [s, e], prefer it
+    if want_name then
+      for _, n in ipairs(file_nodes) do
+        local ns = n.line or 1
+        local ne = n.end_line or ns
+        if n.name == want_name and ne >= s and ns <= e then
+          best = n
+          break
+        end
+      end
+    end
+
+    -- 2. Otherwise match by span
+    if not best then
+      if is_range then
+        -- Prefer the tightest node that fully encloses [s, e]
+        for _, n in ipairs(file_nodes) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if ns <= s and ne >= e then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
+          end
+        end
+        -- Or a primary function/component covering most (>= 60%) of the chunk
+        if not best then
+          local chunk_len = e - s + 1
+          local best_ov = 0
+          for _, n in ipairs(file_nodes) do
+            local ns = n.line or 1
+            local ne = n.end_line or ns
+            local ov = math.min(ne, e) - math.max(ns, s) + 1
+            if ov > best_ov and ov >= chunk_len * 0.6 then
+              best, best_ov = n, ov
+            end
+          end
+        end
+      else
+        for _, n in ipairs(file_nodes) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if s >= ns and s <= ne then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
+          end
+        end
+      end
+    end
+  end
+  if best then
+    return { kind = 'fn', id = best.id, path = best.path, key = 'f:' .. best.path .. '\n' .. best.id }
+  end
+  return { kind = 'file', path = path, key = 'f:' .. path }
+end
+
 return M

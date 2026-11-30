@@ -33,7 +33,10 @@ local function lines_of(text)
   return out
 end
 
-local function basename(p)
+--- A path's last part.
+---@param p string|nil
+---@return string
+function M.basename(p)
   return p and (p:match '[^/]+$' or p) or ''
 end
 
@@ -145,7 +148,7 @@ function M.thread_loc(t, full_path)
   if not (t and t.file) then
     return 'general'
   end
-  local name = full_path and t.file or basename(t.file)
+  local name = full_path and t.file or M.basename(t.file)
   local s, e = M.thread_range(t)
   if not s then
     return name
@@ -274,7 +277,7 @@ function M.list(root)
           local mc = M.move_counts(doc.threads)
           entries[#entries + 1] = {
             path = norm,
-            title = doc.title or basename(norm),
+            title = doc.title or M.basename(norm),
             status = doc.status or 'open',
             counts = mc,
             sections = #(doc.sections or {}),

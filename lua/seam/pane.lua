@@ -4,9 +4,12 @@
 -- display, the diff, scrolling it, ]c [c from change to change, + and -,
 -- and the foot following the cursor.
 local api = vim.api
+local active = require 'seam.review.active'
 local draw = require 'seam.draw'
+local folds = require 'seam.review.folds'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
+local inline = require 'seam.review.inline'
 local odraw = require 'seam.draw.outline'
 local opening = require 'seam.opening'
 local st = require 'seam.state'
@@ -445,8 +448,7 @@ function M.keys(buf)
   end
   vim.keymap.set('n', '<Tab>', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if w and review.active_doc() and review.toggle_fold_at(w.pane, st.obuf.pane, pane_file()) then
+    if w and active.doc() and folds.toggle_at(w.pane, st.obuf.pane, pane_file()) then
       return
     end
     M.step(1)()
@@ -485,7 +487,7 @@ function M.keys(buf)
         local cur = w and api.nvim_win_get_cursor(w.pane)[1] or nil
         local m = cur and draw.meta(st.obuf.pane, cur) or {}
         if m.kind == 'thread' and m.thread_id then
-          require('seam.review.screen').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
+          require('seam.review.nav').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
           return
         end
       end
@@ -501,11 +503,11 @@ function M.keys(buf)
     local cur = w and api.nvim_win_get_cursor(w.pane)[1] or nil
     local m = cur and draw.meta(st.obuf.pane, cur) or {}
     if m.kind == 'thread' and m.thread_id then
-      require('seam.review.screen').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
+      require('seam.review.nav').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.review.screen').reviews_dialog()
+    require('seam.review.picker').open()
   end, o(buf))
   vim.keymap.set('n', 'gt', function()
     if st.screen ~= 'code' then
@@ -525,15 +527,14 @@ function M.keys(buf)
     if not w then
       return
     end
-    local review = require 'seam.review.screen'
     local pf = pane_file()
-    review.ensure_active_review(function()
-      local _, anchor, cur = review.target_at(w.pane, st.obuf.pane, pf)
+    active.ensure(function()
+      local _, anchor, cur = inline.target_at(w.pane, st.obuf.pane, pf)
       if not (anchor and anchor.file) then
         vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
         return
       end
-      review.compose_inline(w.pane, st.obuf.pane, { force_new = true, anchor = anchor, anchor_row = cur })
+      inline.compose(w.pane, st.obuf.pane, { force_new = true, anchor = anchor, anchor_row = cur })
     end)
   end, o(buf))
   vim.keymap.set('x', 'c', function()
@@ -545,9 +546,8 @@ function M.keys(buf)
     local v2 = vim.fn.line '.'
     local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
     api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    local review = require 'seam.review.screen'
     local pf = pane_file()
-    review.ensure_active_review(function()
+    active.ensure(function()
       local file, min_l, max_l, buf_from, buf_to
       for l = r_start, r_end do
         local m = draw.meta(st.obuf.pane, l)
@@ -567,7 +567,7 @@ function M.keys(buf)
         return
       end
       local fl = require('seam.code').file(file).lines
-      review.compose_inline(w.pane, st.obuf.pane, {
+      inline.compose(w.pane, st.obuf.pane, {
         force_new = true,
         anchor = {
           file = file,
@@ -582,88 +582,77 @@ function M.keys(buf)
   end, o(buf))
   vim.keymap.set('n', 'r', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if not (w and review.active_doc()) then
+    if not (w and active.doc()) then
       return
     end
-    local c, anchor, cur = review.target_at(w.pane, st.obuf.pane, pane_file())
+    local c, anchor, cur = inline.target_at(w.pane, st.obuf.pane, pane_file())
     if not c then
       vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
       return
     end
-    review.compose_inline(w.pane, st.obuf.pane, { force_new = false, thread = c, anchor = anchor, anchor_row = cur })
+    inline.compose(w.pane, st.obuf.pane, { force_new = false, thread = c, anchor = anchor, anchor_row = cur })
   end, o(buf))
   vim.keymap.set('n', 'e', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if w and review.active_doc() then
-      review.edit_at(w.pane, st.obuf.pane)
+    if w and active.doc() then
+      inline.edit_at(w.pane, st.obuf.pane)
     end
   end, o(buf))
   vim.keymap.set('n', 'd', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if w and review.active_doc() then
-      review.delete_at(w.pane, st.obuf.pane)
+    if w and active.doc() then
+      inline.delete_at(w.pane, st.obuf.pane)
     end
   end, o(buf))
   vim.keymap.set('n', 'a', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if not (w and review.active_doc()) then
+    if not (w and active.doc()) then
       return
     end
-    local c = review.target_at(w.pane, st.obuf.pane, pane_file())
+    local c = inline.target_at(w.pane, st.obuf.pane, pane_file())
     if c then
-      review.resolve_thread(c.id)
+      inline.resolve(c.id)
     end
   end, o(buf))
   vim.keymap.set('n', 't', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if not (w and review.active_doc()) then
+    if not (w and active.doc()) then
       return
     end
-    local c = review.target_at(w.pane, st.obuf.pane, pane_file())
+    local c = inline.target_at(w.pane, st.obuf.pane, pane_file())
     if c then
-      review.pick_label(c.id)
+      inline.pick_label(c.id)
     end
   end, o(buf))
   vim.keymap.set('n', 'za', function()
     local w = M.wins()
-    local review = require 'seam.review.screen'
-    if w and review.active_doc() then
-      review.toggle_fold_at(w.pane, st.obuf.pane, pane_file())
+    if w and active.doc() then
+      folds.toggle_at(w.pane, st.obuf.pane, pane_file())
     end
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
-    local review = require 'seam.review.screen'
-    if review.active_doc() then
-      review.step_fold_level(1)
+    if active.doc() then
+      folds.step_level(1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zr', function()
-    local review = require 'seam.review.screen'
-    if review.active_doc() then
-      review.step_fold_level(-1)
+    if active.doc() then
+      folds.step_level(-1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zM', function()
-    local review = require 'seam.review.screen'
-    if review.active_doc() then
-      review.set_fold_level(3)
+    if active.doc() then
+      folds.set_level(3)
     end
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
-    local review = require 'seam.review.screen'
-    if review.active_doc() then
-      review.set_fold_level(0)
+    if active.doc() then
+      folds.set_level(0)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
-    local review = require 'seam.review.screen'
-    if review.active_doc() then
-      review.toggle_notes_fold()
+    if active.doc() then
+      folds.toggle_notes()
     end
   end, o(buf))
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do

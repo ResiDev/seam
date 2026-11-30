@@ -4,11 +4,14 @@
 -- name under the cursor told in full; the
 -- trail of J's in the head, K back along it.
 local api = vim.api
+local active = require 'seam.review.active'
 local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
+local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
+local inline = require 'seam.review.inline'
 local names = require 'seam.names'
 local opening = require 'seam.opening'
 local pane = require 'seam.pane'
@@ -122,7 +125,7 @@ local function rows_of(m, e, display, width, include_threads)
   else
     local doc = include_threads and st.review and st.review.doc or nil
     local rdraw = doc and require 'seam.review.draw'
-    local fo = doc and require('seam.review.screen').fold_opts() or nil
+    local fo = doc and folds.opts() or nil
     if doc then
       for _, pr in ipairs(rdraw.prose_banner_rows(doc, path, { s, l }, width, fo.notes_folded)) do
         out[#out + 1] = pr
@@ -161,7 +164,7 @@ end
 
 -- opened from a review that is still active: L and H step through its parts
 local function in_review()
-  return st.code and st.code.from == 'review' and require('seam.review.screen').active_doc() ~= nil
+  return st.code and st.code.from == 'review' and active.doc() ~= nil
 end
 
 -- the review's part the code screen is on: the one it was opened on, else
@@ -171,7 +174,7 @@ local function cur_stop()
     return st.code.stop
   end
   local e = st.code.trail[1]
-  return e and require('seam.review.screen').stop_at(e.path, e.line) or nil
+  return e and require('seam.review.stops').at(e.path, e.line) or nil
 end
 
 local function heads(m, e)
@@ -181,9 +184,9 @@ local function heads(m, e)
   end
   if in_review() then
     local w = st.cwin and st.cwin.head and api.nvim_win_is_valid(st.cwin.head) and api.nvim_win_get_width(st.cwin.head) or vim.o.columns
-    require('seam.review.screen').head_place(h, cur_stop(), w)
+    require('seam.review.stops').head(h, cur_stop(), w)
   else
-    require('seam.review.screen').head_badge(h)
+    active.head_badge(h)
   end
   draw.put(st.obuf.head, { h })
   local c = row():add ' '
@@ -686,15 +689,14 @@ function M.status()
   if pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
-  local review = require 'seam.review.screen'
   local sg = { { 'gt', 'tree' }, '/', 'L', 'q' }
   if in_review() then
     table.remove(sg, 3)
     table.insert(rg, 1, { 'H L', 'part' })
   end
-  if review.active_doc() then
+  if active.doc() then
     table.insert(sg, 1, { 'gr', 'review' })
-  elseif review.open_reviews_count() > 0 then
+  elseif active.open_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
   end
   return hints.status(left, { rg, pg, sg }, rules)
@@ -745,7 +747,7 @@ local function code_keys(buf)
     local meta = draw.meta(st.cbuf.code, cur)
     if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
-      require('seam.review.screen').open_thread(meta.thread_id, { return_to = 'code' })
+      require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
       return
     end
     if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
@@ -763,7 +765,7 @@ local function code_keys(buf)
         local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
         if cs[1] then
           top().cursor = here()
-          require('seam.review.screen').open_thread(cs[1].id, { return_to = 'code' })
+          require('seam.review.nav').open_thread(cs[1].id, { return_to = 'code' })
         end
       end
     end
@@ -773,7 +775,7 @@ local function code_keys(buf)
     local meta = draw.meta(st.cbuf.code, cur)
     if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
-      require('seam.review.screen').open_thread(meta.thread_id, { return_to = 'code' })
+      require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
       return
     end
     if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
@@ -786,7 +788,7 @@ local function code_keys(buf)
         local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
         if cs[1] then
           top().cursor = here()
-          require('seam.review.screen').open_thread(cs[1].id, { return_to = 'code' })
+          require('seam.review.nav').open_thread(cs[1].id, { return_to = 'code' })
         end
       end
     end
@@ -810,9 +812,8 @@ local function code_keys(buf)
     M.step_display(1)
   end, o(buf))
   vim.keymap.set('n', '<Tab>', function()
-    local review = require 'seam.review.screen'
     local e = top()
-    if review.active_doc() and review.toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
+    if active.doc() and folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
       return
     end
     pane.step(1)()
@@ -848,14 +849,14 @@ local function code_keys(buf)
   end, o(buf))
   vim.keymap.set('n', 'L', function()
     if in_review() then
-      require('seam.review.screen').step_stop(vim.v.count1, cur_stop())
+      require('seam.review.stops').step(vim.v.count1, cur_stop())
     else
       S().open_lens()
     end
   end, o(buf))
   vim.keymap.set('n', 'H', function()
     if in_review() then
-      require('seam.review.screen').step_stop(-vim.v.count1, cur_stop())
+      require('seam.review.stops').step(-vim.v.count1, cur_stop())
     else
       vim.cmd('normal! ' .. vim.v.count1 .. 'H')
     end
@@ -883,10 +884,10 @@ local function code_keys(buf)
     end)
   end)
   tab_key('2', function(e)
-    require('seam.review.screen').show_tab('changes', { kind = e.kind, id = e.id, path = e.path })
+    require('seam.review.nav').show_tab('changes', { kind = e.kind, id = e.id, path = e.path })
   end)
   tab_key('3', function(e)
-    require('seam.review.screen').show_tab('threads', { kind = e.kind, id = e.id, path = e.path })
+    require('seam.review.nav').show_tab('threads', { kind = e.kind, id = e.id, path = e.path })
   end)
   vim.keymap.set('n', 'gt', function()
     local e = top()
@@ -899,7 +900,7 @@ local function code_keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.review.screen').reviews_dialog()
+    require('seam.review.picker').open()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
     if st.review and st.review.doc then
@@ -907,7 +908,7 @@ local function code_keys(buf)
     end
   end, o(buf))
   local function active_doc()
-    return require('seam.review.screen').active_doc()
+    return active.doc()
   end
 
   local function code_target()
@@ -916,8 +917,7 @@ local function code_keys(buf)
     if not (doc and e and e.path) then
       return nil, nil, nil
     end
-    local review = require 'seam.review.screen'
-    local c, anchor, cur = review.target_at(st.cwin.code, st.cbuf.code, e.path)
+    local c, anchor, cur = inline.target_at(st.cwin.code, st.cbuf.code, e.path)
     return c, anchor, cur
   end
 
@@ -926,14 +926,13 @@ local function code_keys(buf)
     if not (e and e.path) then
       return
     end
-    local review = require 'seam.review.screen'
-    review.ensure_active_review(function()
-      local _, anchor, cur = review.target_at(st.cwin.code, st.cbuf.code, e.path)
+    active.ensure(function()
+      local _, anchor, cur = inline.target_at(st.cwin.code, st.cbuf.code, e.path)
       if not anchor then
         vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
         return
       end
-      review.compose_inline(st.cwin.code, st.cbuf.code, {
+      inline.compose(st.cwin.code, st.cbuf.code, {
         force_new = true,
         anchor = anchor,
         anchor_row = cur,
@@ -946,7 +945,7 @@ local function code_keys(buf)
       vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
       return
     end
-    require('seam.review.screen').compose_inline(st.cwin.code, st.cbuf.code, {
+    inline.compose(st.cwin.code, st.cbuf.code, {
       force_new = false,
       thread = c,
       anchor = anchor,
@@ -962,8 +961,7 @@ local function code_keys(buf)
     local v2 = vim.fn.line '.'
     local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
     api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    local review = require 'seam.review.screen'
-    review.ensure_active_review(function()
+    active.ensure(function()
       local file, min_l, max_l, buf_from, buf_to
       for l = r_start, r_end do
         local m = draw.meta(st.cbuf.code, l)
@@ -983,7 +981,7 @@ local function code_keys(buf)
         return
       end
       local fl = code.file(file).lines
-      review.compose_inline(st.cwin.code, st.cbuf.code, {
+      inline.compose(st.cwin.code, st.cbuf.code, {
         force_new = true,
         anchor = {
           file = file,
@@ -1000,13 +998,13 @@ local function code_keys(buf)
     if not active_doc() then
       return
     end
-    require('seam.review.screen').edit_at(st.cwin.code, st.cbuf.code)
+    inline.edit_at(st.cwin.code, st.cbuf.code)
   end, o(buf))
   vim.keymap.set('n', 'd', function()
     if not active_doc() then
       return
     end
-    require('seam.review.screen').delete_at(st.cwin.code, st.cbuf.code)
+    inline.delete_at(st.cwin.code, st.cbuf.code)
   end, o(buf))
   vim.keymap.set('n', 'a', function()
     local c = code_target()
@@ -1014,7 +1012,7 @@ local function code_keys(buf)
       vim.notify('seam: no thread on this line', vim.log.levels.INFO)
       return
     end
-    require('seam.review.screen').resolve_thread(c.id)
+    inline.resolve(c.id)
   end, o(buf))
   vim.keymap.set('n', 't', function()
     local c = code_target()
@@ -1022,38 +1020,38 @@ local function code_keys(buf)
       vim.notify('seam: no thread on this line', vim.log.levels.INFO)
       return
     end
-    require('seam.review.screen').pick_label(c.id)
+    inline.pick_label(c.id)
   end, o(buf))
   vim.keymap.set('n', 'za', function()
     if not active_doc() then
       return
     end
     local e = top()
-    require('seam.review.screen').toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
+    folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
     if active_doc() then
-      require('seam.review.screen').step_fold_level(1)
+      folds.step_level(1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zr', function()
     if active_doc() then
-      require('seam.review.screen').step_fold_level(-1)
+      folds.step_level(-1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zM', function()
     if active_doc() then
-      require('seam.review.screen').set_fold_level(3)
+      folds.set_level(3)
     end
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
     if active_doc() then
-      require('seam.review.screen').set_fold_level(0)
+      folds.set_level(0)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
     if active_doc() then
-      require('seam.review.screen').toggle_notes_fold()
+      folds.toggle_notes()
     end
   end, o(buf))
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
