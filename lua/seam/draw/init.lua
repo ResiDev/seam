@@ -269,7 +269,7 @@ end
 function M.hidden(r, n, what, gap)
   if n > 0 then
     r:add(gap or '   ')
-    r:add(what or ('+' .. n .. ' hidden'), 'SeamLensHidden'):add('  L lens', 'SeamLabel')
+    r:add(what or ('+' .. n .. ' hidden'), 'SeamLensHidden'):add('  gl lens', 'SeamLabel')
   end
   return r
 end

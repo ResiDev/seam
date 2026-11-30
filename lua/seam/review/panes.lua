@@ -493,7 +493,7 @@ function M.overview(sec, keep_view)
       row(),
       row():add('  This review has no Changes tour sections — it is a threads-only review.', 'SeamLabel'),
       row(),
-      row():add('  Press L or 3 to view and manage its Threads, or gh to explore code in Seam Tree.', 'SeamPath'),
+      row():add('  Press 3 to view and manage its Threads, or gh to explore code in Seam Tree.', 'SeamPath'),
     })
     vim.wo[st.rwin.pane].wrap = true
     return
@@ -509,7 +509,7 @@ function M.overview(sec, keep_view)
     if b.level == 'prose' then
       t:add('   j / k scroll   L / H section   K / <Esc> changes', 'SeamLabel')
     else
-      t:add('   J full-screen   j / k next section   L threads   gr reviews', 'SeamLabel')
+      t:add('   J full-screen   j / k next row   L / H next section   3 threads   gr reviews', 'SeamLabel')
     end
     draw.put(st.rbuf.phead, { h, row(), t })
 

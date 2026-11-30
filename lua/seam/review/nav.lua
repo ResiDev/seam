@@ -3,7 +3,6 @@
 -- and back (`gb`). Across to the tree and from it is seam.arrange.
 local api = vim.api
 local active = require 'seam.review.active'
-local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
 local inline = require 'seam.review.inline'
@@ -469,7 +468,32 @@ function M.step_section(d)
     return
   end
   if b.level == 'overview' then
-    arrange.step(d)
+    -- the list's next or previous section; in Threads, the first thread of the next or
+    -- previous turn (yours, the agent's, accepted); round the ends
+    local rows, starts, last = b.rows or {}, {}, nil
+    for i = 1, api.nvim_buf_line_count(st.rbuf.left) do
+      local it = rows[i]
+      local k = it and (b.tab == 'threads' and (it.kind == 'thread_item' and rdoc.whose_move(it.thread)) or (it.kind == 'section' and it.key)) or nil
+      if k and k ~= last then
+        starts[#starts + 1] = i
+      end
+      last = it and k or last
+    end
+    if #starts == 0 then
+      return
+    end
+    -- from inside a section, `H` is its own head first
+    local cur, pick = api.nvim_win_get_cursor(st.rwin.left)[1], nil
+    for _, i in ipairs(starts) do
+      if d > 0 and i > cur then
+        pick = i
+        break
+      elseif d < 0 and i < cur then
+        pick = i
+      end
+    end
+    api.nvim_win_set_cursor(st.rwin.left, { pick or starts[d > 0 and 1 or #starts], 0 })
+    screen.update_pane(false)
     return
   end
   local n = #b.doc.sections

@@ -582,7 +582,7 @@ function M.open(host, at)
       range(which)
     end)
   end
-  for _, k in ipairs { 'q', '<Esc>', 'L' } do
+  for _, k in ipairs { 'q', '<Esc>', 'gl' } do
     map(k, M.close)
   end
   api.nvim_create_autocmd('WinLeave', {

@@ -178,6 +178,10 @@ function M.titles(o)
     key(k.key, (i == 1 or k.key == 'e') and '  ' or ' ', o.shows[k.key], LIT[k.key])
   end
   key('#', '  ', M.counted(o))
+  -- with a review chosen, `C`: the sections that cover each row, on or off
+  if G and #G.goals > 0 then
+    key('C', ' ', o.covered, '%#SeamGoalNum#')
+  end
   if not M.counted(o) then
     return bar
   end
@@ -255,11 +259,25 @@ function M.rows(buf, m, o, rows)
     -- its open threads as one mark: yours to answer, else those waiting on the agent
     local tc, tc_hl = require('seam.review.draw').open_mark(open)
     local tmark = stat and tc and ('   ' .. tc) or nil
+    -- `C`: the review's sections whose chunks are on this row, `§1·3`
+    local cov
+    if o.covered and ges then
+      local seen, ns = {}, {}
+      for _, en in ipairs(ges) do
+        if not seen[en.n] then
+          seen[en.n] = true
+          ns[#ns + 1] = en.n
+        end
+      end
+      table.sort(ns)
+      cov = '§' .. table.concat(ns, '·')
+    end
+    local cmark = stat and cov and ('  ' .. cov) or nil
     -- the name's room ends two columns before what this row has of them
     local own = 0
     if stat then
       own = 2 + (x.add > 0 and #tostring(x.add) + 1 + (wd > 0 and wd + 1 or 0) or #tostring(x.del) + 1)
-      stop = stop - own - (tmark and api.nvim_strwidth(tmark) or 0)
+      stop = stop - own - (tmark and api.nvim_strwidth(tmark) or 0) - (cmark and api.nvim_strwidth(cmark) or 0)
     end
     local room = stop - r.w
     -- in the sorted list a declaration's file, dim after its name: what of
@@ -298,6 +316,10 @@ function M.rows(buf, m, o, rows)
     end
     local gend = r.b
     if stat then
+      if cmark then
+        r:add(cmark, 'SeamGoalNumOff', 180)
+        stop = stop + api.nvim_strwidth(cmark)
+      end
       if tmark then
         r:add(tmark, tc_hl, 180)
         stop = stop + api.nvim_strwidth(tmark)
@@ -320,6 +342,10 @@ function M.rows(buf, m, o, rows)
     end
     -- its open threads after the row; before the lines added and removed
     -- when it has those, which end at the tree's edge
+    if cov and not stat then
+      r.virt = r.virt or {}
+      r.virt[#r.virt + 1] = { 0, '  ' .. cov, 'SeamGoalNumOff', 'eol', 181, 'combine' }
+    end
     if tc and not stat then
       r.virt = r.virt or {}
       r.virt[#r.virt + 1] = { 0, '  ' .. tc, tc_hl, 'eol', 180, 'combine' }

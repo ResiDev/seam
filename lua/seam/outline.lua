@@ -24,6 +24,7 @@ end
 ---@field opened (fun(it: table): boolean|nil)|nil while `gc` is on: is a folder or file (a tree.walk item) open until closed? nil, as the tree has it
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
+---@field covered boolean|nil `C`: each row the chosen review's Changes cover ends with the sections that do, `§1·3`
 ---@field counts boolean|nil the tree's rows with their two counts, used by and calls (`#`); the sorted orders always have them
 
 ---@class seam.ORow

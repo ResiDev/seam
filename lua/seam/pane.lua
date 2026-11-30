@@ -241,7 +241,7 @@ function M.diff_empty()
   end
   if #C.list == 0 then
     local r = ch.range()
-    return 'nothing changed from ' .. r.from .. ' to the working tree, L picks the range'
+    return 'nothing changed from ' .. r.from .. ' to the working tree, gl picks the range'
   end
 end
 
@@ -379,7 +379,7 @@ function M.hints(back)
   if st.screen == 'code' then
     seam[#seam + 1] = 'K'
   end
-  seam[#seam + 1] = 'L'
+  seam[#seam + 1] = 'gl'
   seam[#seam + 1] = 'q'
   return row, pane, seam
 end
@@ -392,7 +392,7 @@ function M.all_keys(back)
   if st.screen == 'code' then
     seam[#seam + 1] = { 'K', 'back where you were, a count for more' }
   end
-  vim.list_extend(seam, { { 'L', 'the lens: what seam shows, and the range of changes' }, { 'gf gd', 'that place in your own code' }, { 'q', 'close seam' } })
+  vim.list_extend(seam, { { 'gl', 'the lens: what seam shows, and the range of changes' }, { 'gf gd', 'that place in your own code' }, { 'q', 'close seam' } })
   local own = {
     { '+', 'open the type under the cursor, or a function as written; on ⋯ N more, the rest' },
     { '-', 'close the one the cursor is in; on a place it showed, hide the rest again' },
@@ -691,7 +691,7 @@ function M.keys(buf)
       end
     end, o(buf))
   end
-  vim.keymap.set('n', 'L', function()
+  vim.keymap.set('n', 'gl', function()
     require('seam.screen').open_lens()
   end, o(buf))
   vim.keymap.set('n', '?', function()

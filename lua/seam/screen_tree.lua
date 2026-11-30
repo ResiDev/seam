@@ -322,6 +322,38 @@ function M.next_change(d)
   end
 end
 
+--- `L` `H`: the next or previous file's row among those shown, round the ends; a count goes
+--- that many.
+---@param d integer
+function M.next_file(d)
+  local rows = st.orows or {}
+  local _, i = M.at()
+  local files = {}
+  for k, r in ipairs(rows) do
+    if r.kind == 'file' then
+      files[#files + 1] = k
+    end
+  end
+  if not i or #files == 0 then
+    return
+  end
+  local j = i
+  for _ = 1, vim.v.count1 do
+    local pick
+    for _, k in ipairs(files) do
+      if d > 0 and k > j then
+        pick = k
+        break
+      elseif d < 0 and k < j then
+        pick = k
+      end
+    end
+    j = pick or files[d > 0 and 1 or #files]
+  end
+  st.outline.cursor = rows[j].key
+  cursor_to(st.outline.cursor)
+end
+
 --- `/`: a float over the tree of every function, file and type it holds,
 --- the most used first; typing narrows it, fuzzily, and `<CR>` shows the
 --- one picked where it lives, a type in the pane. `query` is typed already;
@@ -504,7 +536,7 @@ function M.all_keys()
   if pane.inside() then
     return pane.all_keys 'tree'
   end
-  local seam = { { 'gr', 'the reviews: choose the active one' }, { 'L', 'the lens: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
+  local seam = { { 'gr', 'the reviews: choose the active one' }, { 'gl', 'the lens: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
   if #st.names > 1 then
     seam[#seam + 1] = { 'S', 'the next source' }
   end
@@ -516,6 +548,7 @@ function M.all_keys()
         { 'j k', 'move' },
         { 'l', 'open it: a folder, a file, the calls' },
         { 'h', 'close it, or up a level' },
+        { 'L H', "the next or previous file's row, round the ends" },
         { 'J', 'the code screen on it: a function, a type or a file' },
         { 'gu', 'its uses, one after another on the code screen: a function, a value or a type' },
       },
@@ -537,6 +570,7 @@ function M.all_keys()
       {
         { 's', 'order: by folder, or every name most used, or built from most, first' },
         { '#', 'used by and built from on the tree, or off' },
+        { 'C', 'with a review chosen: each row its Changes cover ends with the sections that do, §1·3, or off' },
         { 'f t v', 'what a file lists: its functions, types, values, each on or off' },
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
@@ -627,16 +661,16 @@ function M.status()
       row[#row + 1] = 'J'
     end
   end
-  local seam = { 's', '/', 'L', 'q' }
+  local seam = { 's', '/', 'gl', 'q' }
   -- the change keys take the room of the ones every tree has, still in ?
   if changes.any() then
     row = vim.list_extend(
-      { ']c [c', 'gc' },
+      gsel and { ']c [c', 'gc' } or { ']c [c', 'H L', 'gc' },
       vim.tbl_filter(function(k)
         return k ~= 'h'
       end, row)
     )
-    seam = { 'L', 'q' }
+    seam = { 'gl', 'q' }
   end
   if active.doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
@@ -683,8 +717,22 @@ local function tree_keys(buf)
   vim.keymap.set('n', '/', function()
     M.search()
   end, o(buf))
-  vim.keymap.set('n', 'L', function()
+  vim.keymap.set('n', 'gl', function()
     S().open_lens()
+  end, o(buf))
+  vim.keymap.set('n', 'C', function()
+    if not active.doc() then
+      vim.notify('seam: no review chosen, gr picks one', vim.log.levels.INFO)
+      return
+    end
+    st.outline.covered = not st.outline.covered or nil
+    M.redraw(true)
+  end, o(buf))
+  vim.keymap.set('n', 'L', function()
+    M.next_file(1)
+  end, o(buf))
+  vim.keymap.set('n', 'H', function()
+    M.next_file(-1)
   end, o(buf))
   vim.keymap.set('n', 'S', function()
     S().switch()

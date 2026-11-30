@@ -167,7 +167,7 @@ function M.here(how)
       if c then
         local node = m.graph and m.graph.nodes[c.id]
         if not vim.tbl_contains(m.contracts, c) then
-          say('the lens hides ' .. c.name .. ' (' .. c.path .. '); L to see it')
+          say('the lens hides ' .. c.name .. ' (' .. c.path .. '); gl to see it')
           return pick()
         end
         if node then
@@ -254,7 +254,7 @@ function M.show(target, opts)
       end
       local c = at.contract
       if c and not vim.tbl_contains(m.contracts, c) then
-        return pick('the lens hides ' .. c.name .. ' (' .. c.path .. '); L to see it')
+        return pick('the lens hides ' .. c.name .. ' (' .. c.path .. '); gl to see it')
       end
       st.view = st.view or require('seam.views').new()
       if t.view == 'Map' then
@@ -272,7 +272,7 @@ function M.show(target, opts)
       if at.kind == 'type' then
         tree.show_type(at.name, t.view)
       elseif not shown then
-        return pick('the lens hides ' .. at.path .. '; L to see it')
+        return pick('the lens hides ' .. at.path .. '; gl to see it')
       end
       -- drawn now, not once the cursor rests: no key follows to wake it
       require('seam.pane').flush()

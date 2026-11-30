@@ -20,7 +20,8 @@ M.WORD = {
   ['<M-j> <M-k>'] = 'scroll',
   s = 'order',
   ['/'] = 'search',
-  L = 'lens',
+  gl = 'lens',
+  ['H L'] = 'file',
   q = 'close seam',
   ['<Esc>'] = 'tree',
   ['n N'] = 'place',
@@ -58,17 +59,17 @@ end
 
 --- The status line: `left` where you are, then `groups` of keys, those
 --- that fit, the last group dropped first; a lens with rules said in its
---- red far right, `L lens 3`, in place of `L lens`.
+--- red far right, `gl lens 3`, in place of `gl lens`.
 ---@param left string
 ---@param groups (string|string[])[][] the row's keys, the pane's, seam's: a key, or a key and its word here
 ---@param rules integer the lens's rules
 ---@return string
 function M.status(left, groups, rules)
-  local mark = rules > 0 and ('L lens ' .. rules) or nil
+  local mark = rules > 0 and ('gl lens ' .. rules) or nil
   local gs = {}
   for _, g in ipairs(groups) do
     local keep = vim.tbl_filter(function(k)
-      return not (mark and k == 'L')
+      return not (mark and k == 'gl')
     end, g)
     if #keep > 0 then
       gs[#gs + 1] = keep

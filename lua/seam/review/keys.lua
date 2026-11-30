@@ -432,6 +432,7 @@ function M.all_keys()
         {
           { 'j k', 'move between threads (full conversation + chunks show live on right)' },
           { 'J', 'open highlighted thread full-screen' },
+          { 'L H', 'the first thread of the next / previous turn, round the ends' },
           { 'l / <CR>', 'enter the thread pane to read chunks, reply, edit or jump to code' },
           { 'n / c', 'start a new general (unanchored) thread (<C-l> picks label)' },
           { 'r', 'reply inline to highlighted thread' },
@@ -454,7 +455,8 @@ function M.all_keys()
           { 'j k', 'move across prose & code sections (all chunks show live on right)' },
           { 'l / <CR>', 'enter right pane to read & start/reply to inline threads' },
           { 'J', 'drill into grouped Groups & Chunks (with Types / Map)' },
-          { 'L / 3 / gc', 'switch to Threads tab' },
+          { '3 / gc', 'switch to Threads tab' },
+          { 'L H', 'next / previous section, round the ends' },
           { 'gr', 'the reviews: choose or clear the active one' },
           { 'E / zn / zm / zr', 'notes inline/top · fold notes · fold threads' },
           { ']t [t', 'jump to next / previous section with open threads' },
@@ -464,7 +466,7 @@ function M.all_keys()
         'Pane & Seam',
         {
           { '<C-d> <C-u> <M-j> <M-k>', 'scroll the right pane' },
-          { 'H / 1 / gh', 'switch to seam Tree screen (gb returns here)' },
+          { '1 / gh', 'switch to seam Tree screen (gb returns here)' },
           { 'gf', 'open file in your code tab' },
           { 'q', 'close seam' },
         },

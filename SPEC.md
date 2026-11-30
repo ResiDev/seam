@@ -467,7 +467,7 @@ ends at the working tree, so the code drawn is always the range's end and
 the diff can be drawn over it. To see another branch, check it out, or open
 seam in its worktree, and pick its start with `f`. Then:
 
-- **The range lives in the lens** (`L`), on its first row, above the
+- **The range lives in the lens** (`gl`), on its first row, above the
   rules: `changes  from HEAD  to the working tree`. `f` works from any row
   of the lens, the cursor where it is: it opens a picker of branches,
   tags and recent commits, a ref typed narrows it, and its first entry is
@@ -1060,7 +1060,7 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `s` | the tree's order: by folder, or every name in one list, most used or built from most first |
 | `#` | the tree's counts, used by and built from, on or off |
 | `/` | search the names |
-| `L` | the lens: the range of changes and the rules |
+| `gl` | the lens: the range of changes and the rules |
 | `<C-d>` `<C-u>` `<C-e>` `<C-y>` | scroll the pane from the tree |
 | `gf` `gd` | that place in your own code |
 | `R` | ask again |
@@ -1325,7 +1325,7 @@ The screens are locked in the design docs. The code must keep these rules:
     captures, painted once in view. Its kind also shows in its shape:
     `fn()`, `<Component>`, `Type`.
 - **The lens.** A column it hides something from says how many on a line
-  it already has, `+3 hidden  L lens`, the count in `SeamLensHidden`, a
+  it already has, `+3 hidden  gl lens`, the count in `SeamLensHidden`, a
   muted red. One count however many rules. No row for what it hides.
 - **Code panes.**
   - A code pane is a scratch buffer of copied lines. It keeps the source

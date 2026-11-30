@@ -64,16 +64,18 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `<Tab>` | the pane's next tab: Code, Types, Map, those the row has. The one chosen stays as the cursor moves, and a row without it (a folder has no Code) shows the first it has; on the code screen, where Code and Types are the only tabs, the tab you were on there |
 | `gm` | straight to the Map, lit among the tabs; the same key again goes back to the tab you were on. In `?`; beside the tree it is a tab, so the status line leaves it out |
 | `<S-Tab>` | the next display of the pane's view, named after its tabs: Map folder, type, library (no library on a type); Code with the diff on a row that changed, changes only, whole file; Types has one. The display chosen stays for its view |
-| `D` | the diff, on or off, for the whole session and both screens: Code and Types show what the range changed, the code screen's left too. With nothing to draw it says why, there and in the status line: `nothing changed from HEAD to the working tree, L picks the range`, or `no git repository here` |
+| `D` | the diff, on or off, for the whole session and both screens: Code and Types show what the range changed, the code screen's left too. With nothing to draw it says why, there and in the status line: `nothing changed from HEAD to the working tree, gl picks the range`, or `no git repository here` |
 | `<C-d>` `<C-u>` `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the tree |
 | `<C-e>` `<C-y>` | scroll the pane a line |
 | `gc` | only what changed in the range: its folders and files all open, whatever the tree had open, so every changed function is a row (a changed type or value when `t` `v` list them), and one closed there stays closed. Again, the tree as it was opened, the cursor on the row it was on. The status line says so |
 | `]c` `[c` | the next and previous row that changed, round the ends |
+| `L` `H` | the next and previous file's row among those shown, round the ends; a count goes that many (`3L`). With `gc` on, every changed file in turn, its diff in the pane |
+| `C` | with a review chosen: each row its Changes cover ends with the sections that do, `§1·3`, dim, and a changed row with none is one the review does not speak of; off again. Lit in the bar after `#` while on (`design/mocks/tree-covered.png`) |
 | `/` | search the names: a float over the tree of every function, file and repo type it holds, the most used first; typing narrows it, fuzzily. `<C-n>` `<C-p>` `<Down>` `<Up>` move, `<CR>` shows the one picked where it lives, its folders and file opened; a type, its Types view in the pane, the tree's cursor where it was, until it moves; `<Esc>` `<C-c>` close it, nothing changed |
 | `J` | the code screen on the row's function, type or file; `K` there comes back to this row |
 | `gu` | walk the row's uses, a function's, a value's or a type's: the code screen on the first, as `gu` there, `K` back to this row. Nothing uses it, or a file's or folder's row: said, nothing opened. In `?` |
 | `T` | with the Map in the pane, by folder: names only, as it opens, or each signature, as in the pane |
-| `L` | the lens: what the tree shows, and the range of changes. Files it hides from contracts leave the tree; a function's calls follow built from |
+| `gl` | the lens: what the tree shows, and the range of changes. Files it hides from contracts leave the tree; a function's calls follow built from |
 | `S` | the next source, when there are several |
 | `R` | read the index again |
 | `gf` `gd` | in your own code: on a function's row, its declaration; on a file's, its first line; on a folder, nothing; on the head or the pane's head, the row's |
@@ -126,7 +128,7 @@ Seam maps no key to go into the pane: Vim's own window keys do.
 | `<Tab>` | with a review chosen, on a thread, a line that has one or a note, folds or opens it, as `za`; anywhere else the next tab |
 | `<Tab>` `<S-Tab>` `gm` `D` | as in the tree |
 | `gf` `gd` | in your own code: on a line of code, that line; on a file's line, the file; on a function's line, its declaration; on the head, the row's |
-| `L` | the lens, as from the tree |
+| `gl` | the lens, as from the tree |
 | `?` | every key here |
 | `q` | close seam |
 
@@ -154,8 +156,8 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `gm` | the Map in the pane, and back, as beside the tree |
 | `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the code |
 | `/` | search the names, as in the tree: a function or a file goes on to its code screen, a type shows in the pane |
-| `L` | the lens, as from the tree; closed, the code and the pane drawn again under it |
-| `L` `H` | on a walk, its next or previous stop, a count more (`3L`), in place of what is on the trail from the walk's stop on; round the ends: past the last the first again, before the first the last, said as it goes round, `past the last use of save(), the first again`. The head says where: what the walk is of, the stop, which of how many. A walk of uses (`gu`): `uses of save()  ›  run()   2/5`, `K` from a use back to where `gu` was pressed. Opened from a review that is still active, the review's parts, each chunk in the order the review reads: `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`, `K` back to the review on that chunk; a walk of uses started on one steps until `K` ends it. On a walk the lens is `L` from the pane |
+| `gl` | the lens, as from the tree; closed, the code and the pane drawn again under it |
+| `L` `H` | on a walk, its next or previous stop, a count more (`3L`), in place of what is on the trail from the walk's stop on; round the ends: past the last the first again, before the first the last, said as it goes round, `past the last use of save(), the first again`. The head says where: what the walk is of, the stop, which of how many. A walk of uses (`gu`): `uses of save()  ›  run()   2/5`, `K` from a use back to where `gu` was pressed. Opened from a review that is still active, the review's parts, each chunk in the order the review reads: `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`, `K` back to the review on that chunk; a walk of uses started on one steps until `K` ends it. |
 | `gf` `gd` | in your own code: the line under the cursor; on the head, what the code is |
 | `gb` | with a review active, back to the review's screen as you left it, as from the tree |
 | `c` | start a thread on the line under the cursor, in visual mode on the lines selected, the composer under them; with no review chosen the reviews float first, as in the pane |
@@ -186,7 +188,7 @@ A float over the tree. Its first row is the range of changes, `changes  from HEA
 | `d` | delete this row |
 | `f` | where the range starts: a picker of HEAD, the branches, the tags and the recent commits; what is typed narrows it, or is taken as the ref when git knows it (`HEAD~3`, a hash) |
 | `x` | the range back to starting at HEAD |
-| `q` `<Esc>` `L` | close |
+| `q` `<Esc>` `gl` | close |
 
 A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`packages/*/scripts/**`, or `**checklist**` for that text anywhere in it), a regex on the path between slashes (`/\.(test|spec)\./`), or any other text found in the path. All but a regex ignore case unless they have a capital.
 
@@ -219,7 +221,7 @@ The cursor stays on the same thing across them. From the tree or the code to Cha
 |---|---|
 | `1` `2` `3` | that tab, from the list and from the pane; `2` from a section's list, a thread or prose read full-screen is Changes again |
 | `gh` | the tree, as `1` |
-| `L` `H` | on the Changes or the Threads list, and in its pane: the tab to the right or the left, none past Tree or Threads |
+| `L` `H` | on the Changes list, and in its pane: the next or previous section's row, from inside a section `H` its own head first; on the Threads list the first thread of the next or previous turn (yours, the agent's, accepted); round the ends. The tabs are `1` `2` `3` |
 | `gc` | Threads, from anywhere in the review; in the pane on a thread, Threads on that thread. `gb` comes back |
 | `gb` | back to where the last jump left from, the pane scrolled as it was: `gc`, `g`, a thread opened full-screen from Changes. With none, said |
 | `gr` | the reviews |

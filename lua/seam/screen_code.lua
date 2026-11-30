@@ -795,8 +795,8 @@ function M.all_keys()
         { 'gh', 'show this function or file in the tree' },
         { 'gr', 'the reviews: choose or clear the active one' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
-        on and { 'L H', ('the next and previous %s; from the pane, L the lens'):format(on.one) }
-          or { 'L', 'the lens: what seam shows, and the range of changes' },
+        { 'L H', on and ('the next and previous %s'):format(on.one) or "on a walk, its next and previous stop; else Vim's own" },
+        { 'gl', 'the lens: what seam shows, and the range of changes' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -859,7 +859,7 @@ function M.status()
   if pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
-  local sg = { { 'gh', 'tree' }, '/', 'L', 'q' }
+  local sg = { { 'gh', 'tree' }, '/', 'gl', 'q' }
   local on = walk.current()
   if on then
     table.remove(sg, 3)
@@ -1022,9 +1022,13 @@ local function code_keys(buf)
     })
   end, o(buf))
   vim.keymap.set('n', 'L', function()
-    if not walk.step(vim.v.count1) then
-      S().open_lens()
+    local n = vim.v.count1
+    if not walk.step(n) then
+      vim.cmd('normal! ' .. n .. 'L')
     end
+  end, o(buf))
+  vim.keymap.set('n', 'gl', function()
+    S().open_lens()
   end, o(buf))
   vim.keymap.set('n', 'H', function()
     local n = vim.v.count1
