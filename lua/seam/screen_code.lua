@@ -5,6 +5,7 @@
 -- trail of J's in the head, K back along it.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
@@ -15,6 +16,7 @@ local inline = require 'seam.review.inline'
 local names = require 'seam.names'
 local opening = require 'seam.opening'
 local pane = require 'seam.pane'
+local place = require 'seam.place'
 local st = require 'seam.state'
 local M = {}
 
@@ -114,6 +116,12 @@ function M.subject()
 end
 
 ---------------------------------------------------------------- drawing
+
+--- What the code screen is on, as a place: the function or the file last on its trail.
+---@return seam.Place|nil
+function M.place()
+  return place.of(index.model(), top())
+end
 
 -- the code's rows for the display shown
 local function rows_of(m, e, display, width, include_threads)
@@ -867,40 +875,9 @@ local function code_keys(buf)
   vim.keymap.set('n', 'q', function()
     S().close()
   end, o(buf))
-  -- Tree | Changes | Threads from the code screen too, on what it shows
-  local function tab_key(d, f)
-    vim.keymap.set('n', d, function()
-      if vim.v.count == 0 and st.review and st.review.doc then
-        f(top() or {})
-      else
-        api.nvim_feedkeys(d, 'n', false)
-      end
-    end, o(buf))
-  end
-  tab_key('1', function(e)
-    S().show(e.kind == 'fn' and e.id or e.path)
-    pcall(function()
-      require('seam.pane').flush()
-    end)
-  end)
-  tab_key('2', function(e)
-    require('seam.review.nav').show_tab('changes', { kind = e.kind, id = e.id, path = e.path })
-  end)
-  tab_key('3', function(e)
-    require('seam.review.nav').show_tab('threads', { kind = e.kind, id = e.id, path = e.path })
-  end)
+  arrange.keys(buf)
   vim.keymap.set('n', 'gt', function()
-    local e = top()
-    if e and e.kind == 'fn' and e.id then
-      S().show(e.id)
-    elseif e and e.path then
-      S().show(e.path)
-    else
-      S().show()
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'gr', function()
-    require('seam.review.picker').open()
+    arrange.switch 'tree'
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
     if st.review and st.review.doc then

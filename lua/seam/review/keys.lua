@@ -2,6 +2,7 @@
 -- status line's hints for where the cursor is.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
@@ -10,13 +11,13 @@ local inline = require 'seam.review.inline'
 local lists = require 'seam.review.lists'
 local nav = require 'seam.review.nav'
 local panes = require 'seam.review.panes'
-local picker = require 'seam.review.picker'
 local rdoc = require 'seam.review.doc'
 local rdraw = require 'seam.review.draw'
 local refs = require 'seam.review.refs'
 local rindex = require 'seam.review.index'
 local screen = require 'seam.review.screen'
 local st = require 'seam.state'
+local tabs = require 'seam.review.tabs'
 local M = {}
 
 local trunc = draw.trunc
@@ -83,7 +84,7 @@ local function start_general_thread()
     return
   end
   if b.level ~= 'overview' or b.tab ~= 'threads' then
-    nav.set_tab 'threads'
+    tabs.show_threads()
   end
   api.nvim_set_current_win(st.rwin.pane)
   inline.compose(st.rwin.pane, st.rbuf.pane, { force_new = true, general = true })
@@ -127,11 +128,8 @@ function M.left(buf)
       nav.enter()
     end
   end, o(buf))
-  vim.keymap.set('n', 'gr', picker.open, o(buf))
+  arrange.keys(buf)
   vim.keymap.set('n', 'za', toggle_goal_fold, o(buf))
-  vim.keymap.set('n', '3', function()
-    nav.set_tab 'threads'
-  end, o(buf))
   vim.keymap.set('n', 'J', nav.enter, o(buf))
   vim.keymap.set('n', 'K', nav.up, o(buf))
   vim.keymap.set('n', '<BS>', nav.up, o(buf))
@@ -140,12 +138,6 @@ function M.left(buf)
   end, o(buf))
   vim.keymap.set('n', 'H', function()
     nav.step_section(-1)
-  end, o(buf))
-  vim.keymap.set('n', '1', function()
-    nav.show_tree()
-  end, o(buf))
-  vim.keymap.set('n', '2', function()
-    nav.set_tab 'changes'
   end, o(buf))
   vim.keymap.set('n', 'gc', function()
     nav.threads_tab()
@@ -230,7 +222,9 @@ function M.left(buf)
   end
   vim.keymap.set('n', '<M-j>', scroll_pane '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', scroll_pane '<C-u>', o(buf))
-  vim.keymap.set('n', 'gt', nav.reveal_in_tree, o(buf))
+  vim.keymap.set('n', 'gt', function()
+    arrange.switch 'tree'
+  end, o(buf))
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))
@@ -243,21 +237,12 @@ end
 --- The keys of the pane, and of its head.
 ---@param buf integer
 function M.pane(buf)
-  vim.keymap.set('n', 'gr', picker.open, o(buf))
+  arrange.keys(buf)
   vim.keymap.set('n', '<Esc>', nav.leave_pane, o(buf))
   vim.keymap.set('n', '<BS>', nav.up, o(buf))
   vim.keymap.set('n', 'K', nav.up, o(buf))
   vim.keymap.set('n', 'J', nav.enter_from_pane, o(buf))
   vim.keymap.set('n', '<CR>', nav.enter_from_pane, o(buf))
-  vim.keymap.set('n', '1', function()
-    nav.show_tree()
-  end, o(buf))
-  vim.keymap.set('n', '2', function()
-    nav.set_tab 'changes'
-  end, o(buf))
-  vim.keymap.set('n', '3', function()
-    nav.set_tab 'threads'
-  end, o(buf))
   vim.keymap.set('n', 'g', function()
     local b = st.review
     if not (b and b.doc) then
@@ -393,7 +378,9 @@ function M.pane(buf)
     end
     inline.pick_label(c.id)
   end, o(buf))
-  vim.keymap.set('n', 'gt', nav.reveal_in_tree, o(buf))
+  vim.keymap.set('n', 'gt', function()
+    arrange.switch 'tree'
+  end, o(buf))
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))

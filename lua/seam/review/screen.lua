@@ -316,10 +316,10 @@ function M.redraw(force_pane, keep_pane_view)
   end
   local out, rows
   if b.level == 'overview' and b.tab == 'threads' then
-    vim.wo[st.rwin.left].winbar = lists.tabs_bar 'threads' .. '  n new'
+    vim.wo[st.rwin.left].winbar = lists.bar 'threads'
     out, rows = lists.threads()
   elseif b.level == 'overview' then
-    vim.wo[st.rwin.left].winbar = (lists.tabs_bar 'changes')
+    vim.wo[st.rwin.left].winbar = lists.bar 'changes'
     out, rows = lists.changes()
   else
     vim.wo[st.rwin.left].winbar = ' %#SeamBold#Groups & Chunks%#SeamLabel#   (K changes · J code)'

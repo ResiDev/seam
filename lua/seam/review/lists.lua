@@ -3,6 +3,7 @@
 -- and, by line, the item a row stands for: { kind, key, ... }.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local code = require 'seam.code'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
@@ -231,40 +232,21 @@ function M.changes()
   return out, rows
 end
 
--- The three tabs at the head of the left column, on the tree and on the review alike:
--- the string for a winbar and its width.
----@param shown 'folder'|'changes'|'threads'
----@param compact? boolean
----@return string, integer
-function M.tabs_bar(shown, compact)
-  local b = st.review
-  local doc = b and b.doc
+--- The bar over the Changes or the Threads list: the tabs, the threads counted by whose move
+--- it is, and over Threads the key that starts one.
+---@param tab 'changes'|'threads'
+---@return string
+function M.bar(tab)
+  local doc = st.review and st.review.doc
   local mc = rdoc.move_counts(doc and doc.threads or {})
-  local s, w = ' ', 1
-  -- no review chosen: the two tabs of one there, dim
-  local off = doc and '%#SeamLabel#' or '%#SeamDim#'
-  if compact then
-    -- the tree with its counts' titles: no room for the names of the other two
-    return ' %#SeamKey#1%#SeamTab# Tree %#SeamLabel# ' .. (doc and '%#SeamKey#' or '%#SeamDim#') .. '2 3%#SeamLabel#', 12
+  local s = arrange.strip(tab)
+  if mc.you > 0 then
+    s = s .. '%#SeamUnread#●' .. mc.you
   end
-  for i, name in ipairs { 'Tree', 'Changes', 'Threads' } do
-    local on = (i == 1 and shown == 'folder') or name:lower() == shown
-    local key = (i == 1 or doc) and '%#SeamKey#' or '%#SeamDim#'
-    s = s .. key .. i .. (on and '%#SeamTab#' or (i == 1 and '%#SeamLabel#' or off)) .. ' ' .. name .. ' %#SeamLabel#' .. (i < 3 and ' ' or '')
-    w = w + 1 + #name + 2 + (i < 3 and 1 or 0)
+  if mc.waiting > 0 then
+    s = s .. ' %#SeamRange#◐ ' .. mc.waiting
   end
-  -- the tree keeps its own width: the threads' counts are in the head over it
-  if shown ~= 'folder' then
-    if mc.you > 0 then
-      s = s .. '%#SeamUnread#●' .. mc.you
-      w = w + 1 + #tostring(mc.you)
-    end
-    if mc.waiting > 0 then
-      s = s .. ' %#SeamRange#◐ ' .. mc.waiting
-      w = w + 3 + #tostring(mc.waiting)
-    end
-  end
-  return s .. '%#SeamLabel#', w
+  return s .. '%#SeamLabel#' .. (tab == 'threads' and '  n new' or '')
 end
 
 -- Level 1 (`Threads` tab) left pane: threads grouped by whose move (Your turn / Waiting / Accepted).

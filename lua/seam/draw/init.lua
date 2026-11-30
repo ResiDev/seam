@@ -158,12 +158,6 @@ function M.meta(buf, lnum)
   return (metas[buf] or {})[lnum] or {}
 end
 
----@class seam.Place
----@field path string relative to the repo root
----@field line integer
----@field col integer|nil 0-based, the byte the cursor goes to
----@field name string|nil a name on the line to put the cursor on, without `col`
-
 -- a span of copied code as a place: a line copied, its byte under `cur`
 -- (the start of the copy when the cursor is left of it); a name, its
 -- declaration

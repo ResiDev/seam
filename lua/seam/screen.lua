@@ -196,7 +196,7 @@ local function subject()
     return x and x.kind == 'file' and { path = x.path, line = 1 } or nil
   end
   if st.screen == 'review' then
-    return require('seam.review.nav').subject_place()
+    return require('seam.review.tabs').place()
   end
 end
 

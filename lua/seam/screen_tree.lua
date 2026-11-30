@@ -4,6 +4,7 @@
 -- are seam.screen's.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local changes = require 'seam.changes'
 local graph = require 'seam.graph'
 local hints = require 'seam.hints'
@@ -13,6 +14,7 @@ local odraw = require 'seam.draw.outline'
 local outline = require 'seam.outline'
 local pane = require 'seam.pane'
 local picker = require 'seam.picker'
+local place = require 'seam.place'
 local rindex = require 'seam.review.index'
 local signs = require 'seam.signs'
 local st = require 'seam.state'
@@ -180,6 +182,44 @@ function M.show(target)
   layout()
   local found = target and outline.reveal(index.model(), st.outline, target)
   M.redraw(not found)
+end
+
+--- Is the tree the arrangement in the left column (seam.arrange)?
+---@return boolean
+function M.shown()
+  return st.screen == 'tree'
+end
+
+--- The row under the tree's cursor, as a place.
+---@return seam.Place|nil
+function M.place()
+  return place.of(index.model(), (M.at()))
+end
+
+--- The tree as the arrangement shown, on the row of `p` where it lives: its function, else
+--- its file. Its pane is drawn now.
+---@param p seam.Place|nil
+function M.show_place(p)
+  if st.screen == 'tree' and not p then
+    return
+  end
+  -- a goal is lit in the tree only when `]g` lit one: from a thread it is then the goal of
+  -- the thread's section, and none when it has no section
+  local b, clear = st.review, false
+  if lit.sel() and b and b.doc and p and p.thread then
+    clear = true
+    for si, sec in ipairs(b.doc.sections) do
+      if p.section and sec.id == p.section then
+        b.sec_idx, clear = si, false
+      end
+    end
+  end
+  S().show(p and (p.id or p.path) or nil)
+  if clear then
+    lit.clear()
+    M.redraw(true)
+  end
+  pane.flush()
 end
 
 --- Show `target`, a node id or a path, where it lives in the tree.
@@ -622,28 +662,8 @@ local function tree_keys(buf)
     M.redraw(true)
     S().ask_changes()
   end, o(buf))
-  -- Tree | Changes | Threads, this screen being Tree
-  -- with no review the digits are counts, as ever
-  local function tab_key(d, f)
-    vim.keymap.set('n', d, function()
-      if vim.v.count == 0 and st.review and st.review.doc then
-        f()
-      else
-        api.nvim_feedkeys(d, 'n', false)
-      end
-    end, o(buf))
-  end
-  tab_key('1', function() end)
-  tab_key('2', function()
-    require('seam.review.nav').show_tab('changes', (M.at()))
-  end)
-  tab_key('3', function()
-    require('seam.review.nav').show_tab('threads', (M.at()))
-  end)
+  arrange.keys(buf)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
-  vim.keymap.set('n', 'gr', function()
-    require('seam.review.picker').open()
-  end, o(buf))
   vim.keymap.set('n', 'gb', function()
     require('seam.review.picker').open()
   end, o(buf))

@@ -2,6 +2,7 @@
 -- pane beside them, its head with the tabs over the view shown.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local changes = require 'seam.changes'
 local code = require 'seam.code'
 local draw = require 'seam.draw'
@@ -157,14 +158,14 @@ function M.titles(o)
     local claim = sel.g and goal.groups[sel.g]
     local num = (' %d/%d'):format(goal.n, #G.goals) .. (claim and (' › %d/%d'):format(claim.g, #goal.groups) or '')
     -- the tabs stay ahead of the goal lit; its title in full is in the pane's head
-    local tb, tw = require('seam.review.lists').tabs_bar('folder', false)
+    local tb, tw = arrange.strip('tree', false)
     local room = M.width(o) - tw - api.nvim_strwidth(num) - 4
     local title = room > 6 and trunc(claim and claim.title or goal.title, room) or ''
     return tb .. ' %#SeamGoalNum#' .. num .. '  %#SeamBold#' .. title:gsub('%%', '%%%%')
   end
   -- Tree | Changes | Threads ahead of the tree's own keys, the two of a review dim until
   -- one is chosen
-  local bar, w = require('seam.review.lists').tabs_bar('folder', M.counted(o))
+  local bar, w = arrange.strip('tree', M.counted(o))
   local function key(k, gap, on, hl)
     bar = bar .. '%#SeamLabel#' .. gap .. (on and (hl or '%#SeamKey#') or '%#SeamDim#') .. k
     w = w + #gap + #k

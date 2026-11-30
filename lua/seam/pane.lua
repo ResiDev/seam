@@ -5,6 +5,7 @@
 -- and the foot following the cursor.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
 local held = require 'seam.views.held'
@@ -506,9 +507,8 @@ function M.keys(buf)
       require('seam.review.nav').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
     end
   end, o(buf))
-  vim.keymap.set('n', 'gr', function()
-    require('seam.review.picker').open()
-  end, o(buf))
+  -- the digits stay counts in the pane
+  arrange.keys(buf, { tabs = false })
   vim.keymap.set('n', 'gt', function()
     if st.screen ~= 'code' then
       return

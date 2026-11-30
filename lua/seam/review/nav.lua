@@ -1,21 +1,19 @@
 -- Moving through a review: into a section, a chunk's code, a thread or a prose section read
 -- full-screen, and back up; between the list and the pane; from a thread to its lines in Changes
--- and back (`gb`); across to the tree and from it.
+-- and back (`gb`). Across to the tree and from it is seam.arrange.
 local api = vim.api
 local active = require 'seam.review.active'
+local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
-local index = require 'seam.index'
 local inline = require 'seam.review.inline'
-local lit = require 'seam.review.lit'
 local panes = require 'seam.review.panes'
-local picker = require 'seam.review.picker'
 local rdoc = require 'seam.review.doc'
 local refs = require 'seam.review.refs'
-local rindex = require 'seam.review.index'
 local screen = require 'seam.review.screen'
 local st = require 'seam.state'
 local stops = require 'seam.review.stops'
+local tabs = require 'seam.review.tabs'
 local M = {}
 
 local function S()
@@ -90,22 +88,6 @@ function M.back()
   end
   vim.cmd 'redrawstatus'
   return true
-end
-
---- The Changes or the Threads tab, the cursor in its list.
----@param tab_name 'changes'|'threads'
-function M.set_tab(tab_name)
-  local b = st.review
-  if not (b and b.doc) then
-    return
-  end
-  b.level = 'overview'
-  b.tab = tab_name
-  b.shown_key = nil
-  screen.redraw(true, false)
-  if screen.valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
-    api.nvim_set_current_win(st.rwin.left)
-  end
 end
 
 --- `f`: the Threads tab's next filter.
@@ -322,7 +304,7 @@ function M.threads_tab(thread_id)
   if thread_id then
     b.thread_id = thread_id
   end
-  M.set_tab 'threads'
+  tabs.show_threads()
 end
 
 --- `J` on the list: a thread full-screen, a section's groups and chunks, a prose section read
@@ -440,7 +422,8 @@ function M.up()
   end
 end
 
---- `L` `H`: the next or previous thread, section or tab, for the level the review is at.
+--- `L` `H`: the next or previous thread or section, for the level the review is at; on a
+--- tab's list, the tab beside it.
 ---@param d integer
 function M.step_section(d)
   local b = st.review
@@ -486,14 +469,7 @@ function M.step_section(d)
     return
   end
   if b.level == 'overview' then
-    -- Tree | Changes | Threads
-    if b.tab == 'changes' and d < 0 then
-      M.show_tree()
-    elseif b.tab == 'changes' then
-      M.set_tab 'threads'
-    elseif d < 0 then
-      M.set_tab 'changes'
-    end
+    arrange.step(d)
     return
   end
   local n = #b.doc.sections
@@ -503,178 +479,6 @@ function M.step_section(d)
   b.sec_idx = ((b.sec_idx - 1 + d) % n) + 1
   b.pane_mode = 'Explain'
   screen.redraw(true, false)
-end
-
---- What the cursor is on, as a place in your code: for `gf`, and for the tree's row.
----@return seam.Place|nil
-function M.subject_place()
-  local b = st.review
-  if not b then
-    return nil
-  end
-  if screen.in_pane() then
-    local ref = refs.at(st.rwin.pane, st.rbuf.pane)
-    if ref and ref.targets and ref.targets[1] and ref.targets[1].path then
-      local t = ref.targets[1]
-      return { path = t.path, line = t.line or 1, name = t.name }
-    end
-    local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
-    if anchor and anchor.file then
-      return { path = anchor.file, line = (anchor.lines and anchor.lines[1]) or 1 }
-    end
-  end
-  local item = screen.item()
-  if item and item.kind == 'thread_item' and item.thread and item.thread.file then
-    local s = rdoc.thread_range(item.thread)
-    return { path = item.thread.file, line = s or 1 }
-  elseif item and item.kind == 'chunk' then
-    return { path = item.chunk.file, line = item.chunk.lines and item.chunk.lines[1] or 1 }
-  elseif item and item.kind == 'gfile' then
-    return { path = item.file, line = 1 }
-  elseif item and item.kind == 'group' and item.group.chunks and item.group.chunks[1] then
-    local c = item.group.chunks[1]
-    return { path = c.file, line = c.lines and c.lines[1] or 1 }
-  elseif item and item.kind == 'section' then
-    local chunks = rdoc.section_chunks(item.sec)
-    if chunks[1] then
-      return { path = chunks[1].chunk.file, line = chunks[1].chunk.lines and chunks[1].chunk.lines[1] or 1 }
-    end
-  end
-  return nil
-end
-
---- `gt`: the tree, on the row of what the cursor is on.
-function M.reveal_in_tree()
-  local b = st.review
-  if not b then
-    S().show()
-    return
-  end
-  local m = index.model()
-  if not screen.in_pane() then
-    local item = screen.item()
-    if item and item.kind == 'chunk' and item.chunk and item.chunk.file then
-      local ch = item.chunk
-      local orow = rindex.row(m, ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
-      S().show(orow.kind == 'fn' and orow.id or ch.file)
-      return
-    elseif item and item.kind == 'group' and item.group and item.group.chunks and item.group.chunks[1] then
-      local ch = item.group.chunks[1]
-      local orow = rindex.row(m, ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label)
-      S().show(orow.kind == 'fn' and orow.id or ch.file)
-      return
-    elseif item and item.kind == 'gfile' then
-      S().show(item.file)
-      return
-    end
-  end
-  local place = M.subject_place()
-  if place and place.path then
-    local orow = rindex.row(m, place.path, place.line or 1)
-    S().show(orow.kind == 'fn' and orow.id or place.path)
-    return
-  end
-  S().show()
-end
--- The Tree tab is the tree, on the row of what the cursor is on, its pane drawn now
-function M.show_tree()
-  -- a goal is lit in the tree only when `]g` lit one: from a thread it is then the thread's
-  local b = st.review
-  local th = lit.sel()
-    and b
-    and b.doc
-    and (b.level == 'thread' or (b.level == 'overview' and b.tab == 'threads'))
-    and b.thread_id
-    and rdoc.thread_by_id(b.doc, b.thread_id)
-  local clear = false
-  if th then
-    clear = true
-    for si, sec in ipairs(b.doc.sections) do
-      if th.section and sec.id == th.section then
-        b.sec_idx, clear = si, false
-      end
-    end
-  end
-  M.reveal_in_tree()
-  if clear then
-    lit.clear()
-    pcall(function()
-      require('seam.screen_tree').redraw(true)
-    end)
-  end
-  pcall(function()
-    require('seam.pane').flush()
-  end)
-end
-
---- From the tree, the review's Changes or Threads tab, the cursor on the first chunk (or
---- thread) of the tree's row `x` when there is one, else where that tab was left.
----@param tab 'changes'|'threads'
----@param x table|nil the tree's row
-function M.show_tab(tab, x)
-  local b = st.review
-  if not (b and b.doc) then
-    return picker.open()
-  end
-  screen.init()
-  local path, s, e, dir
-  if x and x.kind == 'fn' then
-    local n = index.model().graph.nodes[x.id]
-    if n then
-      path, s, e = n.path, n.line or 1, n.end_line or n.line or 1
-    end
-  elseif x and x.kind == 'type' then
-    path, s, e = x.path, x.line, x.end_line or x.line
-  elseif x and x.kind == 'dir' and x.item then
-    dir = require('seam.outline').full(x.item) .. '/'
-  elseif x and x.path then
-    path = x.path
-  end
-  if tab == 'changes' then
-    local function score(sp)
-      local ch = sp.chunk
-      if dir then
-        return ch.file:sub(1, #dir) == dir and 1 or 0
-      elseif not (path and ch.file == path) then
-        return 0
-      elseif s and ch.lines and (ch.lines[2] or ch.lines[1]) >= s and ch.lines[1] <= e then
-        return 2
-      end
-      return 1
-    end
-    local best, best_n, cur_n = nil, 0, 0
-    for _, sp in ipairs(stops.list()) do
-      local n = score(sp)
-      if sp.key == b.goal_key or (b.goal_key == 'gf:' .. sp.sec.id .. ':' .. sp.chunk.file) then
-        cur_n = math.max(cur_n, n)
-      end
-      if n > best_n then
-        best, best_n = sp, n
-      end
-    end
-    -- the row left stays when it is as good a match as any
-    if best and best_n > cur_n then
-      b.sec_idx = best.si
-      b.goal_key = best.key
-      if b.goal_folds then
-        b.goal_folds[best.sec.id] = nil
-      end
-    end
-  elseif path then
-    for _, th in ipairs(active.threads()) do
-      if th.file == path then
-        b.thread_id = th.id
-        break
-      end
-    end
-  end
-  b.level = 'overview'
-  b.tab = tab
-  b.shown_key = nil
-  screen.show()
-  if screen.valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
-    api.nvim_set_current_win(st.rwin.left)
-  end
 end
 
 return M
