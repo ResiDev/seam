@@ -282,12 +282,12 @@ end
 
 --- Open a review JSON (auto-discovering `.reviews/*.json` or `.guides/*.batches.json` when omitted)
 --- inside seam's tab, setting the diff range to the review's `diff.from`. Pass `opts.home = true`
---- to open the Reviews Home screen directly.
+--- for the reviews float over the screen, to choose one.
 ---@param file? string
 ---@param opts? { root?: string, home?: boolean }
-function M.batch(file, opts)
+function M.review(file, opts)
   opts = opts or {}
-  local batch = require 'seam.batch'
+  local rdoc = require 'seam.review.doc'
   local target_file = file and file ~= '' and vim.fn.fnamemodify(file, ':p') or nil
   local root = opts.root
   if not root and target_file then
@@ -297,24 +297,24 @@ function M.batch(file, opts)
   if opts.home then
     M.start(root, {
       after = function()
-        require('seam.screen_batch').show(nil, { home = true })
+        require('seam.review.screen').show(nil, { home = true })
       end,
     })
     return
   end
-  target_file = target_file or batch.discover(root)
+  target_file = target_file or rdoc.discover(root)
   if not target_file then
     vim.notify('seam: no review JSON found in ' .. root .. '/.reviews/', vim.log.levels.WARN)
     return
   end
-  local tour, err = batch.load(target_file)
-  if not tour then
+  local doc, err = rdoc.load(target_file)
+  if not doc then
     vim.notify('seam: ' .. (err or 'could not load review'), vim.log.levels.ERROR)
     return
   end
   M.start(root, {
     after = function()
-      require('seam.screen_batch').show(tour)
+      require('seam.review.screen').show(doc)
     end,
   })
 end

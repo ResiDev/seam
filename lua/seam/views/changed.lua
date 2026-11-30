@@ -444,9 +444,9 @@ function M.draw(out, x, m, display, ctx)
   if not name then
     local start_idx = #out + 1
     file_rows(out, C, path, fold)
-    if st.batch and st.batch.tour then
-      local fo = require('seam.screen_batch').fold_opts()
-      require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
+    if st.review and st.review.doc then
+      local fo = require('seam.review.screen').fold_opts()
+      require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
         width = ctx and ctx.width or 80,
         indent = '       ',
         fold_level = fo.fold_level,
@@ -462,9 +462,9 @@ function M.draw(out, x, m, display, ctx)
   end
   local start_idx = #out + 1
   M.lines(out, items, ka, kb, path, a0, b0)
-  if st.batch and st.batch.tour then
-    local fo = require('seam.screen_batch').fold_opts()
-    require('seam.batch').splice_code_rows(out, start_idx, path, st.batch.tour, {
+  if st.review and st.review.doc then
+    local fo = require('seam.review.screen').fold_opts()
+    require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
       width = ctx and ctx.width or 80,
       indent = '       ',
       fold_level = fo.fold_level,

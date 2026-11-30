@@ -1,0 +1,152 @@
+-- What the tree asks of a review: its goals (a goal is a section with chunks, numbered as the
+-- review numbers them; its groups are its claims), its chunks by file, by folder and by the lines
+-- of a function, and its open threads counted the same ways.
+local outline = require 'seam.outline'
+local rdoc = require 'seam.review.doc'
+local st = require 'seam.state'
+local M = {}
+
+local cache
+
+--- The goals of `doc` and its chunks by file and by folder, built once for a review and a graph.
+---@param doc table|nil
+---@param m table|nil the model
+function M.get(doc, m)
+  if not (doc and doc.sections and m) then
+    return nil
+  end
+  if cache and cache.doc == doc and cache.graph == m.graph then
+    return cache
+  end
+  local G = { doc = doc, graph = m.graph, goals = {}, byfile = {}, bydir = {} }
+  for si, sec in ipairs(doc.sections) do
+    local goal
+    for gi, grp in ipairs(sec.groups or {}) do
+      local group
+      for ci, ch in ipairs(grp.chunks or {}) do
+        if ch.file then
+          if not goal then
+            goal = { n = #G.goals + 1, si = si, title = sec.title or '?', groups = {} }
+            G.goals[goal.n] = goal
+          end
+          if not group then
+            group = { g = #goal.groups + 1, gi = gi, title = grp.title or '?', entries = {} }
+            goal.groups[group.g] = group
+          end
+          local s = ch.lines and ch.lines[1] or 1
+          local en = {
+            n = goal.n,
+            g = group.g,
+            si = si,
+            file = ch.file,
+            s = s,
+            e = ch.lines and (ch.lines[2] or s) or math.huge,
+            title = group.title,
+            goal = goal.title,
+            key = ('chunk:%s:%d:%s'):format(grp.id, ci, ch.file),
+          }
+          table.insert(group.entries, en)
+          G.byfile[ch.file] = G.byfile[ch.file] or {}
+          table.insert(G.byfile[ch.file], en)
+          local dir = ch.file:match '^(.+)/[^/]+$'
+          while dir and dir ~= '' do
+            G.bydir[dir] = G.bydir[dir] or {}
+            table.insert(G.bydir[dir], en)
+            dir = dir:match '^(.+)/[^/]+$'
+          end
+        end
+      end
+    end
+  end
+  cache = G
+  return G
+end
+
+local function over(list, s, e)
+  local out = {}
+  s = s or 1
+  e = e or s
+  for _, en in ipairs(list or {}) do
+    if en.e >= s and en.s <= e then
+      out[#out + 1] = en
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+--- Those of the active review.
+function M.active(m)
+  return M.get(st.review and st.review.doc, m)
+end
+
+--- The chunks row `x` holds: a folder's, a file's, a function's or type's by its lines.
+function M.chunks(G, m, x)
+  if not (G and x) then
+    return nil
+  end
+  if x.kind == 'dir' then
+    return x.item and G.bydir[outline.full(x.item)]
+  elseif x.kind == 'file' then
+    return G.byfile[x.path]
+  elseif x.kind == 'type' then
+    return over(G.byfile[x.path], x.line, x.end_line)
+  elseif x.kind == 'fn' then
+    local id = x.id
+    if x.key then
+      id = x.key:match '^f:[^\n]*\n([^\n]*)$'
+    end
+    local n = id and m.graph and m.graph.nodes[id]
+    return n and over(G.byfile[n.path], n.line, n.end_line)
+  end
+end
+
+--- Count open threads in `doc` per file, folder prefix, and graph function node (for Seam Tree badges).
+---@param doc table|nil
+---@param m table|nil
+---@return { files: table<string, integer>, dirs: table<string, integer>, fns: table<string, integer> }
+function M.open_threads(doc, m)
+  local res = { files = {}, dirs = {}, fns = {} }
+  if not (doc and doc.threads) then
+    return res
+  end
+  local by_file_nodes = {}
+  if m and m.graph and m.graph.nodes then
+    for id, n in pairs(m.graph.nodes) do
+      if n.path and n.kind ~= 'module' and not n.test then
+        by_file_nodes[n.path] = by_file_nodes[n.path] or {}
+        by_file_nodes[n.path][#by_file_nodes[n.path] + 1] = n
+      end
+    end
+  end
+  for _, t in ipairs(doc.threads) do
+    if (t.status or 'open') == 'open' and t.file then
+      res.files[t.file] = (res.files[t.file] or 0) + 1
+      -- Propagate to every ancestor directory
+      local dir = t.file:match '^(.+)/[^/]+$'
+      while dir and dir ~= '' do
+        res.dirs[dir] = (res.dirs[dir] or 0) + 1
+        dir = dir:match '^(.+)/[^/]+$'
+      end
+      -- Match smallest enclosing function/component node if anchored to lines
+      local s, e = rdoc.thread_range(t)
+      if s and by_file_nodes[t.file] then
+        local best = nil
+        for _, n in ipairs(by_file_nodes[t.file]) do
+          local ns = n.line or 1
+          local ne = n.end_line or ns
+          if (e or s) >= ns and s <= ne then
+            if not best or (ne - ns) < ((best.end_line or best.line) - best.line) then
+              best = n
+            end
+          end
+        end
+        if best then
+          res.fns[best.id] = (res.fns[best.id] or 0) + 1
+        end
+      end
+    end
+  end
+  return res
+end
+
+return M

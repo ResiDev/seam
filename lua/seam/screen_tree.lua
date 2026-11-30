@@ -4,14 +4,15 @@
 -- are seam.screen's.
 local api = vim.api
 local changes = require 'seam.changes'
-local goals = require 'seam.goals'
 local graph = require 'seam.graph'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
+local lit = require 'seam.review.lit'
 local odraw = require 'seam.draw.outline'
 local outline = require 'seam.outline'
 local pane = require 'seam.pane'
 local picker = require 'seam.picker'
+local rindex = require 'seam.review.index'
 local signs = require 'seam.signs'
 local st = require 'seam.state'
 local views = require 'seam.views'
@@ -101,11 +102,11 @@ local function moved()
   -- a lit row hides 'cursorline': the cursor's line drawn over it, brighter on a lit row
   M.gns = M.gns or api.nvim_create_namespace 'seam.goalcursor'
   api.nvim_buf_clear_namespace(st.obuf.tree, M.gns, 0, -1)
-  if goals.sel() and x then
+  if lit.sel() and x then
     local gm = index.model()
-    local lit = goals.lit(goals.of(goals.data(gm), gm, x)) and (x.kind ~= 'dir' or not x.open)
+    local on = lit.on(rindex.chunks(rindex.active(gm), gm, x)) and (x.kind ~= 'dir' or not x.open)
     local ln = api.nvim_win_get_cursor(st.owin.tree)[1] - 1
-    pcall(api.nvim_buf_set_extmark, st.obuf.tree, M.gns, ln, 0, { line_hl_group = lit and 'SeamGoalLitCur' or 'CursorLine', priority = 95 })
+    pcall(api.nvim_buf_set_extmark, st.obuf.tree, M.gns, ln, 0, { line_hl_group = on and 'SeamGoalLitCur' or 'CursorLine', priority = 95 })
   end
   local key = st.ptype and st.ptype.row.key or x and x.key or ''
   if st.oshown ~= key then
@@ -134,11 +135,11 @@ function M.redraw(keep)
   local m, o = index.model(), st.outline
   st.orows = signs.decorate(m, outline.rows(m, o), o.only_changed, o.shows)
   -- only this goal: its rows and the folders over them
-  local G, gsel = goals.data(m), goals.sel()
+  local G, gsel = rindex.active(m), lit.sel()
   if G and gsel and gsel.only then
     local keep = {}
     for _, x in ipairs(st.orows) do
-      if goals.within(goals.of(G, m, x)) then
+      if lit.within(rindex.chunks(G, m, x)) then
         keep[#keep + 1] = x
       end
     end
@@ -171,9 +172,9 @@ function M.show(target)
   st.outline = st.outline or outline.new()
   st.view = st.view or views.new()
   -- from a review's screen with a goal lit (`]g`): the goal lit is now the section left
-  local b = st.batch
-  if goals.sel() and st.screen == 'batch' and b and b.tour and goals.from_section(index.model(), b.sec_idx) then
-    goals.open(index.model(), st.outline)
+  local b = st.review
+  if lit.sel() and st.screen == 'review' and b and b.doc and lit.from_section(index.model(), b.sec_idx) then
+    lit.open(index.model(), st.outline)
   end
   layout()
   local found = target and outline.reveal(index.model(), st.outline, target)
@@ -335,17 +336,17 @@ function M.search(query, on)
   }
 end
 
--- rx-folder-lit: the selection shown: its folders and files open, the cursor on its first row
+-- the selection shown: its folders and files open, the cursor on its first row
 local function goal_show()
   local m, o = index.model(), st.outline
-  local G = goals.data(m)
-  goals.open(m, o)
+  local G = rindex.active(m)
+  lit.open(m, o)
   local rows = outline.rows(m, o)
   for i, x in ipairs(rows) do
-    if x.kind ~= 'dir' and goals.lit(goals.of(G, m, x)) then
+    if x.kind ~= 'dir' and lit.on(rindex.chunks(G, m, x)) then
       local nx = rows[i + 1]
       -- a file's first function of the goal rather than the file
-      if not (x.kind == 'file' and nx and nx.depth > x.depth and goals.lit(goals.of(G, m, nx))) then
+      if not (x.kind == 'file' and nx and nx.depth > x.depth and lit.on(rindex.chunks(G, m, nx))) then
         o.cursor = x.key
         break
       end
@@ -357,16 +358,16 @@ end
 --- `]g` `[g`: the next goal, or the one before; `]G` `[G` (`sub`): the
 --- next claim, on into the next goal.
 function M.goal_step(d, sub)
-  local G = goals.data(index.model())
+  local G = rindex.active(index.model())
   if not (G and #G.goals > 0) then
     return
   end
-  local cur = goals.sel()
+  local cur = lit.sel()
   local ng = #G.goals
   if not cur then
-    goals.select(1, sub and 1 or nil)
+    lit.select(1, sub and 1 or nil)
   elseif not sub then
-    goals.select((cur.n - 1 + d) % ng + 1, nil)
+    lit.select((cur.n - 1 + d) % ng + 1, nil)
   else
     local n, g = cur.n, cur.g and cur.g + d or (d > 0 and 1 or 0)
     if g < 1 then
@@ -376,25 +377,25 @@ function M.goal_step(d, sub)
       n = n % ng + 1
       g = 1
     end
-    goals.select(n, g)
+    lit.select(n, g)
   end
   goal_show()
 end
 
 --- `<Esc>`: no goal selected, every row as it was.
 function M.goal_clear()
-  if goals.sel() then
-    goals.clear()
+  if lit.sel() then
+    lit.clear()
     M.redraw(true)
   end
 end
 
 --- `go`: only the selected goal's rows, and back.
 function M.goal_only()
-  local cur = goals.sel()
+  local cur = lit.sel()
   if not cur then
     M.goal_step(1)
-    cur = goals.sel()
+    cur = lit.sel()
     if not cur then
       return
     end
@@ -406,14 +407,14 @@ end
 --- `<CR>`: the review on this row's chunk, in its section.
 function M.goal_review()
   local m = index.model()
-  local es = goals.of(goals.data(m), m, (M.at()))
-  local b = st.batch
+  local es = rindex.chunks(rindex.active(m), m, (M.at()))
+  local b = st.review
   if not (es and b) then
     return
   end
   local en = es[1]
   for _, e in ipairs(es) do
-    if goals.lit { e } then
+    if lit.on { e } then
       en = e
       break
     end
@@ -423,7 +424,7 @@ function M.goal_review()
   b.sec_idx = en.si
   b.want_key = en.key
   b.shown_key = nil
-  require('seam.screen_batch').show()
+  require('seam.review.screen').show()
 end
 
 -- every key of the screen, grouped as KEYS.md is, for `?`
@@ -471,7 +472,7 @@ function M.all_keys()
       },
     },
     {
-      'The review on the tree (experiment)',
+      'The review on the tree',
       {
         { ']g [g', 'the next and previous goal lit: its rows shown, the rest dim' },
         { ']G [G', 'the next and previous claim of the goals' },
@@ -518,7 +519,7 @@ function M.status()
   if st.outline.only_changed then
     left = 'only what changed   ' .. left
   end
-  local G, gsel = goals.data(m), goals.sel()
+  local G, gsel = rindex.active(m), lit.sel()
   if G and gsel and gsel.only then
     left = 'only goal ' .. gsel.n .. '   ' .. left
   end
@@ -564,8 +565,8 @@ function M.status()
     )
     seam = { 'L', 'q' }
   end
-  local sb = require 'seam.screen_batch'
-  if sb.active_tour() then
+  local review = require 'seam.review.screen'
+  if review.active_doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
   end
   table.insert(seam, #seam, { 'gr', 'reviews' })
@@ -576,7 +577,7 @@ function M.status()
       gk[#gk + 1] = { 'go', gsel.only and 'all rows' or 'only goal' }
       gk[#gk + 1] = { '<Esc>', 'no goal' }
     end
-    if goals.of(G, m, x) then
+    if rindex.chunks(G, m, x) then
       gk[#gk + 1] = { '<CR>', 'review' }
     end
     return hints.status(left, { gk, row, pgroup, seam }, rules)
@@ -621,30 +622,30 @@ local function tree_keys(buf)
     M.redraw(true)
     S().ask_changes()
   end, o(buf))
-  -- RX: Folder | Changes | Threads, this screen being Folder
+  -- Tree | Changes | Threads, this screen being Tree
   -- with no review the digits are counts, as ever
-  local function rx_digit(d, f)
+  local function tab_key(d, f)
     vim.keymap.set('n', d, function()
-      if vim.v.count == 0 and st.batch and st.batch.tour then
+      if vim.v.count == 0 and st.review and st.review.doc then
         f()
       else
         api.nvim_feedkeys(d, 'n', false)
       end
     end, o(buf))
   end
-  rx_digit('1', function() end)
-  rx_digit('2', function()
-    require('seam.screen_batch').rx_tab('changes', (M.at()))
+  tab_key('1', function() end)
+  tab_key('2', function()
+    require('seam.review.screen').show_tab('changes', (M.at()))
   end)
-  rx_digit('3', function()
-    require('seam.screen_batch').rx_tab('threads', (M.at()))
+  tab_key('3', function()
+    require('seam.review.screen').show_tab('threads', (M.at()))
   end)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.screen_batch').reviews_dialog()
+    require('seam.review.screen').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
-    require('seam.screen_batch').reviews_dialog()
+    require('seam.review.screen').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'

@@ -1,0 +1,750 @@
+-- What turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with
+-- its `backticked` references, the notes and threads spliced into code, and the colours of each.
+local api = vim.api
+local draw = require 'seam.draw'
+local rdoc = require 'seam.review.doc'
+local M = {}
+
+local row = draw.row
+
+local function basename(p)
+  return p and (p:match '[^/]+$' or p) or ''
+end
+
+M.LABEL_HL = {
+  bug = 'SeamUnread',
+  flaw = 'SeamRange',
+  decision = 'SeamTitle',
+  question = 'SeamPunct',
+  explanation = 'SeamType',
+  suggestion = 'SeamSignAdd',
+  note = 'SeamPath',
+}
+
+function M.wrap_text(text, width)
+  local out = {}
+  width = math.max(16, width)
+  for _, para in ipairs(vim.split(text or '', '\n', { plain = true })) do
+    if para == '' then
+      out[#out + 1] = ''
+    else
+      local line = ''
+      for word in para:gmatch '%S+' do
+        if line == '' then
+          line = word
+        elseif #line + 1 + #word <= width then
+          line = line .. ' ' .. word
+        else
+          out[#out + 1] = line
+          line = word
+        end
+      end
+      if line ~= '' then
+        out[#out + 1] = line
+      end
+    end
+  end
+  return out
+end
+
+-- Cached lookup tables for resolving `backticked` references in prose against index.model().
+local function prose_ref_index(m)
+  if not m then
+    return nil
+  end
+  if m._prose_refs then
+    return m._prose_refs
+  end
+  local outline = require 'seam.outline'
+  local by_path, all_paths, by_base, by_name = {}, {}, {}, {}
+  local function add_file(p)
+    if not p or p == '' or by_path[p] then
+      return
+    end
+    by_path[p] = { kind = 'file', path = p, line = 1 }
+    all_paths[#all_paths + 1] = p
+    local base = basename(p)
+    by_base[base] = by_base[base] or {}
+    by_base[base][#by_base[base] + 1] = p
+  end
+  for p in pairs(outline.files(m)) do
+    add_file(p)
+  end
+  local seen_sym = {}
+  if m.graph and m.graph.nodes then
+    for _, n in pairs(m.graph.nodes) do
+      if n.path then
+        add_file(n.path)
+      end
+      if n.name and n.name ~= '' and n.kind ~= 'module' and not n.test and n.path then
+        local line = math.max(1, n.line or 1)
+        local key = n.path .. ':' .. line .. ':' .. n.name
+        if not seen_sym[key] then
+          seen_sym[key] = true
+          by_name[n.name] = by_name[n.name] or {}
+          by_name[n.name][#by_name[n.name] + 1] = {
+            kind = 'fn',
+            id = n.id,
+            name = n.name,
+            node_kind = n.kind,
+            path = n.path,
+            line = line,
+          }
+        end
+      end
+    end
+  end
+  local is_test = require('seam.index').is_test
+  for _, c in ipairs(m.contracts or {}) do
+    if c.name and c.name ~= '' and c.path and not is_test(c.path) then
+      add_file(c.path)
+      local line = math.max(1, c.line or 1)
+      local key = c.path .. ':' .. line .. ':' .. c.name
+      if not seen_sym[key] then
+        seen_sym[key] = true
+        by_name[c.name] = by_name[c.name] or {}
+        by_name[c.name][#by_name[c.name] + 1] = {
+          kind = 'type',
+          name = c.name,
+          decl = { name = c.name, path = c.path, line = line, end_line = c.end_line, kind = c.kind or 'type' },
+          path = c.path,
+          line = line,
+        }
+      end
+    end
+  end
+  for name, f in pairs(m.flows or {}) do
+    local d = f and f.decls and f.decls[1]
+    if d and d.path and not is_test(d.path) then
+      add_file(d.path)
+      local line = math.max(1, d.line or 1)
+      local key = d.path .. ':' .. line .. ':' .. name
+      if not seen_sym[key] then
+        seen_sym[key] = true
+        by_name[name] = by_name[name] or {}
+        by_name[name][#by_name[name] + 1] = {
+          kind = 'type',
+          name = name,
+          decl = d,
+          path = d.path,
+          line = line,
+        }
+      end
+    end
+  end
+  table.sort(all_paths)
+  for _, list in pairs(by_base) do
+    table.sort(list)
+  end
+  for _, list in pairs(by_name) do
+    table.sort(list, function(a, b)
+      if a.path ~= b.path then
+        return a.path < b.path
+      end
+      return (a.line or 1) < (b.line or 1)
+    end)
+  end
+  m._prose_refs = { by_path = by_path, all_paths = all_paths, by_base = by_base, by_name = by_name }
+  return m._prose_refs
+end
+
+--- Resolve a `backticked` prose token to one or more Seam targets (`fn`, `type`, or `file`).
+--- Returns nil when the token does not match any indexed repo file or symbol.
+---@param tok string
+---@param m? table
+---@param doc? table
+---@return table[]|nil
+function M.resolve_ref(tok, m, doc)
+  tok = vim.trim(tok or '')
+  if tok == '' or #tok > 140 then
+    return nil
+  end
+  local st = require 'seam.state'
+  m = m or (st.cur and st.models and st.models[st.cur]) or nil
+  if not m then
+    return nil
+  end
+  doc = doc or (st.review and st.review.doc) or nil
+  local idx = prose_ref_index(m)
+  if not idx then
+    return nil
+  end
+
+  local matches = {}
+
+  -- 1. File/path reference with optional :line or :start-end (no whitespace)
+  if not tok:find '%s' then
+    local raw_path, lstr = tok:match '^([^:]+):(%d+)%-%d+$'
+    if not raw_path then
+      raw_path, lstr = tok:match '^([^:]+):(%d+)$'
+    end
+    if not raw_path then
+      raw_path = tok
+    end
+    local line = tonumber(lstr) or 1
+    local clean = raw_path:gsub('^%./', ''):gsub('/+$', '')
+    if idx.by_path[clean] then
+      matches[#matches + 1] = { kind = 'file', path = clean, line = line }
+    elseif clean:find('/', 1, true) then
+      local tail = '/' .. clean
+      for _, p in ipairs(idx.all_paths) do
+        if p == clean or p:sub(-#tail) == tail then
+          matches[#matches + 1] = { kind = 'file', path = p, line = line }
+        end
+      end
+    elseif idx.by_base[clean] then
+      for _, p in ipairs(idx.by_base[clean]) do
+        matches[#matches + 1] = { kind = 'file', path = p, line = line }
+      end
+    elseif st.root and (clean:find('%.', 1, true) or clean:find('/', 1, true)) and not clean:find '^[/%.]' then
+      local stat = vim.uv.fs_stat(st.root .. '/' .. clean)
+      if stat and stat.type == 'file' then
+        matches[#matches + 1] = { kind = 'file', path = clean, line = line }
+      end
+    end
+  end
+
+  -- 2. Symbol / component / type reference: `useShelf()`, `<ScreenLoading>`, `<ScreenLoading />`, `Shelf`
+  if #matches == 0 then
+    local sym = tok:match '^<([%a_$][%w_$]*)%s*/?>$' or tok:match '^([%a_$][%w_$]*)%(%s*%)$' or tok:match '^([%a_$][%w_$]*)$'
+    if sym and #sym >= 2 and idx.by_name[sym] then
+      for _, t in ipairs(idx.by_name[sym]) do
+        matches[#matches + 1] = t
+      end
+    end
+  end
+
+  if #matches == 0 then
+    return nil
+  end
+  if #matches > 1 and doc then
+    local tfiles = rdoc.files(doc)
+    if tfiles then
+      local in_tour, other = {}, {}
+      for _, t in ipairs(matches) do
+        if t.path and tfiles[t.path] then
+          in_tour[#in_tour + 1] = t
+        else
+          other[#other + 1] = t
+        end
+      end
+      if #in_tour == 1 then
+        return in_tour
+      elseif #in_tour > 1 then
+        for _, t in ipairs(other) do
+          in_tour[#in_tour + 1] = t
+        end
+        return in_tour
+      end
+    end
+  end
+  return matches
+end
+
+-- Render text with inline `code` and **bold** spans highlighted (nested supported).
+-- Backticked tokens that resolve in the repo index are underlined (`SeamProseRef`) and recorded on `r.meta.refs`.
+function M.add_inline(r, s, base_hl)
+  local i = 1
+  while i <= #s do
+    local ca, cb = s:find('`[^`]+`', i)
+    local ba, bb = s:find('%*%*[^%*]+%*%*', i)
+    if not ca and not ba then
+      r:add(s:sub(i), base_hl)
+      break
+    end
+    if ca and (not ba or ca < ba) then
+      if ca > i then
+        r:add(s:sub(i, ca - 1), base_hl)
+      end
+      local tok = s:sub(ca + 1, cb - 1)
+      local col_s = r.b
+      local refs = M.resolve_ref(tok)
+      r:add(tok, refs and 'SeamProseRef' or 'SeamPunct')
+      if refs then
+        r.meta.refs = r.meta.refs or {}
+        r.meta.refs[#r.meta.refs + 1] = {
+          s = col_s,
+          e = r.b,
+          text = tok,
+          targets = refs,
+        }
+      end
+      i = cb + 1
+    else
+      if ba > i then
+        r:add(s:sub(i, ba - 1), base_hl)
+      end
+      M.add_inline(r, s:sub(ba + 2, bb - 2), 'SeamBold')
+      i = bb + 1
+    end
+  end
+end
+
+function M.add_prose(out, text, width, bar_hl, text_hl, indent)
+  local pad = indent or '  '
+  local w = math.min(math.max(32, (width or 80) - #pad - 4), 78)
+  for _, line in ipairs(M.wrap_text(text, w)) do
+    local r = row():add(pad .. '▎ ', bar_hl or 'SeamTitle')
+    if line ~= '' then
+      M.add_inline(r, line, text_hl or 'SeamText')
+    end
+    out[#out + 1] = r
+  end
+end
+
+--- Render rich markdown prose: headings, bullets, blockquotes, bold/inline code,
+--- AND fenced code/diagram/diff blocks (``` preserving exact spacing & box-drawing).
+---@param out table[]
+---@param text string
+---@param width integer
+---@param indent? string
+---@param row_meta? table optional metadata attached to each emitted row
+---@param bar? { prefix: string, hl: string } optional left quote bar on every row
+function M.add_markdown(out, text, width, indent, row_meta, bar)
+  local pad = indent or '  '
+  local bar_w = bar and api.nvim_strwidth(bar.prefix) or 0
+  local w = math.min(math.max(32, (width or 80) - #pad - bar_w - 4), 78)
+  local raw = vim.split((text or ''):gsub('\r\n', '\n'), '\n', { plain = true })
+
+  local function mk()
+    local r = row(row_meta and vim.tbl_extend('force', {}, row_meta) or nil)
+    r:add(pad)
+    if bar then
+      r:add(bar.prefix, bar.hl)
+    end
+    return r
+  end
+
+  local in_fence = false
+  local fence_lang = ''
+  for _, src in ipairs(raw) do
+    local fence = src:match '^%s*```(.*)$'
+    if fence ~= nil then
+      if not in_fence then
+        in_fence = true
+        fence_lang = vim.trim(fence):lower()
+      else
+        in_fence = false
+        fence_lang = ''
+      end
+    elseif in_fence then
+      local r = mk()
+      r:add('│ ', 'SeamSep')
+      if fence_lang == 'diff' and src:sub(1, 1) == '+' then
+        r:add(src, 'SeamSignAdd')
+        r.bg = 'SeamDiffAdd'
+      elseif fence_lang == 'diff' and src:sub(1, 1) == '-' then
+        r:add(src, 'SeamDiffDeleteFg')
+        r.bg = 'SeamDiffDelete'
+      else
+        r:add(src, fence_lang == '' and 'SeamPunct' or 'SeamText')
+      end
+      out[#out + 1] = r
+    else
+      local h2 = src:match '^##+%s+(.+)$'
+      local bullet = src:match '^%s*[-*]%s+(.+)$'
+      local quote = src:match '^>%s?(.*)$'
+      if vim.trim(src) == '' then
+        out[#out + 1] = mk()
+      elseif h2 then
+        local r = mk()
+        M.add_inline(r, h2, 'SeamSection')
+        out[#out + 1] = r
+      elseif bullet then
+        local wrapped = M.wrap_text(bullet, w - 3)
+        for i, line in ipairs(wrapped) do
+          local r = mk()
+          r:add(i == 1 and '• ' or '  ', 'SeamTitle')
+          M.add_inline(r, line, 'SeamText')
+          out[#out + 1] = r
+        end
+      elseif quote then
+        for _, line in ipairs(M.wrap_text(quote, w - 3)) do
+          local r = mk()
+          r:add('▎ ', 'SeamRange')
+          M.add_inline(r, line, 'SeamText')
+          out[#out + 1] = r
+        end
+      else
+        for _, line in ipairs(M.wrap_text(src, w)) do
+          local r = mk()
+          M.add_inline(r, line, 'SeamText')
+          out[#out + 1] = r
+        end
+      end
+    end
+  end
+end
+
+--- Render review prose rows to prepend above code in Seam Code / Tree Code pane.
+---@param doc table|nil
+---@param path string
+---@param range? integer[]
+---@param width integer
+---@param notes_folded? boolean
+---@return table[]
+function M.prose_banner_rows(doc, path, range, width, notes_folded)
+  local entries = rdoc.prose_for_file(doc, path, range)
+  if #entries == 0 then
+    return {}
+  end
+  local rows = {}
+  if notes_folded then
+    local label = entries[1].title or 'review notes'
+    if #entries > 1 then
+      label = label .. (' (+%d more)'):format(#entries - 1)
+    end
+    local r = row { kind = 'review_prose' }
+    r:add('  ▎ ', 'SeamTitle'):add(draw.trunc(label, math.max(20, (width or 80) - 22)), 'SeamLabel')
+    r:add('  (zn show)', 'SeamDim')
+    rows[#rows + 1] = r
+    rows[#rows + 1] = row { kind = 'review_prose' }
+    return rows
+  end
+  for ei, e in ipairs(entries) do
+    if ei > 1 then
+      rows[#rows + 1] = row { kind = 'review_prose' }
+    end
+    if e.title and e.title ~= '' then
+      local h = row { kind = 'review_prose' }
+      h:add('  ▎ ', 'SeamTitle')
+      M.add_inline(h, e.title, 'SeamBold')
+      rows[#rows + 1] = h
+    end
+    if e.body then
+      local before = #rows
+      M.add_prose(rows, e.body, width, 'SeamTitle', 'SeamText', '  ')
+      for k = before + 1, #rows do
+        rows[k].meta.kind = 'review_prose'
+      end
+    end
+    for _, sum in ipairs(e.summaries or {}) do
+      local before = #rows
+      M.add_prose(rows, sum, width, 'SeamRange', 'SeamText', '  ')
+      for k = before + 1, #rows do
+        rows[k].meta.kind = 'review_prose'
+      end
+    end
+  end
+  rows[#rows + 1] = row { kind = 'review_prose' }
+  return rows
+end
+
+--- Render one inline AI explanation note (sits ABOVE the line it explains, normal background).
+function M.note_rows(note, path, width, indent)
+  local pad = indent or '      '
+  local w = math.min(math.max(30, (width or 80) - #pad - 5), 82)
+  local wrapped = M.wrap_text(note.text or '', w)
+  local rows = {}
+  local meta = { kind = 'annotation', at = { path = path, line = note.line or 1 } }
+  for i, line in ipairs(wrapped) do
+    local r = row(vim.tbl_extend('force', {}, meta))
+    r:add(pad)
+    r:add(i == 1 and '┌─ ' or '│  ', 'SeamTitle')
+    if line ~= '' then
+      M.add_inline(r, line, 'SeamText')
+    end
+    rows[#rows + 1] = r
+  end
+  return rows
+end
+
+--- Effective fold display state for thread `t`: `'expanded' | 'compact' | 'gutter'`.
+function M.thread_state(t, fold_opts)
+  fold_opts = fold_opts or {}
+  local ov = fold_opts.folded and fold_opts.folded[t.id]
+  if ov == false then
+    return 'expanded'
+  elseif ov == true then
+    return 'compact'
+  end
+  local lv = fold_opts.fold_level or 0
+  if lv >= 3 then
+    return 'gutter'
+  elseif lv == 2 then
+    return 'compact'
+  elseif lv == 1 and (t.status or 'open') == 'resolved' then
+    return 'compact'
+  end
+  return 'expanded'
+end
+
+M.FOLD_LABELS = {
+  [0] = 'all open',
+  [1] = 'open only',
+  [2] = 'compact',
+  [3] = 'gutter',
+}
+
+--- Move glyph + highlight for a thread (`●` your turn, `◐` waiting on agent, `✓` accepted).
+function M.move_badge(t)
+  local mv = rdoc.whose_move(t)
+  if mv == 'accepted' then
+    return '✓ ', 'SeamSignAdd', 'accepted'
+  elseif mv == 'waiting' then
+    return '◐ ', 'SeamRange', 'waiting'
+  end
+  return '● ', 'SeamUnread', 'your turn'
+end
+
+--- Render one inline thread bubble (expanded or 1-line compact, sits BELOW its anchored line/range).
+function M.thread_rows(t, width, indent, state)
+  local pad = indent or '      '
+  local open = (t.status or 'open') == 'open'
+  local glyph, badge_hl = M.move_badge(t)
+  local bar_hl = open and 'SeamRange' or 'SeamLabel'
+  local lbl = t.label or 'note'
+  local lbl_hl = M.LABEL_HL[lbl] or 'SeamRange'
+  local s, e = rdoc.thread_range(t)
+  local at = t.file and { path = t.file, line = e or s or 1 } or nil
+  local first_msg = t.messages and t.messages[1] and t.messages[1].text or ''
+  local has_title = t.title and t.title ~= '' and t.title ~= first_msg
+  local loc = rdoc.thread_loc(t, false)
+  local nmsg = #(t.messages or {})
+
+  local hmeta = {
+    kind = 'thread',
+    thread_id = t.id,
+    compact = state == 'compact',
+    at = at,
+  }
+
+  if state == 'compact' then
+    local h = row(hmeta)
+    h:add(pad)
+    h:add('╰─ ', bar_hl)
+    h:add(glyph, badge_hl)
+    h:add('#' .. tostring(t.id), 'SeamLabel')
+    if lbl ~= 'note' then
+      h:add(' [' .. lbl .. ']', lbl_hl)
+    end
+    local preview = has_title and t.title or rdoc.thread_title(t)
+    local room = math.max(16, (width or 80) - h.w - 22)
+    h:add(' ' .. draw.trunc(preview, room), open and 'SeamText' or 'SeamPath')
+    h:add(('  (%s · <Tab>)'):format(draw.plural(nmsg, 'msg')), 'SeamDim')
+    return { h }
+  end
+
+  local rows = {}
+  local h = row(hmeta)
+  h:add(pad)
+  h:add('╰─ ', bar_hl)
+  h:add(glyph, badge_hl)
+  h:add('#' .. tostring(t.id), 'SeamLabel')
+  h:add(' [' .. lbl .. ']', lbl_hl)
+  if has_title then
+    h:add ' '
+    M.add_inline(h, t.title, open and 'SeamBold' or 'SeamText')
+    if s and e and e > s then
+      h:add(('  L%d-%d'):format(s, e), 'SeamPath')
+    end
+  elseif t.file then
+    h:add(' ' .. loc, 'SeamPath')
+  end
+  h:add(open and '   (J open · r reply · a accept)' or '   (accepted · J open · a reopen)', 'SeamDim')
+  rows[#rows + 1] = h
+
+  local pad_w = api.nvim_strwidth(pad)
+  for mi, msg in ipairs(t.messages or {}) do
+    local who = msg.author or 'you'
+    local prefix_w = pad_w + 5 + #who + 2
+    local w = math.min(math.max(20, (width or 80) - prefix_w - 2), 78)
+    -- In inline code bubbles, render concise wrapped prose (strip fence delimiters gracefully)
+    local clean_lines = {}
+    for _, ln in ipairs(vim.split(msg.text or '', '\n', { plain = true })) do
+      if not ln:match '^%s*```' then
+        clean_lines[#clean_lines + 1] = ln
+      end
+    end
+    local wrapped = M.wrap_text(table.concat(clean_lines, '\n'), w)
+    if #wrapped == 0 then
+      wrapped = { '' }
+    end
+    local mmeta = {
+      kind = 'thread',
+      thread_id = t.id,
+      msg_idx = mi,
+      author = who,
+      msg_col = #pad + 3 + 2 + #who + 2,
+      at = at,
+    }
+    for idx, line in ipairs(wrapped) do
+      local r = row(vim.tbl_extend('force', {}, mmeta))
+      r:add(pad .. '   ')
+      r:add('│ ', bar_hl)
+      if idx == 1 then
+        r:add(who .. ': ', who == 'you' and 'SeamTitle' or 'SeamRange')
+      else
+        r:add(string.rep(' ', #who + 2))
+      end
+      M.add_inline(r, line, 'SeamText')
+      rows[#rows + 1] = r
+    end
+    if msg.chunks and #msg.chunks > 0 then
+      local r = row(mmeta)
+      r:add(pad .. '   '):add('│ ', bar_hl)
+      r:add(('+%s attached (gc to view in Threads)'):format(draw.plural(#msg.chunks, 'chunk')), 'SeamPath')
+      rows[#rows + 1] = r
+    end
+  end
+  return rows
+end
+
+--- Splice inline AI notes (above lines, breathing line above), left-margin range brackets (`┏ ┃ ┗`),
+--- gutter markers for gutter-folded threads, and expanded/compact threads (below end_line) into `out[start_idx..#out]`.
+function M.splice_code_rows(out, start_idx, path, doc, opts)
+  opts = opts or {}
+  local width = opts.width or 80
+  local indent = opts.indent or '      '
+  local by_line, ranges = {}, {}
+  if doc and not opts.skip_threads then
+    by_line, ranges = rdoc.threads_for_file(doc, path, opts.range)
+  elseif opts.highlight_range then
+    ranges = { { c = { status = 'open' }, s = opts.highlight_range[1], e = opts.highlight_range[2] } }
+  end
+
+  local note_by_line = {}
+  if opts.show_notes and opts.notes then
+    for _, n in ipairs(opts.notes) do
+      if n.line and n.text and n.text ~= '' then
+        note_by_line[n.line] = note_by_line[n.line] or {}
+        note_by_line[n.line][#note_by_line[n.line] + 1] = n
+      end
+    end
+  end
+
+  if not next(by_line) and not next(note_by_line) and #ranges == 0 then
+    return
+  end
+
+  local range_glyph = {}
+  for _, rg in ipairs(ranges) do
+    local hl = (rg.c.status or 'open') == 'open' and 'SeamRangeMark' or 'SeamLabel'
+    for l = rg.s, rg.e do
+      local g = rg.s == rg.e and '▎' or (l == rg.s and '┏' or (l == rg.e and '┗' or '┃'))
+      if not range_glyph[l] or hl == 'SeamRangeMark' then
+        range_glyph[l] = { g, hl }
+      end
+    end
+  end
+
+  local spliced = {}
+  local placed_note, placed_thread = {}, {}
+  local first_code_idx = nil
+
+  local function push_blank()
+    if #spliced > 0 and spliced[#spliced].w > 0 then
+      spliced[#spliced + 1] = row()
+    end
+  end
+
+  for i = start_idx, #out do
+    local r = out[i]
+    local m = r.meta or {}
+    local lnum = m.kind == 'code' and m.lnum or nil
+
+    if lnum and note_by_line[lnum] then
+      if opts.notes_folded then
+        r.virt = r.virt or {}
+        r.virt[#r.virt + 1] = { 0, '  ┌─ note (zn)', 'SeamDim', 'eol', 160 }
+        placed_note[lnum] = true
+      else
+        push_blank()
+        for _, n in ipairs(note_by_line[lnum]) do
+          for _, nr in ipairs(M.note_rows(n, path, width, indent)) do
+            spliced[#spliced + 1] = nr
+          end
+        end
+        placed_note[lnum] = true
+      end
+    end
+
+    if lnum and range_glyph[lnum] then
+      r.virt = r.virt or {}
+      r.virt[#r.virt + 1] = { 0, range_glyph[lnum][1], range_glyph[lnum][2], 'overlay', 210 }
+    end
+
+    if lnum and not first_code_idx then
+      first_code_idx = #spliced + 1
+    end
+    spliced[#spliced + 1] = r
+
+    if lnum and by_line[lnum] then
+      local drawn_any = false
+      local gutter_ids = {}
+      local gutter_open = false
+      for _, c in ipairs(by_line[lnum]) do
+        local st_mode = M.thread_state(c, opts)
+        if st_mode == 'gutter' then
+          gutter_ids[#gutter_ids + 1] = '#' .. tostring(c.id)
+          if (c.status or 'open') == 'open' then
+            gutter_open = true
+          end
+        else
+          for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
+            spliced[#spliced + 1] = cr
+          end
+          drawn_any = true
+        end
+      end
+      if #gutter_ids > 0 then
+        r.virt = r.virt or {}
+        local g_hl = gutter_open and 'SeamUnread' or 'SeamSignAdd'
+        if not range_glyph[lnum] then
+          r.virt[#r.virt + 1] = { 0, gutter_open and '●' or '✓', g_hl, 'overlay', 215 }
+        end
+        r.virt[#r.virt + 1] = { 0, '  ' .. (gutter_open and '● ' or '✓ ') .. table.concat(gutter_ids, ', ') .. ' (za)', g_hl, 'eol', 170 }
+      end
+      if drawn_any and i < #out then
+        spliced[#spliced + 1] = row()
+      end
+      placed_thread[lnum] = true
+    end
+  end
+
+  if opts.show_notes and not opts.notes_folded and opts.notes then
+    local leftover = {}
+    for _, n in ipairs(opts.notes) do
+      if n.line and not placed_note[n.line] and n.text and n.text ~= '' then
+        for _, nr in ipairs(M.note_rows(n, path, width, indent)) do
+          leftover[#leftover + 1] = nr
+        end
+      end
+    end
+    if #leftover > 0 then
+      local at = first_code_idx or 1
+      for i = #leftover, 1, -1 do
+        table.insert(spliced, at, leftover[i])
+      end
+    end
+  end
+
+  local lines = vim.tbl_keys(by_line)
+  table.sort(lines)
+  for _, l in ipairs(lines) do
+    if not placed_thread[l] then
+      local added = false
+      for _, c in ipairs(by_line[l]) do
+        local st_mode = M.thread_state(c, opts)
+        if st_mode ~= 'gutter' then
+          if not added then
+            push_blank()
+            added = true
+          end
+          for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
+            spliced[#spliced + 1] = cr
+          end
+        end
+      end
+    end
+  end
+
+  for i = #out, start_idx, -1 do
+    out[i] = nil
+  end
+  for _, r in ipairs(spliced) do
+    out[#out + 1] = r
+  end
+end
+
+return M

@@ -279,7 +279,7 @@ local function names_display(x, m, ctx, top, bottom, centre)
   end
   local w = ctx.width - 2
   local cw = api.nvim_strwidth(centre[1][1])
-  -- RX: a pane too narrow for both sides whole beside the row: the row's flow down, names only
+  -- a pane too narrow for both sides whole beside the row: the row's flow down, names only
   if need(left) + need(right) > w - cw - 12 then
     return nil
   end

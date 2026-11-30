@@ -1,11 +1,12 @@
--- In-place inline thread/comment composer: opens a borderless markdown buffer directly below
+-- In-place inline thread composer: opens a borderless markdown buffer directly below
 -- the anchored code line (or over an existing message when editing), growing as you type.
 -- Supports cycling thread labels inline with `<C-l>` when creating a new thread.
 -- Drafts dropped with `q` or double-<Esc> are kept in register `"`.
 local api = vim.api
+local rdraw = require 'seam.review.draw'
 local M = {}
 
-local ns = api.nvim_create_namespace 'seam.batch_compose'
+local ns = api.nvim_create_namespace 'seam.review.compose'
 local active = nil
 
 local function trim_buf(buf)
@@ -144,8 +145,7 @@ function M.open(opts)
       local head_prefix = opts.header_prefix or '╰─ ● '
       local head = { { indent }, { head_prefix, 'SeamRange' } }
       if state.label_kind then
-        local batch = require 'seam.batch'
-        local lhl = (batch.LABEL_HL and batch.LABEL_HL[state.label_kind]) or 'SeamRange'
+        local lhl = rdraw.LABEL_HL[state.label_kind] or 'SeamRange'
         head[#head + 1] = { '[' .. state.label_kind .. '] ', lhl }
       end
       head[#head + 1] = { 'you', 'SeamTitle' }

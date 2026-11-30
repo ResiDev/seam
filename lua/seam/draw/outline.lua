@@ -5,7 +5,9 @@ local changes = require 'seam.changes'
 local code = require 'seam.code'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
+local lit = require 'seam.review.lit'
 local outline = require 'seam.outline'
+local rindex = require 'seam.review.index'
 local signs = require 'seam.signs'
 local theme = require 'seam.theme'
 local tree = require 'seam.tree'
@@ -129,7 +131,7 @@ function M.head(buf, m, o, x)
     r:add(' › ', 'SeamLabel'):add(M.name(m, x), 'SeamBold')
   end
   M.range(r)
-  require('seam.screen_batch').head_badge(r)
+  require('seam.review.screen').head_badge(r)
   draw.put(buf, { r })
 end
 
@@ -148,23 +150,22 @@ end
 ---@param o seam.Outline
 ---@return string
 function M.titles(o)
-  local goals = require 'seam.goals'
-  local G, sel = goals.data(index.model()), goals.sel()
+  local G, sel = rindex.active(index.model()), lit.sel()
   local goal = G and sel and G.goals[sel.n]
   if goal then
     local claim = sel.g and goal.groups[sel.g]
     local num = (' %d/%d'):format(goal.n, #G.goals) .. (claim and (' › %d/%d'):format(claim.g, #goal.groups) or '')
     -- the tabs stay ahead of the goal lit; its title in full is in the pane's head
-    local tb, tw = require('seam.screen_batch').tabs_bar('folder', false)
+    local tb, tw = require('seam.review.screen').tabs_bar('folder', false)
     local room = M.width(o) - tw - api.nvim_strwidth(num) - 4
     local title = room > 6 and trunc(claim and claim.title or goal.title, room) or ''
     return tb .. ' %#SeamGoalNum#' .. num .. '  %#SeamBold#' .. title:gsub('%%', '%%%%')
   end
-  -- RX: Folder | Changes | Threads ahead of the tree's own keys, the two of a review dim until
+  -- Tree | Changes | Threads ahead of the tree's own keys, the two of a review dim until
   -- one is chosen
-  local bar, w = require('seam.screen_batch').tabs_bar('folder', M.counted(o))
-  local function key(k, gap, on, lit)
-    bar = bar .. '%#SeamLabel#' .. gap .. (on and (lit or '%#SeamKey#') or '%#SeamDim#') .. k
+  local bar, w = require('seam.review.screen').tabs_bar('folder', M.counted(o))
+  local function key(k, gap, on, hl)
+    bar = bar .. '%#SeamLabel#' .. gap .. (on and (hl or '%#SeamKey#') or '%#SeamDim#') .. k
     w = w + #gap + #k
   end
   for i, k in ipairs(outline.SHOWS) do
@@ -210,11 +211,10 @@ function M.rows(buf, m, o, rows)
   local out = {}
   local counted, flat = M.counted(o), WORDS[o.order] ~= nil
   local USED_END, CALLS_END = ends(o)
-  local lit, dim = o.order == 'used' and 'SeamBold' or 'SeamLabel', o.order == 'calls' and 'SeamBold' or 'SeamLabel'
+  local used_hl, calls_hl = o.order == 'used' and 'SeamBold' or 'SeamLabel', o.order == 'calls' and 'SeamBold' or 'SeamLabel'
   local st = require 'seam.state'
-  local tcounts = (st.batch and st.batch.tour) and require('seam.batch').open_counts_for_tree(st.batch.tour, m) or nil
-  local goals = require 'seam.goals'
-  local G, sel = goals.data(m), goals.sel()
+  local tcounts = (st.review and st.review.doc) and rindex.open_threads(st.review.doc, m) or nil
+  local G, sel = rindex.active(m), lit.sel()
   if G and #G.goals == 0 then
     G = nil
   end
@@ -223,9 +223,9 @@ function M.rows(buf, m, o, rows)
     -- the range's sign in the left column
     r:add(x.sign or ' ', x.sign and signs.HL[x.sign])
     r:add ' '
-    local ges = G and goals.of(G, m, x)
-    local glit = ges and goals.lit(ges)
-    local gin = ges and goals.within(ges)
+    local ges = G and rindex.chunks(G, m, x)
+    local glit = ges and lit.on(ges)
+    local gin = ges and lit.within(ges)
     local gstart = r.b
     r:add(string.rep('  ', x.depth))
     local stop = counted and USED_END - 6 or M.width(o) - 1
@@ -265,9 +265,9 @@ function M.rows(buf, m, o, rows)
       r:add('  '):add(trunc(file, stop - r.w - 2), 'SeamDim')
     end
     if counted and x.used then
-      r:to(USED_END - #tostring(x.used)):add(tostring(x.used), lit)
+      r:to(USED_END - #tostring(x.used)):add(tostring(x.used), used_hl)
       if x.calls then
-        r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), dim)
+        r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), calls_hl)
       end
     end
     if tcounts then
@@ -415,12 +415,11 @@ function M.pane_head(buf, m, o, x, sv)
   elseif #ds > 1 then
     t:add('   ' .. display, 'SeamLabel')
   end
-  -- rx-folder-lit: why the row changed, between its name and the tabs
+  -- why the row changed, between its name and the tabs
   local why = row()
-  local goals = require 'seam.goals'
-  local G = goals.data(m)
+  local G = rindex.active(m)
   if G and #G.goals > 0 and x then
-    for _, p in ipairs(goals.why(G, m, x, vim.o.columns - M.width(o) - 3)) do
+    for _, p in ipairs(lit.why(G, m, x, vim.o.columns - M.width(o) - 3)) do
       why:add(p[1], p[2])
     end
   end

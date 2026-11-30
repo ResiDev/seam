@@ -13,13 +13,15 @@
 --   code:     seam.screen_code, sharing the same inline threads, range brackets & fold state;
 --             `K` returns to exact review state.
 local api = vim.api
-local batch = require 'seam.batch'
 local changed = require 'seam.views.changed'
 local code = require 'seam.code'
-local compose = require 'seam.batch_compose'
+local compose = require 'seam.review.compose'
 local draw = require 'seam.draw'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
+local lit = require 'seam.review.lit'
+local rdoc = require 'seam.review.doc'
+local rdraw = require 'seam.review.draw'
 local st = require 'seam.state'
 local views = require 'seam.views'
 local M = {}
@@ -33,8 +35,33 @@ local function S()
   return require 'seam.screen'
 end
 
+--- st.review: the active review (`doc`, nil once it is cleared) and where its screen is.
+---@param doc table a review, as seam.review.doc loads it
+local function new_state(doc)
+  return {
+    doc = doc,
+    level = 'overview', -- 'overview' | 'section' | 'thread' | 'prose'
+    tab = #(doc.sections or {}) > 0 and 'changes' or 'threads',
+    thread_filter = 'all',
+    thread_id = nil,
+    sec_idx = 1,
+    sec_cursors = {},
+    pane_mode = 'Explain',
+    explain_mode = 'inline',
+    whole_file = false,
+    fold_level = 0,
+    folded = {},
+    chunk_folds = {},
+    nav_stack = {},
+    notes_folded = false,
+    rows = {},
+    shown_key = nil,
+    rev = 0,
+  }
+end
+
 local function valid()
-  local w = st.bwin
+  local w = st.rwin
   if not w then
     return false
   end
@@ -48,11 +75,11 @@ local function valid()
 end
 
 local function in_pane()
-  return valid() and api.nvim_get_current_win() == st.bwin.pane
+  return valid() and api.nvim_get_current_win() == st.rwin.pane
 end
 
 local function is_thread_view()
-  local b = st.batch
+  local b = st.review
   return b ~= nil and (b.level == 'thread' or (b.level == 'overview' and b.tab == 'threads'))
 end
 
@@ -61,19 +88,19 @@ local function basename(p)
 end
 
 local function cur_section()
-  local b = st.batch
-  return b and b.tour and b.tour.sections[b.sec_idx] or nil
+  local b = st.review
+  return b and b.doc and b.doc.sections[b.sec_idx] or nil
 end
 
 local function filtered_threads()
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return {}
   end
   local flt = b.thread_filter or 'all'
   local order = { you = {}, waiting = {}, accepted = {} }
-  for _, th in ipairs(b.tour.threads or {}) do
-    local mv = batch.whose_move(th)
+  for _, th in ipairs(b.doc.threads or {}) do
+    local mv = rdoc.whose_move(th)
     if flt == 'all' or (flt == 'open' and mv ~= 'accepted') or flt == mv then
       order[mv][#order[mv] + 1] = th
     end
@@ -88,17 +115,17 @@ local function filtered_threads()
 end
 
 local function cur_item()
-  local b = st.batch
-  if not (b and valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left)) then
+  local b = st.review
+  if not (b and valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left)) then
     return nil
   end
-  local l = api.nvim_win_get_cursor(st.bwin.left)[1]
+  local l = api.nvim_win_get_cursor(st.rwin.left)[1]
   return b.rows[l], l
 end
 
---- Current fold options for `batch.splice_code_rows` (shared by batch pane, screen_code, and tree views).
+--- Current fold options for `rdraw.splice_code_rows` (shared by the review's pane, screen_code, and tree views).
 function M.fold_opts()
-  local b = st.batch
+  local b = st.review
   return {
     fold_level = b and b.fold_level or 0,
     folded = b and b.folded or {},
@@ -194,7 +221,7 @@ end
 -- Helper: push wrapped text onto the left pane with a prefix on line 1 and hanging indent on continuation lines.
 local function add_wrapped_left(out, rows, item, prefix, prefix_hl, text, text_hl, cont_indent, width, suffix_fn)
   local first_w = math.max(14, width - api.nvim_strwidth(prefix))
-  local wrapped = batch.wrap_text(text, first_w)
+  local wrapped = rdraw.wrap_text(text, first_w)
   if #wrapped == 0 then
     wrapped = { '' }
   end
@@ -215,9 +242,9 @@ local function add_wrapped_left(out, rows, item, prefix, prefix_hl, text, text_h
 end
 
 local function restore_pane_view(saved_view)
-  api.nvim_win_call(st.bwin.pane, function()
+  api.nvim_win_call(st.rwin.pane, function()
     if saved_view then
-      local n = api.nvim_buf_line_count(st.bbuf.pane)
+      local n = api.nvim_buf_line_count(st.rbuf.pane)
       saved_view.lnum = math.max(1, math.min(saved_view.lnum, n))
       saved_view.topline = math.max(1, math.min(saved_view.topline, n))
       vim.fn.winrestview(saved_view)
@@ -229,7 +256,7 @@ end
 
 ---------------------------------------------------------------- chunk & prose rendering
 
-local function keep_lines_for(tour, chunk, show_notes, skip_threads, highlight_range)
+local function keep_lines_for(doc, chunk, show_notes, skip_threads, highlight_range)
   local keep = {}
   if show_notes and chunk.notes then
     for _, n in ipairs(chunk.notes) do
@@ -244,7 +271,7 @@ local function keep_lines_for(tour, chunk, show_notes, skip_threads, highlight_r
     end
   end
   if not skip_threads then
-    local by_line, ranges = batch.comments_for_file(tour, chunk.file, chunk.lines)
+    local by_line, ranges = rdoc.threads_for_file(doc, chunk.file, chunk.lines)
     for l in pairs(by_line) do
       keep[l] = true
     end
@@ -265,7 +292,7 @@ local function notes_for(chunk)
 end
 
 local function is_chunk_folded(key, default_folded)
-  local b = st.batch
+  local b = st.review
   if not (b and key) then
     return default_folded == true
   end
@@ -280,8 +307,8 @@ local function sec_chunk_key(sec, grp, ci)
   return ('sec:%s:%s:%d'):format(sec and sec.id or '_', grp and grp.id or '_', ci or 1)
 end
 
-local function add_folded_chunk_bar(out, tour, ch, ci, total, key, default_folded, extra_meta, hint)
-  local add, del = batch.chunk_stats(st.root, tour, ch)
+local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded, extra_meta, hint)
+  local add, del = rdoc.chunk_stats(st.root, doc, ch)
   local range_str = ch.lines and (':' .. ch.lines[1] .. (ch.lines[2] and ('-' .. ch.lines[2]) or '')) or ''
   local fm = vim.tbl_extend('force', {
     kind = 'msg_chunk_fold',
@@ -311,11 +338,11 @@ local function add_folded_chunk_bar(out, tour, ch, ci, total, key, default_folde
       r:add((add > 0 and ' ' or '') .. '-' .. del, 'SeamSignDelete')
     end
   end
-  if not (extra_meta and extra_meta.thread_page) and tour then
-    local by_line = batch.comments_for_file(tour, ch.file, ch.lines)
+  if not (extra_meta and extra_meta.thread_page) and doc then
+    local by_line = rdoc.threads_for_file(doc, ch.file, ch.lines)
     local copen = 0
     for _, list in pairs(by_line) do
-      copen = copen + batch.open_count(list)
+      copen = copen + rdoc.open_count(list)
     end
     if copen > 0 then
       r:add('  ●' .. copen, 'SeamUnread')
@@ -332,15 +359,15 @@ local function add_prose_group_block(out, grp, pw)
   h:add('  ¶ ', 'SeamTitle'):add(grp.title, 'SeamBold')
   out[#out + 1] = h
   out[#out + 1] = row()
-  batch.add_markdown(out, grp.body or '', pw, '    ')
+  rdraw.add_markdown(out, grp.body or '', pw, '    ')
 end
 
-local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
+local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   opts = opts or {}
   local pw = opts.pane_w or 80
   local inline_mode = opts.explain_mode ~= 'top'
   local fo = M.fold_opts()
-  local add, del = batch.chunk_stats(st.root, tour, chunk)
+  local add, del = rdoc.chunk_stats(st.root, doc, chunk)
   local range_str = chunk.lines and (':' .. chunk.lines[1] .. (chunk.lines[2] and ('-' .. chunk.lines[2]) or '')) or ''
   local h = row {
     kind = 'chunk_head',
@@ -375,11 +402,11 @@ local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
 
   local has_top_prose = false
   if opts.show_group_body and grp and grp.body and grp.body ~= '' then
-    batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+    rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
     has_top_prose = true
   end
   if chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) then
-    batch.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
+    rdraw.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
     has_top_prose = true
   end
   if has_top_prose then
@@ -387,7 +414,7 @@ local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
   end
 
   local ns = inline_mode and notes_for(chunk) or nil
-  local keep = keep_lines_for(tour, chunk, inline_mode and not fo.notes_folded, opts.skip_threads, opts.highlight_range)
+  local keep = keep_lines_for(doc, chunk, inline_mode and not fo.notes_folded, opts.skip_threads, opts.highlight_range)
   if ns and not fo.notes_folded then
     for _, n in ipairs(ns) do
       if n.line then
@@ -395,7 +422,7 @@ local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
       end
     end
   end
-  local items, ka, kb = batch.chunk_items(st.root, tour, chunk, opts.whole_file, keep)
+  local items, ka, kb = rdoc.chunk_items(st.root, doc, chunk, opts.whole_file, keep)
   local start_idx = #out + 1
   if #items == 0 then
     out[#out + 1] = row():add('     (no diff lines in this range)', 'SeamLabel')
@@ -409,7 +436,7 @@ local function add_chunk_block(out, tour, sec, grp, chunk, idx, total, opts)
         m.chunk = chunk
       end
     end
-    batch.splice_code_rows(out, start_idx, chunk.file, tour, {
+    rdraw.splice_code_rows(out, start_idx, chunk.file, doc, {
       notes = ns,
       show_notes = inline_mode,
       notes_folded = fo.notes_folded,
@@ -427,23 +454,23 @@ end
 ---------------------------------------------------------------- heads & right panes
 
 local function draw_top_head()
-  local b = st.batch
+  local b = st.review
   local h = row():add(' Seam', 'SeamLabel')
-  local tour = b.tour
-  local mc = batch.move_counts(tour.threads)
+  local doc = b.doc
+  local mc = rdoc.move_counts(doc.threads)
   h:add(' › ', 'SeamLabel'):add('Reviews', 'SeamText')
-  h:add(' › ', 'SeamLabel'):add(tour.title or 'Review', b.level == 'overview' and 'SeamBold' or 'SeamText')
+  h:add(' › ', 'SeamLabel'):add(doc.title or 'Review', b.level == 'overview' and 'SeamBold' or 'SeamText')
   if b.level == 'section' then
     local sec = cur_section()
     if sec then
       h:add(' › ', 'SeamLabel'):add(sec.title, 'SeamBold')
-      h:add(('  [%d/%d]'):format(b.sec_idx, #tour.sections), 'SeamLabel')
+      h:add(('  [%d/%d]'):format(b.sec_idx, #doc.sections), 'SeamLabel')
     end
   elseif b.level == 'thread' then
-    local th = b.thread_id and batch.comment_by_id(tour, b.thread_id) or nil
+    local th = b.thread_id and rdoc.thread_by_id(doc, b.thread_id) or nil
     h:add(' › ', 'SeamLabel'):add('Threads', 'SeamText')
     if th then
-      h:add(' › ', 'SeamLabel'):add('#' .. th.id .. ' ' .. trunc(batch.thread_title(th), 48), 'SeamBold')
+      h:add(' › ', 'SeamLabel'):add('#' .. th.id .. ' ' .. trunc(rdoc.thread_title(th), 48), 'SeamBold')
     end
   elseif b.level == 'prose' then
     local sec = cur_section()
@@ -454,10 +481,10 @@ local function draw_top_head()
       h:add(' › ', 'SeamLabel'):add(b.prose_group.title, 'SeamBold')
     elseif sec then
       h:add(' › ', 'SeamLabel'):add(sec.title, 'SeamBold')
-      h:add(('  [%d/%d]'):format(b.sec_idx, #tour.sections), 'SeamLabel')
+      h:add(('  [%d/%d]'):format(b.sec_idx, #doc.sections), 'SeamLabel')
     end
   else
-    h:add(('   %s'):format(plural(#tour.sections, 'section')), 'SeamLabel')
+    h:add(('   %s'):format(plural(#doc.sections, 'section')), 'SeamLabel')
     if mc.you > 0 then
       h:add('   ● ' .. mc.you .. ' your turn', 'SeamUnread')
     end
@@ -465,14 +492,14 @@ local function draw_top_head()
       h:add('   ◐ ' .. mc.waiting .. ' waiting', 'SeamRange')
     end
   end
-  local base = batch.base_ref(tour)
+  local base = rdoc.base_ref(doc)
   if base and base ~= 'HEAD' then
     h:add('   ', 'SeamLabel'):add(base:sub(1, 7), 'SeamRange'):add(' → now', 'SeamLabel')
   end
-  if tour.status == 'closed' then
+  if doc.status == 'closed' then
     h:add('   ✓ closed', 'SeamSignAdd')
   end
-  draw.put(st.bbuf.head, { h })
+  draw.put(st.rbuf.head, { h })
 end
 
 -- how long ago a review's file last changed, in words
@@ -495,9 +522,9 @@ end
 
 -- the rows of a review's preview, its head and its tab line
 function M._preview_rows(entry, pw)
-  local tour = entry.tour
+  local doc = entry.doc
   local open_rev = entry.status == 'open'
-  local is_active = st.batch and st.batch.tour and st.batch.tour._path == entry.path
+  local is_active = st.review and st.review.doc and st.review.doc._path == entry.path
   local h = row():add(' ' .. entry.title, 'SeamGoalTitle')
   h:add(open_rev and '   open' or '   ✓ closed', open_rev and 'SeamLabel' or 'SeamSignAdd')
   if is_active then
@@ -516,23 +543,23 @@ function M._preview_rows(entry, pw)
   out[#out + 1] = row():add('  file: ', 'SeamLabel'):add(entry.path:sub(#st.root + 2), 'SeamPath')
   out[#out + 1] = row()
 
-  local first = tour.sections[1]
-  if first and batch.is_prose_section(first) and first.body and first.body ~= '' then
+  local first = doc.sections[1]
+  if first and rdoc.is_prose_section(first) and first.body and first.body ~= '' then
     local lines = vim.split(first.body, '\n', { plain = true })
     local preview_lines = {}
     for i = 1, math.min(#lines, 12) do
       preview_lines[#preview_lines + 1] = lines[i]
     end
-    batch.add_markdown(out, table.concat(preview_lines, '\n'), pw, '  ')
+    rdraw.add_markdown(out, table.concat(preview_lines, '\n'), pw, '  ')
     out[#out + 1] = row()
   end
 
   out[#out + 1] = row():add('  Changes', 'SeamSection')
   out[#out + 1] = row()
   local code_n = 0
-  for _, sec in ipairs(tour.sections or {}) do
-    local chunks = batch.section_chunks(sec)
-    local sc_open = batch.open_count(batch.section_comments(tour, sec))
+  for _, sec in ipairs(doc.sections or {}) do
+    local chunks = rdoc.section_chunks(sec)
+    local sc_open = rdoc.open_count(rdoc.section_threads(doc, sec))
     local r = row()
     if #chunks == 0 then
       r:add('  ¶ ', 'SeamTitle'):add(sec.title, 'SeamText')
@@ -548,7 +575,7 @@ function M._preview_rows(entry, pw)
   end
 
   local open_list = {}
-  for _, th in ipairs(tour.threads or {}) do
+  for _, th in ipairs(doc.threads or {}) do
     if (th.status or 'open') == 'open' then
       open_list[#open_list + 1] = th
     end
@@ -558,13 +585,13 @@ function M._preview_rows(entry, pw)
     out[#out + 1] = row():add(('  Open threads (%d)'):format(#open_list), 'SeamSection')
     out[#out + 1] = row()
     for _, th in ipairs(open_list) do
-      local g, ghl = batch.move_badge(th)
+      local g, ghl = rdraw.move_badge(th)
       local lbl = th.label or 'note'
       local r = row()
       r:add('  ' .. g, ghl):add('#' .. th.id, 'SeamLabel')
-      r:add(' [' .. lbl .. ']', batch.LABEL_HL[lbl] or 'SeamRange')
-      r:add(' ' .. trunc(batch.thread_title(th), math.max(20, pw - 32)), 'SeamText')
-      r:add('   ' .. batch.comment_loc(th, false), 'SeamPath')
+      r:add(' [' .. lbl .. ']', rdraw.LABEL_HL[lbl] or 'SeamRange')
+      r:add(' ' .. trunc(rdoc.thread_title(th), math.max(20, pw - 32)), 'SeamText')
+      r:add('   ' .. rdoc.thread_loc(th, false), 'SeamPath')
       out[#out + 1] = r
     end
   end
@@ -576,7 +603,7 @@ local function thread_messages_cover_anchor(th)
   if not th.file then
     return true
   end
-  local s, e = batch.comment_range(th)
+  local s, e = rdoc.thread_range(th)
   for _, msg in ipairs(th.messages or {}) do
     for _, ch in ipairs(msg.chunks or {}) do
       if ch.file == th.file then
@@ -595,7 +622,7 @@ local function thread_chunk_keys(th)
   if not th then
     return keys
   end
-  local s = batch.comment_range(th)
+  local s = rdoc.thread_range(th)
   if th.file and s and not thread_messages_cover_anchor(th) then
     keys[#keys + 1] = { key = th.id .. ':anchor', default_folded = false }
   end
@@ -612,32 +639,32 @@ end
 -- Level 1 right pane when on the `Threads` tab (or full-screen Thread view):
 -- rich single-thread conversation with prose, fenced diagrams, live anchored diff, and attached chunk mini-tours.
 local function draw_pane_thread(th, keep_view)
-  local b = st.batch
-  local tour = b.tour
-  local pw = api.nvim_win_get_width(st.bwin.pane)
-  local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
+  local b = st.review
+  local doc = b.doc
+  local pw = api.nvim_win_get_width(st.rwin.pane)
+  local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
 
   if not th then
-    draw.put(st.bbuf.phead, {
+    draw.put(st.rbuf.phead, {
       row():add(' Threads', 'SeamBold'),
       row(),
       row():add(' '):add(' Conversation ', 'SeamTab'):add('   n start general thread · f filter', 'SeamLabel'),
     })
-    draw.put(st.bbuf.pane, {
+    draw.put(st.rbuf.pane, {
       row(),
       row():add('  No threads match the current filter (' .. (FILTER_LABELS[b.thread_filter or 'all'] or 'all') .. ').', 'SeamLabel'),
       row(),
       row():add('  Press n to start a general thread, or press H to return to Changes and press c on any code line.', 'SeamPath'),
     })
-    vim.wo[st.bwin.pane].wrap = true
+    vim.wo[st.rwin.pane].wrap = true
     restore_pane_view(saved_view)
     return
   end
 
-  local glyph, badge_hl, mv_word = batch.move_badge(th)
+  local glyph, badge_hl, mv_word = rdraw.move_badge(th)
   local lbl = th.label or 'note'
-  local lbl_hl = batch.LABEL_HL[lbl] or 'SeamRange'
-  local s, e = batch.comment_range(th)
+  local lbl_hl = rdraw.LABEL_HL[lbl] or 'SeamRange'
+  local s, e = rdoc.thread_range(th)
   local at = th.file and { path = th.file, line = e or s or 1 } or nil
   local tkeys = thread_chunk_keys(th)
   local n_chunks, n_folded = #tkeys, 0
@@ -650,7 +677,7 @@ local function draw_pane_thread(th, keep_view)
   local h = row():add(' ' .. glyph, badge_hl)
   h:add('#' .. th.id .. ' ', 'SeamLabel')
   h:add('[' .. lbl .. '] ', lbl_hl)
-  h:add(trunc(batch.thread_title(th), math.max(24, pw - h.w - 18)), 'SeamBold')
+  h:add(trunc(rdoc.thread_title(th), math.max(24, pw - h.w - 18)), 'SeamBold')
   h:add('   ' .. mv_word, badge_hl)
 
   local tab = row():add(' '):add(' Thread ', 'SeamTab')
@@ -660,8 +687,8 @@ local function draw_pane_thread(th, keep_view)
     if e and s and e > s then
       tab:add('-' .. e, 'SeamPath')
     end
-    local si = batch.section_of_comment(tour, th)
-    local sec = si and tour.sections[si] or nil
+    local si = rdoc.section_of_thread(doc, th)
+    local sec = si and doc.sections[si] or nil
     if sec then
       tab:add('   ·   ' .. trunc(sec.title, 36), 'SeamLabel')
     end
@@ -678,7 +705,7 @@ local function draw_pane_thread(th, keep_view)
   if #(b.nav_stack or {}) > 0 then
     tab:add('   ·   gb back', 'SeamTitle')
   end
-  draw.put(st.bbuf.phead, { h, row(), tab })
+  draw.put(st.rbuf.phead, { h, row(), tab })
 
   local out = { row() }
   local shown_fold_hint = false
@@ -700,13 +727,13 @@ local function draw_pane_thread(th, keep_view)
     }
     local akey = th.id .. ':anchor'
     if is_chunk_folded(akey, false) then
-      add_folded_chunk_bar(out, tour, anchor_chunk, nil, nil, akey, false, {
-        comment_id = th.id,
+      add_folded_chunk_bar(out, doc, anchor_chunk, nil, nil, akey, false, {
+        thread_id = th.id,
         thread_page = true,
       }, next_fold_hint())
     else
       local head_idx = #out + 1
-      add_chunk_block(out, tour, nil, nil, anchor_chunk, nil, nil, {
+      add_chunk_block(out, doc, nil, nil, anchor_chunk, nil, nil, {
         pane_w = pw,
         explain_mode = b.explain_mode,
         whole_file = false,
@@ -718,7 +745,7 @@ local function draw_pane_thread(th, keep_view)
       for k = head_idx, #out do
         local m = out[k].meta
         if m then
-          m.comment_id = th.id
+          m.thread_id = th.id
           m.thread_page = true
           m.chunk_key = akey
           m.default_folded = false
@@ -744,7 +771,6 @@ local function draw_pane_thread(th, keep_view)
     local head_meta = {
       kind = 'thread',
       thread_id = th.id,
-      comment_id = th.id,
       msg_idx = mi,
       author = who,
       thread_page = true,
@@ -753,7 +779,6 @@ local function draw_pane_thread(th, keep_view)
     local body_meta = {
       kind = 'thread',
       thread_id = th.id,
-      comment_id = th.id,
       msg_idx = mi,
       msg_body = true,
       author = who,
@@ -769,7 +794,7 @@ local function draw_pane_thread(th, keep_view)
     mh:add(('  #%d'):format(mi), 'SeamDim')
     out[#out + 1] = mh
 
-    batch.add_markdown(out, msg.text or '', pw, '  ', body_meta, { prefix = '▎ ', hl = bar_hl })
+    rdraw.add_markdown(out, msg.text or '', pw, '  ', body_meta, { prefix = '▎ ', hl = bar_hl })
 
     -- Attached chunks (mini-tour inside the conversation; collapsed by default once replied to)
     if msg.chunks and #msg.chunks > 0 then
@@ -778,8 +803,8 @@ local function draw_pane_thread(th, keep_view)
       for ci, ch in ipairs(msg.chunks) do
         local ckey = ('%d:%d:%d'):format(th.id, mi, ci)
         if is_chunk_folded(ckey, replied) then
-          add_folded_chunk_bar(out, tour, ch, ci, #msg.chunks, ckey, replied, {
-            comment_id = th.id,
+          add_folded_chunk_bar(out, doc, ch, ci, #msg.chunks, ckey, replied, {
+            thread_id = th.id,
             msg_idx = mi,
             thread_page = true,
           }, next_fold_hint())
@@ -789,7 +814,7 @@ local function draw_pane_thread(th, keep_view)
           end
           local start_idx = #out + 1
           local hl_range = (ch.file == th.file and s) and { s, e or s } or nil
-          add_chunk_block(out, tour, nil, nil, ch, ci, #msg.chunks, {
+          add_chunk_block(out, doc, nil, nil, ch, ci, #msg.chunks, {
             pane_w = pw,
             explain_mode = b.explain_mode,
             whole_file = b.whole_file,
@@ -801,7 +826,7 @@ local function draw_pane_thread(th, keep_view)
           for k = start_idx, #out do
             local m = out[k].meta
             if m then
-              m.comment_id = th.id
+              m.thread_id = th.id
               m.msg_idx = mi
               m.thread_page = true
               m.chunk_key = ckey
@@ -814,8 +839,8 @@ local function draw_pane_thread(th, keep_view)
   end
 
   out[#out + 1] = row()
-  draw.put(st.bbuf.pane, out)
-  vim.wo[st.bwin.pane].wrap = true
+  draw.put(st.rbuf.pane, out)
+  vim.wo[st.rwin.pane].wrap = true
   restore_pane_view(saved_view)
   S().paint()
 end
@@ -823,43 +848,43 @@ end
 local function add_fold_hints(t)
   local fo = M.fold_opts()
   if fo.fold_level > 0 then
-    t:add('   ·   threads: ', 'SeamLabel'):add(batch.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
+    t:add('   ·   threads: ', 'SeamLabel'):add(rdraw.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
   end
   if fo.notes_folded then
     t:add('   ·   notes hidden (zn)', 'SeamRange')
   end
-  if st.batch and #(st.batch.nav_stack or {}) > 0 then
+  if st.review and #(st.review.nav_stack or {}) > 0 then
     t:add('   ·   gb back', 'SeamTitle')
   end
 end
 
 -- Level 1 right pane (`Changes` tab): full prose for prose-only sections, OR all chunks stacked.
 local function draw_pane_overview(sec, keep_view)
-  local b = st.batch
-  local tour = b.tour
+  local b = st.review
+  local doc = b.doc
   if not sec then
-    draw.put(st.bbuf.phead, {
-      row():add(' ' .. (tour and tour.title or 'Review'), 'SeamBold'),
+    draw.put(st.rbuf.phead, {
+      row():add(' ' .. (doc and doc.title or 'Review'), 'SeamBold'),
       row(),
       row():add(' '):add(' Changes ', 'SeamTab'):add('   threads-only review · L / 2 threads', 'SeamLabel'),
     })
-    draw.put(st.bbuf.pane, {
+    draw.put(st.rbuf.pane, {
       row(),
       row():add('  This review has no Changes tour sections — it is a threads-only review.', 'SeamLabel'),
       row(),
       row():add('  Press L or 2 to view and manage its Threads, or gt to explore code in Seam Tree.', 'SeamPath'),
     })
-    vim.wo[st.bwin.pane].wrap = true
+    vim.wo[st.rwin.pane].wrap = true
     return
   end
-  local stats = batch.section_stats(st.root, tour, sec)
-  local pw = api.nvim_win_get_width(st.bwin.pane)
-  local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
+  local stats = rdoc.section_stats(st.root, doc, sec)
+  local pw = api.nvim_win_get_width(st.rwin.pane)
+  local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
 
   if stats.prose_only then
     local h = row():add(' ¶ ', 'SeamTitle'):add(sec.title, 'SeamBold')
-    if stats.open_comments > 0 then
-      h:add('   ● ' .. stats.open_comments, 'SeamUnread')
+    if stats.open_threads > 0 then
+      h:add('   ● ' .. stats.open_threads, 'SeamUnread')
     end
     local t = row():add(' '):add(' Prose ', 'SeamTab')
     if b.level == 'prose' then
@@ -867,26 +892,26 @@ local function draw_pane_overview(sec, keep_view)
     else
       t:add('   J full-screen   j / k next section   L threads   gr reviews', 'SeamLabel')
     end
-    draw.put(st.bbuf.phead, { h, row(), t })
+    draw.put(st.rbuf.phead, { h, row(), t })
 
     local out = { row() }
     local prose = sec.body or sec.summary or ''
     if prose ~= '' then
-      batch.add_markdown(out, prose, pw, '  ')
+      rdraw.add_markdown(out, prose, pw, '  ')
     end
     for _, grp in ipairs(sec.groups or {}) do
       out[#out + 1] = row()
       add_prose_group_block(out, grp, pw)
     end
-    draw.put(st.bbuf.pane, out)
-    vim.wo[st.bwin.pane].wrap = true
+    draw.put(st.rbuf.pane, out)
+    vim.wo[st.rwin.pane].wrap = true
     restore_pane_view(saved_view)
     S().paint()
     return
   end
 
-  local chunks = batch.section_chunks(sec)
-  -- RX: a file row of the Changes tab narrows the pane to that file's chunks in the goal
+  local chunks = rdoc.section_chunks(sec)
+  -- a file row of the Changes tab narrows the pane to that file's chunks in the goal
   local flt = b.pane_filter
   if flt then
     chunks = vim.tbl_filter(function(en)
@@ -894,10 +919,10 @@ local function draw_pane_overview(sec, keep_view)
     end, chunks)
     local fa, fd = 0, 0
     for _, en in ipairs(chunks) do
-      local a, d = batch.chunk_stats(st.root, tour, en.chunk)
+      local a, d = rdoc.chunk_stats(st.root, doc, en.chunk)
       fa, fd = fa + a, fd + d
     end
-    stats = { chunks = #chunks, files = { flt }, add = fa, del = fd, open_comments = 0 }
+    stats = { chunks = #chunks, files = { flt }, add = fa, del = fd, open_threads = 0 }
   end
   local n_folded = 0
   for _, entry in ipairs(chunks) do
@@ -920,8 +945,8 @@ local function draw_pane_overview(sec, keep_view)
   if stats.del > 0 then
     h:add(' -' .. stats.del, 'SeamSignDelete')
   end
-  if stats.open_comments > 0 then
-    h:add('   ● ' .. stats.open_comments, 'SeamUnread')
+  if stats.open_threads > 0 then
+    h:add('   ● ' .. stats.open_threads, 'SeamUnread')
   end
 
   local t = row():add ' '
@@ -933,16 +958,16 @@ local function draw_pane_overview(sec, keep_view)
     t:add('   ·   <S-Tab> fold chunks', 'SeamDim')
   end
   add_fold_hints(t)
-  draw.put(st.bbuf.phead, { h, row(), t })
+  draw.put(st.rbuf.phead, { h, row(), t })
 
   local out = { row() }
   if flt then
     -- nothing of the goal's own prose on a file row
   elseif sec.body and sec.body ~= '' then
-    batch.add_markdown(out, sec.body, pw, '  ')
+    rdraw.add_markdown(out, sec.body, pw, '  ')
     out[#out + 1] = row()
   elseif sec.summary and sec.summary ~= '' then
-    batch.add_prose(out, sec.summary, pw, 'SeamTitle', 'SeamText')
+    rdraw.add_prose(out, sec.summary, pw, 'SeamTitle', 'SeamText')
     out[#out + 1] = row()
   end
 
@@ -955,12 +980,12 @@ local function draw_pane_overview(sec, keep_view)
     for _, c in ipairs(grp.chunks or {}) do
       has = has or c.file == flt
     end
-    if not batch.is_prose_group(grp) then
+    if not rdoc.is_prose_group(grp) then
       code_group_n = code_group_n + 1
     end
     if not has then
-      -- RX: no chunk of the file in this group
-    elseif batch.is_prose_group(grp) then
+      -- no chunk of the file in this group
+    elseif rdoc.is_prose_group(grp) then
       if not first_block then
         out[#out + 1] = row()
         out[#out + 1] = row()
@@ -975,12 +1000,12 @@ local function draw_pane_overview(sec, keep_view)
       first_block = false
       if multi_group and grp.title and grp.title ~= '' then
         local gh = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id }):add(('  %d. '):format(code_group_n), 'SeamTitle')
-        batch.add_inline(gh, grp.title, 'SeamSection')
+        rdraw.add_inline(gh, grp.title, 'SeamSection')
         out[#out + 1] = gh
         out[#out + 1] = row()
       end
       if grp.body and grp.body ~= '' then
-        batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+        rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
         out[#out + 1] = row()
       end
       local shown_here = 0
@@ -996,12 +1021,12 @@ local function draw_pane_overview(sec, keep_view)
         do
           local ckey = sec_chunk_key(sec, grp, ci)
           if is_chunk_folded(ckey, false) then
-            add_folded_chunk_bar(out, tour, chunk, chunk_idx, #chunks, ckey, false, {
+            add_folded_chunk_bar(out, doc, chunk, chunk_idx, #chunks, ckey, false, {
               sec_id = sec.id,
               group_id = grp.id,
             }, '(za)')
           else
-            add_chunk_block(out, tour, sec, grp, chunk, chunk_idx, #chunks, {
+            add_chunk_block(out, doc, sec, grp, chunk, chunk_idx, #chunks, {
               pane_w = pw,
               explain_mode = b.explain_mode,
               whole_file = b.whole_file,
@@ -1017,8 +1042,8 @@ local function draw_pane_overview(sec, keep_view)
   end
 
   out[#out + 1] = row()
-  draw.put(st.bbuf.pane, out)
-  vim.wo[st.bwin.pane].wrap = true
+  draw.put(st.rbuf.pane, out)
+  vim.wo[st.rwin.pane].wrap = true
   restore_pane_view(saved_view)
   S().paint()
 end
@@ -1036,10 +1061,10 @@ end
 
 -- Level 2 right pane: section overview, prose group, group's stacked chunks, or focused chunk (Explain / Types / Map).
 local function draw_pane_section(item, keep_view)
-  local b = st.batch
-  local tour = b.tour
+  local b = st.review
+  local doc = b.doc
   local sec = cur_section()
-  local pw = api.nvim_win_get_width(st.bwin.pane)
+  local pw = api.nvim_win_get_width(st.rwin.pane)
   if not (item and sec) then
     return
   end
@@ -1048,18 +1073,18 @@ local function draw_pane_section(item, keep_view)
     return draw_pane_overview(sec, keep_view)
   end
 
-  local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
+  local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
 
   if item.kind == 'group' then
     local grp = item.group
-    if batch.is_prose_group(grp) then
+    if rdoc.is_prose_group(grp) then
       local h = row():add(' ¶ ', 'SeamTitle'):add(grp.title, 'SeamBold')
       local t = row():add(' '):add(' Prose ', 'SeamTab'):add('   j / k move   <M-j> <M-k> scroll   K changes', 'SeamLabel')
-      draw.put(st.bbuf.phead, { h, row(), t })
+      draw.put(st.rbuf.phead, { h, row(), t })
       local out = { row() }
-      batch.add_markdown(out, grp.body or '', pw, '  ')
-      draw.put(st.bbuf.pane, out)
-      vim.wo[st.bwin.pane].wrap = true
+      rdraw.add_markdown(out, grp.body or '', pw, '  ')
+      draw.put(st.rbuf.pane, out)
+      vim.wo[st.rwin.pane].wrap = true
       restore_pane_view(saved_view)
       S().paint()
       return
@@ -1070,11 +1095,11 @@ local function draw_pane_section(item, keep_view)
     local t = row():add(' '):add(' Group ', 'SeamTab')
     t:add('   notes: ', 'SeamLabel'):add(b.explain_mode, 'SeamTitle'):add(' (E)', 'SeamDim')
     add_fold_hints(t)
-    draw.put(st.bbuf.phead, { h, row(), t })
+    draw.put(st.rbuf.phead, { h, row(), t })
 
     local out = { row() }
     if grp.body and grp.body ~= '' then
-      batch.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+      rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
       out[#out + 1] = row()
     end
     for ci, chunk in ipairs(grp.chunks) do
@@ -1083,12 +1108,12 @@ local function draw_pane_section(item, keep_view)
       end
       local ckey = sec_chunk_key(sec, grp, ci)
       if is_chunk_folded(ckey, false) then
-        add_folded_chunk_bar(out, tour, chunk, ci, #grp.chunks, ckey, false, {
+        add_folded_chunk_bar(out, doc, chunk, ci, #grp.chunks, ckey, false, {
           sec_id = sec.id,
           group_id = grp.id,
         }, '(za)')
       else
-        add_chunk_block(out, tour, sec, grp, chunk, ci, #grp.chunks, {
+        add_chunk_block(out, doc, sec, grp, chunk, ci, #grp.chunks, {
           pane_w = pw,
           explain_mode = b.explain_mode,
           whole_file = b.whole_file,
@@ -1099,8 +1124,8 @@ local function draw_pane_section(item, keep_view)
       end
     end
     out[#out + 1] = row()
-    draw.put(st.bbuf.pane, out)
-    vim.wo[st.bwin.pane].wrap = true
+    draw.put(st.rbuf.pane, out)
+    vim.wo[st.rwin.pane].wrap = true
     restore_pane_view(saved_view)
     S().paint()
     return
@@ -1119,7 +1144,7 @@ local function draw_pane_section(item, keep_view)
   h:add(chunk.label or basename(chunk.file), 'SeamBold')
   h:add('   in ', 'SeamLabel')
   draw.path(h, chunk.file, chunk.lines and chunk.lines[1] or nil)
-  local ca, cd = batch.chunk_stats(st.root, tour, chunk)
+  local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
   if ca > 0 then
     h:add('   +' .. ca, 'SeamSignAdd')
   end
@@ -1145,19 +1170,19 @@ local function draw_pane_section(item, keep_view)
   else
     t:add('   (<Tab> back to Explain · J code)', 'SeamDim')
   end
-  draw.put(st.bbuf.phead, { h, row(), t })
+  draw.put(st.rbuf.phead, { h, row(), t })
 
   local out = {}
   if b.pane_mode == 'Explain' then
     out[#out + 1] = row()
-    add_chunk_block(out, tour, sec, grp, chunk, nil, nil, {
+    add_chunk_block(out, doc, sec, grp, chunk, nil, nil, {
       pane_w = pw,
       explain_mode = b.explain_mode,
       whole_file = b.whole_file,
       show_group_body = true,
     })
-    draw.put(st.bbuf.pane, out)
-    vim.wo[st.bwin.pane].wrap = true
+    draw.put(st.rbuf.pane, out)
+    vim.wo[st.rwin.pane].wrap = true
   else
     local v
     for _, x in ipairs(views.list) do
@@ -1173,13 +1198,13 @@ local function draw_pane_section(item, keep_view)
       local ctx = {
         open = st.opens[orow.key],
         width = pw,
-        height = api.nvim_win_get_height(st.bwin.pane),
+        height = api.nvim_win_get_height(st.rwin.pane),
         diff = true,
       }
       v.draw(out, orow, m, ds[1], ctx)
     end
-    draw.put(st.bbuf.pane, out)
-    vim.wo[st.bwin.pane].wrap = not (v and v.nowrap)
+    draw.put(st.rbuf.pane, out)
+    vim.wo[st.rwin.pane].wrap = not (v and v.nowrap)
   end
   restore_pane_view(saved_view)
   S().paint()
@@ -1188,7 +1213,7 @@ end
 ---------------------------------------------------------------- left panes (wrapped, zero truncation)
 
 local function build_left_home(entries, w)
-  local b = st.batch or {}
+  local b = st.review or {}
   local out, rows = {}, {}
   w = w or (LEFT_W - 2)
   out[#out + 1] = row()
@@ -1213,7 +1238,7 @@ local function build_left_home(entries, w)
       end
     end
     local item = { kind = 'review', ri = ri, entry = entry, key = 'rev:' .. entry.path }
-    local is_active = b.tour and b.tour._path == entry.path
+    local is_active = b.doc and b.doc._path == entry.path
     local prefix = is_active and ' ◆ ' or (is_open and ' ● ' or ' ✓ ')
     local prefix_hl = is_active and 'SeamTitle' or (is_open and 'SeamTitle' or 'SeamSignAdd')
     local mc = entry.counts or { you = 0, waiting = 0, open = 0, total = 0 }
@@ -1286,10 +1311,10 @@ local function add_chunk_label(r, m, chunk, room)
   r:add(rest, rest:match '^[%(%)<>/ ]*$' and 'SeamPunct' or 'SeamText')
 end
 
-local function chunk_open(tour, chunk)
+local function chunk_open(doc, chunk)
   local n = 0
-  for _, list in pairs(batch.comments_for_file(tour, chunk.file, chunk.lines)) do
-    n = n + batch.open_count(list)
+  for _, list in pairs(rdoc.threads_for_file(doc, chunk.file, chunk.lines)) do
+    n = n + rdoc.open_count(list)
   end
   return n
 end
@@ -1317,21 +1342,21 @@ end
 
 -- The `Changes` tab's left column: each goal (a section) over the paths it touches, folder / file / chunk.
 local function build_left_changes()
-  local b = st.batch
-  local tour = b.tour
+  local b = st.review
+  local doc = b.doc
   local out, rows = {}, {}
   local w = LEFT_W - 2
   local m = index.model()
   local folds = b.goal_folds or {}
   local code_num = 0
 
-  for si, sec in ipairs(tour.sections) do
-    local stats = batch.section_stats(st.root, tour, sec)
+  for si, sec in ipairs(doc.sections) do
+    local stats = rdoc.section_stats(st.root, doc, sec)
     local item = { kind = 'section', si = si, sec = sec, key = 'sec:' .. sec.id }
     if stats.prose_only then
       add_wrapped_left(out, rows, item, ' ¶ ', 'SeamTitle', sec.title, 'SeamBold', '   ', w - 4, function(r)
-        if stats.open_comments > 0 then
-          r:add('  ●' .. stats.open_comments, 'SeamUnread')
+        if stats.open_threads > 0 then
+          r:add('  ●' .. stats.open_threads, 'SeamUnread')
         end
       end)
     else
@@ -1344,17 +1369,17 @@ local function build_left_changes()
       add_wrapped_left(out, rows, item, prefix, 'SeamTitle', sec.title, 'SeamGoalTitle', cont, w - 2, function(r)
         if r.w + 2 + #st_s <= w - 4 and not folded then
           fits = true
-          add_stats(r, w, stats.add, stats.del, stats.open_comments)
+          add_stats(r, w, stats.add, stats.del, stats.open_threads)
         end
       end)
       if not fits then
         local r2 = row():add(cont .. (folded and '▸ ' or '') .. ('%s · %s'):format(plural(stats.chunks, 'chunk'), plural(#stats.files, 'file')), 'SeamLabel')
-        add_stats(r2, w, stats.add, stats.del, stats.open_comments)
+        add_stats(r2, w, stats.add, stats.del, stats.open_threads)
         out[#out + 1] = r2
         rows[#out] = item
       end
 
-      local entries = batch.section_chunks(sec)
+      local entries = rdoc.section_chunks(sec)
       local function chunk_item(en)
         return {
           kind = 'chunk',
@@ -1369,8 +1394,8 @@ local function build_left_changes()
       end
       local function chunk_row(en, indent, title)
         local ch = en.chunk
-        local ca, cd = batch.chunk_stats(st.root, tour, ch)
-        local open = chunk_open(tour, ch)
+        local ca, cd = rdoc.chunk_stats(st.root, doc, ch)
+        local open = chunk_open(doc, ch)
         local s = stat_text(ca, cd)
         local stop = w - 4 - #s - 2 -- where the names must end
         local cr = row({ at = { path = ch.file, line = ch.lines and ch.lines[1] or 1 } }):add(indent)
@@ -1448,30 +1473,30 @@ local function build_left_changes()
   return out, rows
 end
 
--- RX: the three tabs at the head of the left column, on the tree and on the review alike:
+-- The three tabs at the head of the left column, on the tree and on the review alike:
 -- the string for a winbar and its width.
----@param lit 'folder'|'changes'|'threads'
+---@param shown 'folder'|'changes'|'threads'
 ---@param compact? boolean
 ---@return string, integer
-function M.tabs_bar(lit, compact)
-  local b = st.batch
-  local tour = b and b.tour
-  local mc = batch.move_counts(tour and tour.threads or {})
+function M.tabs_bar(shown, compact)
+  local b = st.review
+  local doc = b and b.doc
+  local mc = rdoc.move_counts(doc and doc.threads or {})
   local s, w = ' ', 1
   -- no review chosen: the two tabs of one there, dim
-  local off = tour and '%#SeamLabel#' or '%#SeamDim#'
+  local off = doc and '%#SeamLabel#' or '%#SeamDim#'
   if compact then
     -- the tree with its counts' titles: no room for the names of the other two
-    return ' %#SeamKey#1%#SeamTab# Tree %#SeamLabel# ' .. (tour and '%#SeamKey#' or '%#SeamDim#') .. '2 3%#SeamLabel#', 12
+    return ' %#SeamKey#1%#SeamTab# Tree %#SeamLabel# ' .. (doc and '%#SeamKey#' or '%#SeamDim#') .. '2 3%#SeamLabel#', 12
   end
   for i, name in ipairs { 'Tree', 'Changes', 'Threads' } do
-    local on = (i == 1 and lit == 'folder') or name:lower() == lit
-    local key = (i == 1 or tour) and '%#SeamKey#' or '%#SeamDim#'
+    local on = (i == 1 and shown == 'folder') or name:lower() == shown
+    local key = (i == 1 or doc) and '%#SeamKey#' or '%#SeamDim#'
     s = s .. key .. i .. (on and '%#SeamTab#' or (i == 1 and '%#SeamLabel#' or off)) .. ' ' .. name .. ' %#SeamLabel#' .. (i < 3 and ' ' or '')
     w = w + 1 + #name + 2 + (i < 3 and 1 or 0)
   end
   -- the tree keeps its own width: the threads' counts are in the head over it
-  if lit ~= 'folder' then
+  if shown ~= 'folder' then
     if mc.you > 0 then
       s = s .. '%#SeamUnread#●' .. mc.you
       w = w + 1 + #tostring(mc.you)
@@ -1486,8 +1511,8 @@ end
 
 -- Level 1 (`Threads` tab) left pane: threads grouped by whose move (Your turn / Waiting / Accepted).
 local function build_left_threads()
-  local b = st.batch
-  local tour = b.tour
+  local b = st.review
+  local doc = b.doc
   local out, rows = {}, {}
   local w = LEFT_W - 2
   local flt = b.thread_filter or 'all'
@@ -1499,8 +1524,8 @@ local function build_left_threads()
   }
   local by_key = { you = groups[1].list, waiting = groups[2].list, accepted = groups[3].list }
 
-  for _, th in ipairs(tour.threads or {}) do
-    local mv = batch.whose_move(th)
+  for _, th in ipairs(doc.threads or {}) do
+    local mv = rdoc.whose_move(th)
     local keep = flt == 'all' or (flt == 'open' and mv ~= 'accepted') or flt == mv
     if keep then
       by_key[mv][#by_key[mv] + 1] = th
@@ -1528,18 +1553,18 @@ local function build_left_threads()
       rows[#out] = nil
 
       for _, th in ipairs(grp.list) do
-        local glyph, ghl = batch.move_badge(th)
+        local glyph, ghl = rdraw.move_badge(th)
         local lbl = th.label or 'note'
-        local lbl_hl = batch.LABEL_HL[lbl] or 'SeamRange'
+        local lbl_hl = rdraw.LABEL_HL[lbl] or 'SeamRange'
         local item = { kind = 'thread_item', thread = th, id = th.id, key = 'th:' .. th.id }
 
-        local title = batch.thread_title(th)
+        local title = rdoc.thread_title(th)
         add_wrapped_left(out, rows, item, ' ' .. glyph, ghl, title, grp.key == 'accepted' and 'SeamText' or 'SeamBold', '   ', w - 2)
 
         local meta_r = row()
         meta_r:add '   '
         meta_r:add('[' .. lbl .. ']', lbl_hl)
-        meta_r:add(' ' .. batch.comment_loc(th, false), 'SeamPath')
+        meta_r:add(' ' .. rdoc.thread_loc(th, false), 'SeamPath')
         local nmsg = #(th.messages or {})
         local nch = 0
         for _, m in ipairs(th.messages or {}) do
@@ -1570,8 +1595,8 @@ end
 
 -- Level 2 left pane: grouped `▸` groups & chunks (plus `¶` prose groups).
 local function build_left_section()
-  local b = st.batch
-  local tour = b.tour
+  local b = st.review
+  local doc = b.doc
   local sec = cur_section()
   local out, rows = {}, {}
   local w = LEFT_W - 2
@@ -1582,7 +1607,7 @@ local function build_left_section()
   out[#out + 1] = row()
   rows[#out] = nil
 
-  local sec_open = batch.open_count(batch.section_comments(tour, sec))
+  local sec_open = rdoc.open_count(rdoc.section_threads(doc, sec))
   local sec_item = { kind = 'sec_head', sec = sec, key = 'sechead:' .. sec.id }
   add_wrapped_left(out, rows, sec_item, ' § ', 'SeamTitle', sec.title, 'SeamBold', '   ', w - 4, function(r)
     if sec_open > 0 then
@@ -1595,7 +1620,7 @@ local function build_left_section()
 
   local code_gi = 0
   for gi, grp in ipairs(sec.groups or {}) do
-    if batch.is_prose_group(grp) then
+    if rdoc.is_prose_group(grp) then
       local gitem = { kind = 'group', gi = gi, group = grp, sec = sec, key = 'grp:' .. grp.id }
       add_wrapped_left(out, rows, gitem, ' ¶ ', 'SeamTitle', grp.title, 'SeamBold', '   ', w - 2)
       out[#out + 1] = row():add('   prose', 'SeamPath')
@@ -1609,11 +1634,11 @@ local function build_left_section()
       add_wrapped_left(out, rows, gitem, prefix, 'SeamTitle', grp.title, 'SeamBold', '      ', w - 2)
 
       for ci, chunk in ipairs(grp.chunks) do
-        local ca, cd = batch.chunk_stats(st.root, tour, chunk)
-        local by_line = batch.comments_for_file(tour, chunk.file, chunk.lines)
+        local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
+        local by_line = rdoc.threads_for_file(doc, chunk.file, chunk.lines)
         local copen = 0
         for _, list in pairs(by_line) do
-          copen = copen + batch.open_count(list)
+          copen = copen + rdoc.open_count(list)
         end
         local citem = {
           kind = 'chunk',
@@ -1675,7 +1700,7 @@ local function find_row(rows, total, pred)
 end
 
 local function update_pane(keep_view)
-  local b = st.batch
+  local b = st.review
   if not (b and valid()) then
     return
   end
@@ -1714,7 +1739,7 @@ local function update_pane(keep_view)
     b.goal_key = item.key
     draw_top_head()
     if item.kind == 'chunk' then
-      -- RX: a chunk row of the Changes tab shows the chunk alone, as the section's list does
+      -- a chunk row of the Changes tab shows the chunk alone, as the section's list does
       draw_pane_section(item, keep_view)
     else
       b.pane_filter = item.kind == 'gfile' and item.file or nil
@@ -1722,7 +1747,7 @@ local function update_pane(keep_view)
       b.pane_filter = nil
     end
   else
-    b.sec_cursors[b.sec_idx] = api.nvim_win_get_cursor(st.bwin.left)[1]
+    b.sec_cursors[b.sec_idx] = api.nvim_win_get_cursor(st.rwin.left)[1]
     draw_top_head()
     draw_pane_section(item, keep_view)
   end
@@ -1730,12 +1755,12 @@ local function update_pane(keep_view)
 end
 
 local function move_step(dir)
-  local b = st.batch
+  local b = st.review
   if not (b and valid()) then
     return
   end
-  local cur = api.nvim_win_get_cursor(st.bwin.left)[1]
-  local n = api.nvim_buf_line_count(st.bbuf.left)
+  local cur = api.nvim_win_get_cursor(st.rwin.left)[1]
+  local n = api.nvim_buf_line_count(st.rbuf.left)
   local cur_key = b.rows[cur] and b.rows[cur].key or nil
   local i = cur + dir
   while i >= 1 and i <= n do
@@ -1744,7 +1769,7 @@ local function move_step(dir)
       while i > 1 and b.rows[i - 1] and b.rows[i - 1].key == it.key do
         i = i - 1
       end
-      api.nvim_win_set_cursor(st.bwin.left, { i, 0 })
+      api.nvim_win_set_cursor(st.rwin.left, { i, 0 })
       update_pane(false)
       return
     end
@@ -1753,12 +1778,12 @@ local function move_step(dir)
 end
 
 local function jump_left(dir, want)
-  local b = st.batch
+  local b = st.review
   if not (b and valid()) then
     return
   end
-  local cur = api.nvim_win_get_cursor(st.bwin.left)[1]
-  local n = api.nvim_buf_line_count(st.bbuf.left)
+  local cur = api.nvim_win_get_cursor(st.rwin.left)[1]
+  local n = api.nvim_buf_line_count(st.rbuf.left)
   local cur_key = b.rows[cur] and b.rows[cur].key or nil
   local i = cur + dir
   while i >= 1 and i <= n do
@@ -1767,7 +1792,7 @@ local function jump_left(dir, want)
       while i > 1 and b.rows[i - 1] and b.rows[i - 1].key == it.key do
         i = i - 1
       end
-      api.nvim_win_set_cursor(st.bwin.left, { i, 0 })
+      api.nvim_win_set_cursor(st.rwin.left, { i, 0 })
       update_pane(false)
       return
     end
@@ -1779,16 +1804,16 @@ local function jump_pane(dir, pred)
   if not valid() then
     return false
   end
-  local buf = st.bbuf.pane
+  local buf = st.rbuf.pane
   local n = api.nvim_buf_line_count(buf)
-  local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
+  local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
   local cur_m = draw.meta(buf, cur)
   local i = cur + dir
   while i >= 1 and i <= n do
     local m = draw.meta(buf, i)
     if pred(m, cur_m) then
-      if m.kind == 'thread' and m.comment_id and not m.thread_page then
-        while i > 1 and draw.meta(buf, i - 1).comment_id == m.comment_id do
+      if m.kind == 'thread' and m.thread_id and not m.thread_page then
+        while i > 1 and draw.meta(buf, i - 1).thread_id == m.thread_id do
           i = i - 1
         end
         if i == cur and dir < 0 then
@@ -1796,8 +1821,8 @@ local function jump_pane(dir, pred)
           goto continue
         end
       end
-      api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
-      api.nvim_win_call(st.bwin.pane, function()
+      api.nvim_win_set_cursor(st.rwin.pane, { i, 0 })
+      api.nvim_win_call(st.rwin.pane, function()
         vim.cmd 'normal! zz'
       end)
       S().paint()
@@ -1812,17 +1837,17 @@ end
 ---------------------------------------------------------------- layout & redraw
 
 local function layout()
-  local want_mode = (st.batch and (st.batch.level == 'thread' or st.batch.level == 'prose')) and 'full' or 'split'
-  if st.screen == 'batch' and valid() and st.bwin.mode == want_mode then
+  local want_mode = (st.review and (st.review.level == 'thread' or st.review.level == 'prose')) and 'full' or 'split'
+  if st.screen == 'review' and valid() and st.rwin.mode == want_mode then
     return
   end
   local s = S()
-  st.screen, st.bwin = 'batch', nil
+  st.screen, st.rwin = 'review', nil
   local head = s.reset_tab()
-  api.nvim_win_set_buf(head, st.bbuf.head)
+  api.nvim_win_set_buf(head, st.rbuf.head)
   if want_mode == 'full' then
-    local phead = s.split(st.bbuf.phead, head, 'below')
-    local pane = s.split(st.bbuf.pane, phead, 'below', true)
+    local phead = s.split(st.rbuf.phead, head, 'below')
+    local pane = s.split(st.rbuf.pane, phead, 'below', true)
     for _, w in ipairs { head, phead } do
       s.winopts(w)
     end
@@ -1838,13 +1863,13 @@ local function layout()
     vim.wo[head].fillchars = vim.wo[head].fillchars:gsub('horiz: ', 'horiz:─')
     api.nvim_win_set_height(head, 1)
     api.nvim_win_set_height(phead, 3)
-    st.bwin = { mode = 'full', head = head, phead = phead, pane = pane }
+    st.rwin = { mode = 'full', head = head, phead = phead, pane = pane }
     api.nvim_set_current_win(pane)
     return
   end
-  local left = s.split(st.bbuf.left, head, 'below', true)
-  local phead = s.split(st.bbuf.phead, left, 'right')
-  local pane = s.split(st.bbuf.pane, phead, 'below')
+  local left = s.split(st.rbuf.left, head, 'below', true)
+  local phead = s.split(st.rbuf.phead, left, 'right')
+  local pane = s.split(st.rbuf.pane, phead, 'below')
   for _, w in ipairs { head, phead, pane } do
     s.winopts(w)
   end
@@ -1862,24 +1887,24 @@ local function layout()
   api.nvim_win_set_width(left, LEFT_W)
   api.nvim_win_set_height(head, 1)
   api.nvim_win_set_height(phead, 3)
-  st.bwin = { mode = 'split', head = head, left = left, phead = phead, pane = pane }
+  st.rwin = { mode = 'split', head = head, left = left, phead = phead, pane = pane }
   api.nvim_set_current_win(left)
 end
 
 function M.redraw(force_pane, keep_pane_view)
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
   local want_mode = (b.level == 'thread' or b.level == 'prose') and 'full' or 'split'
-  if not valid() or st.bwin.mode ~= want_mode then
+  if not valid() or st.rwin.mode ~= want_mode then
     layout()
   end
   if not valid() then
     return
   end
   if b.level == 'thread' then
-    local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
+    local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     if not th then
       local list = filtered_threads()
       th = list[1]
@@ -1894,24 +1919,24 @@ function M.redraw(force_pane, keep_pane_view)
     local sec = cur_section()
     draw_top_head()
     if b.prose_group then
-      local pw = api.nvim_win_get_width(st.bwin.pane)
-      local saved_view = keep_pane_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
+      local pw = api.nvim_win_get_width(st.rwin.pane)
+      local saved_view = keep_pane_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
       local h = row():add(' ¶ ', 'SeamTitle'):add(b.prose_group.title, 'SeamBold')
       local t = row():add(' '):add(' Prose ', 'SeamTab'):add('   j / k scroll   K / <Esc> back', 'SeamLabel')
-      draw.put(st.bbuf.phead, { h, row(), t })
+      draw.put(st.rbuf.phead, { h, row(), t })
       local out = { row() }
-      batch.add_markdown(out, b.prose_group.body or '', pw, '  ')
-      draw.put(st.bbuf.pane, out)
-      vim.wo[st.bwin.pane].wrap = true
+      rdraw.add_markdown(out, b.prose_group.body or '', pw, '  ')
+      draw.put(st.rbuf.pane, out)
+      vim.wo[st.rwin.pane].wrap = true
       restore_pane_view(saved_view)
       S().paint()
     else
       draw_pane_overview(sec, keep_pane_view)
     end
     if not keep_pane_view then
-      for i = 1, api.nvim_buf_line_count(st.bbuf.pane) do
-        if vim.trim(api.nvim_buf_get_lines(st.bbuf.pane, i - 1, i, false)[1] or '') ~= '' then
-          api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
+      for i = 1, api.nvim_buf_line_count(st.rbuf.pane) do
+        if vim.trim(api.nvim_buf_get_lines(st.rbuf.pane, i - 1, i, false)[1] or '') ~= '' then
+          api.nvim_win_set_cursor(st.rwin.pane, { i, 0 })
           break
         end
       end
@@ -1921,18 +1946,18 @@ function M.redraw(force_pane, keep_pane_view)
   end
   local out, rows
   if b.level == 'overview' and b.tab == 'threads' then
-    vim.wo[st.bwin.left].winbar = M.tabs_bar 'threads' .. '  n new'
+    vim.wo[st.rwin.left].winbar = M.tabs_bar 'threads' .. '  n new'
     out, rows = build_left_threads()
   elseif b.level == 'overview' then
-    vim.wo[st.bwin.left].winbar = (M.tabs_bar 'changes')
+    vim.wo[st.rwin.left].winbar = (M.tabs_bar 'changes')
     out, rows = build_left_changes()
   else
-    vim.wo[st.bwin.left].winbar = ' %#SeamBold#Groups & Chunks%#SeamLabel#   (K changes · J code)'
+    vim.wo[st.rwin.left].winbar = ' %#SeamBold#Groups & Chunks%#SeamLabel#   (K changes · J code)'
     out, rows = build_left_section()
   end
   b.rows = rows
   st.drawing = true
-  draw.put(st.bbuf.left, out)
+  draw.put(st.rbuf.left, out)
   local target_line
   if b.level == 'overview' and b.tab == 'threads' then
     target_line = find_row(rows, #out, function(it)
@@ -1965,7 +1990,7 @@ function M.redraw(force_pane, keep_pane_view)
       end)
     end
   end
-  api.nvim_win_set_cursor(st.bwin.left, { target_line, 0 })
+  api.nvim_win_set_cursor(st.rwin.left, { target_line, 0 })
   st.drawing = false
   if force_pane then
     b.shown_key = nil
@@ -1977,10 +2002,10 @@ end
 
 local function refresh_active_screen()
   st.reviews_cache = nil
-  if st.batch then
-    st.batch.rev = (st.batch.rev or 0) + 1
+  if st.review then
+    st.review.rev = (st.review.rev or 0) + 1
   end
-  if st.screen == 'batch' and valid() then
+  if st.screen == 'review' and valid() then
     M.redraw(true, true)
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
@@ -1990,14 +2015,14 @@ local function refresh_active_screen()
   end
 end
 
-local function comment_last_row(buf, comment_id, hint_row)
+local function thread_last_row(buf, thread_id, hint_row)
   local n = api.nvim_buf_line_count(buf)
   local found = nil
   local start_scan = math.max(1, (hint_row or 1) - 40)
   local end_scan = math.min(n, (hint_row or n) + 80)
   for i = start_scan, end_scan do
     local m = draw.meta(buf, i)
-    if m.comment_id == comment_id and m.msg_idx then
+    if m.thread_id == thread_id and m.msg_idx then
       found = i
     end
   end
@@ -2006,19 +2031,19 @@ local function comment_last_row(buf, comment_id, hint_row)
   end
   for i = 1, n do
     local m = draw.meta(buf, i)
-    if m.comment_id == comment_id and (m.msg_idx or not m.thread_page) then
+    if m.thread_id == thread_id and (m.msg_idx or not m.thread_page) then
       found = i
     end
   end
   return found
 end
 
-local function message_buf_rows(buf, comment_id, msg_idx)
+local function message_buf_rows(buf, thread_id, msg_idx)
   local n = api.nvim_buf_line_count(buf)
   local s, e = nil, nil
   for i = 1, n do
     local m = draw.meta(buf, i)
-    if m.comment_id == comment_id and m.msg_idx == msg_idx and (not m.thread_page or m.msg_body) then
+    if m.thread_id == thread_id and m.msg_idx == msg_idx and (not m.thread_page or m.msg_body) then
       s = s or i
       e = i
     elseif s then
@@ -2030,8 +2055,8 @@ end
 
 -- Resolve thread + anchor at cursor in any seam code/pane buffer (`win`, `buf`).
 function M.target_at(win, buf, fallback_file)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return nil, nil, 1
   end
   local cur = api.nvim_win_get_cursor(win)[1]
@@ -2040,8 +2065,8 @@ function M.target_at(win, buf, fallback_file)
 
   -- On Threads tab or full-screen Thread view: code lines inside an attached chunk anchor a NEW thread
   -- to that code line, while the active thread itself is returned as `th` for `r`/`a`/`t`!
-  if is_thread_view() and buf == st.bbuf.pane then
-    local active_th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
+  if is_thread_view() and buf == st.rbuf.pane then
+    local active_th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     if meta.kind == 'code' and meta.at and meta.at.path and meta.lnum then
       local snip = snippet_at(meta.at.path, meta.lnum)
       return active_th, {
@@ -2065,8 +2090,8 @@ function M.target_at(win, buf, fallback_file)
     end
   end
 
-  if meta.kind == 'thread' and meta.comment_id then
-    local c = batch.comment_by_id(b.tour, meta.comment_id)
+  if meta.kind == 'thread' and meta.thread_id then
+    local c = rdoc.thread_by_id(b.doc, meta.thread_id)
     if c then
       return c,
         c.file and {
@@ -2084,7 +2109,7 @@ function M.target_at(win, buf, fallback_file)
   local path = (meta.at and meta.at.path) or fallback_file
   local line = meta.lnum or (meta.at and meta.at.line)
   if path and line then
-    local existing = batch.comments_at_line(b.tour, path, line)
+    local existing = rdoc.threads_at_line(b.doc, path, line)
     local open_c
     for _, c in ipairs(existing) do
       if (c.status or 'open') == 'open' then
@@ -2128,11 +2153,11 @@ end
 --- Open the in-place inline composer to start a new thread (with `<C-l>` label picker) or reply to an existing one.
 function M.compose_inline(win, buf, opts)
   opts = opts or {}
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
-  local existing = (not opts.force_new) and opts.comment or nil
+  local existing = (not opts.force_new) and opts.thread or nil
   local anchor = opts.anchor
   local general = opts.general == true
   if not existing and not general and not (anchor and anchor.file) then
@@ -2141,19 +2166,19 @@ function M.compose_inline(win, buf, opts)
   end
 
   local cur = opts.anchor_row or api.nvim_win_get_cursor(win)[1]
-  local indent = opts.indent or (buf == st.bbuf.pane and '       ' or '      ')
+  local indent = opts.indent or (buf == st.rbuf.pane and '       ' or '      ')
 
   if existing then
-    local on_thread_page = is_thread_view() and buf == st.bbuf.pane
-    local cstate = batch.comment_state(existing, M.fold_opts())
+    local on_thread_page = is_thread_view() and buf == st.rbuf.pane
+    local cstate = rdraw.thread_state(existing, M.fold_opts())
     if cstate ~= 'expanded' and not on_thread_page then
       b.folded = b.folded or {}
       b.folded[existing.id] = false
       refresh_active_screen()
     end
-    local last_row = comment_last_row(buf, existing.id, cur) or cur
+    local last_row = thread_last_row(buf, existing.id, cur) or cur
     local use_indent = on_thread_page and '  ' or indent
-    local label = ('reply #%d (%s)'):format(existing.id, batch.comment_loc(existing, false))
+    local label = ('reply #%d (%s)'):format(existing.id, rdoc.thread_loc(existing, false))
     compose.open {
       win = win,
       buf = buf,
@@ -2163,7 +2188,7 @@ function M.compose_inline(win, buf, opts)
       label = label,
       hint = 'send',
       on_save = function(body)
-        batch.reply_comment(b.tour, existing.id, body)
+        rdoc.reply_thread(b.doc, existing.id, body)
         vim.notify('seam: replied to #' .. existing.id .. ' (waiting on agent)', vim.log.levels.INFO)
         refresh_active_screen()
       end,
@@ -2178,12 +2203,12 @@ function M.compose_inline(win, buf, opts)
       anchor_row = 1,
       indent = '  ',
       header_prefix = '▎ ',
-      labels = batch.LABELS,
+      labels = rdoc.LABELS,
       label_kind = 'question',
       label = 'new general thread',
       hint = 'send',
       on_save = function(body, label_kind)
-        local th = batch.add_comment(b.tour, {}, body, { label = label_kind or 'question' })
+        local th = rdoc.add_thread(b.doc, {}, body, { label = label_kind or 'question' })
         b.level = 'overview'
         b.tab = 'threads'
         b.thread_id = th.id
@@ -2198,8 +2223,8 @@ function M.compose_inline(win, buf, opts)
   local e = anchor.lines and (anchor.lines[2] or s) or s
   local loc = basename(anchor.file) .. (e > s and (':' .. s .. '-' .. e) or (':' .. s))
   local compose_lbl = loc
-  if st.screen ~= 'batch' and b.tour and b.tour.title then
-    compose_lbl = loc .. '  ·  ' .. trunc(b.tour.title, 28)
+  if st.screen ~= 'review' and b.doc and b.doc.title then
+    compose_lbl = loc .. '  ·  ' .. trunc(b.doc.title, 28)
   end
   compose.open {
     win = win,
@@ -2208,12 +2233,12 @@ function M.compose_inline(win, buf, opts)
     highlight_rows = opts.highlight_rows or { cur, cur },
     indent = indent,
     header_prefix = '╰─ ● ',
-    labels = batch.LABELS,
+    labels = rdoc.LABELS,
     label_kind = 'note',
     label = compose_lbl,
     hint = 'send',
     on_save = function(body, label_kind)
-      local th = batch.add_comment(b.tour, anchor, body, { label = label_kind or 'note' })
+      local th = rdoc.add_thread(b.doc, anchor, body, { label = label_kind or 'note' })
       if (b.fold_level or 0) >= 2 then
         b.folded = b.folded or {}
         b.folded[th.id] = false
@@ -2271,20 +2296,20 @@ function M.visual_compose(win, buf, fallback_file)
 end
 
 local function own_message_at(win, buf)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return nil, nil, 'no review loaded'
   end
   local cur = api.nvim_win_get_cursor(win)[1]
   local m = draw.meta(buf, cur)
-  local cid = m.comment_id
-  if not cid and is_thread_view() and buf == st.bbuf.pane then
+  local cid = m.thread_id
+  if not cid and is_thread_view() and buf == st.rbuf.pane then
     cid = b.thread_id
   end
   if not cid then
     return nil, nil, 'move cursor onto a thread message'
   end
-  local c = batch.comment_by_id(b.tour, cid)
+  local c = rdoc.thread_by_id(b.doc, cid)
   if not c then
     return nil, nil, 'thread not found'
   end
@@ -2313,8 +2338,8 @@ function M.edit_at(win, buf)
     vim.notify('seam: ' .. (err or 'cannot edit here'), vim.log.levels.INFO)
     return
   end
-  local b = st.batch
-  if batch.comment_state(c, M.fold_opts()) ~= 'expanded' and not (is_thread_view() and buf == st.bbuf.pane) then
+  local b = st.review
+  if rdraw.thread_state(c, M.fold_opts()) ~= 'expanded' and not (is_thread_view() and buf == st.rbuf.pane) then
     b.folded = b.folded or {}
     b.folded[c.id] = false
     refresh_active_screen()
@@ -2325,7 +2350,7 @@ function M.edit_at(win, buf)
     return
   end
   local meta = draw.meta(buf, sr)
-  local indent = meta.thread_page and '  ' or (buf == st.bbuf.pane and '       ' or '      ')
+  local indent = meta.thread_page and '  ' or (buf == st.rbuf.pane and '       ' or '      ')
   compose.open {
     win = win,
     buf = buf,
@@ -2336,7 +2361,7 @@ function M.edit_at(win, buf)
     text = c.messages[mi].text or '',
     hint = 'save',
     on_save = function(body)
-      batch.edit_message(b.tour, c.id, mi, body)
+      rdoc.edit_message(b.doc, c.id, mi, body)
       vim.notify('seam: updated message in #' .. c.id, vim.log.levels.INFO)
       refresh_active_screen()
     end,
@@ -2350,7 +2375,7 @@ function M.delete_at(win, buf)
     vim.notify('seam: ' .. (err or 'cannot delete here'), vim.log.levels.INFO)
     return
   end
-  local deleted, removed = batch.delete_message(st.batch.tour, c.id, mi)
+  local deleted, removed = rdoc.delete_message(st.review.doc, c.id, mi)
   if deleted then
     vim.fn.setreg('"', deleted)
     if removed then
@@ -2364,14 +2389,14 @@ end
 
 --- Open a compact floating label picker with single-key shortcuts (`b/f/d/q/e/s/n`) and `j/k` + `<CR>`.
 function M.pick_label(thread_id)
-  local b = st.batch
-  local th = b and b.tour and thread_id and batch.comment_by_id(b.tour, thread_id) or nil
+  local b = st.review
+  local th = b and b.doc and thread_id and rdoc.thread_by_id(b.doc, thread_id) or nil
   if not th then
     return
   end
   local back_win = api.nvim_get_current_win()
   local cur_lbl = th.label or 'note'
-  local meta_list = batch.LABEL_META
+  local meta_list = rdoc.LABEL_META
   local rows = {}
   local cur_idx = 1
   for i, item in ipairs(meta_list) do
@@ -2383,7 +2408,7 @@ function M.pick_label(thread_id)
     r:add(active and ' ● ' or '   ', active and 'SeamTitle' or 'SeamLabel')
     r:add(item.key, 'SeamKey')
     r:add '  '
-    r:add('[' .. item.name .. ']', item.hl)
+    r:add('[' .. item.name .. ']', rdraw.LABEL_HL[item.name])
     r:to(22)
     r:add(item.desc, 'SeamLabel')
     rows[#rows + 1] = r
@@ -2430,7 +2455,7 @@ function M.pick_label(thread_id)
 
   local function choose(name)
     close()
-    local lbl = batch.set_label(b.tour, thread_id, name)
+    local lbl = rdoc.set_label(b.doc, thread_id, name)
     if lbl then
       vim.notify(('seam: thread #%d label -> [%s]'):format(thread_id, lbl), vim.log.levels.INFO)
       refresh_active_screen()
@@ -2459,11 +2484,11 @@ end
 
 --- Toggle accept (resolved) / reopen on `thread_id` and refresh whichever screen is active.
 function M.resolve_thread(thread_id)
-  local b = st.batch
-  if not (b and b.tour and thread_id) then
+  local b = st.review
+  if not (b and b.doc and thread_id) then
     return
   end
-  local status = batch.toggle_resolve(b.tour, thread_id)
+  local status = rdoc.toggle_resolve(b.doc, thread_id)
   if status then
     vim.notify(('seam: thread #%d %s'):format(thread_id, status == 'resolved' and 'accepted' or 'reopened'), vim.log.levels.INFO)
     refresh_active_screen()
@@ -2472,8 +2497,8 @@ end
 
 --- Fold or unfold the chunk, thread, or inline AI note under cursor (`want_folded`: true=close, false=open, nil=toggle).
 function M.set_fold_at(win, buf, want_folded, fallback_file)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return false
   end
   local cur = api.nvim_win_get_cursor(win)[1]
@@ -2504,14 +2529,14 @@ function M.set_fold_at(win, buf, want_folded, fallback_file)
     return false
   end
   local c = nil
-  if m.kind == 'thread' and m.comment_id then
-    c = batch.comment_by_id(b.tour, m.comment_id)
+  if m.kind == 'thread' and m.thread_id then
+    c = rdoc.thread_by_id(b.doc, m.thread_id)
   elseif m.kind == 'code' and m.lnum then
     local p = (m.at and m.at.path) or fallback_file
     if p then
-      local list = batch.comments_at_line(b.tour, p, m.lnum)
+      local list = rdoc.threads_at_line(b.doc, p, m.lnum)
       c = list[1]
-      if not c and b.notes_folded and #batch.notes_for_file(b.tour, p, { m.lnum, m.lnum }) > 0 then
+      if not c and b.notes_folded and #rdoc.notes_for_file(b.doc, p, { m.lnum, m.lnum }) > 0 then
         if want_folded == nil or want_folded == false then
           M.toggle_notes_fold()
         end
@@ -2523,7 +2548,7 @@ function M.set_fold_at(win, buf, want_folded, fallback_file)
     return false
   end
   b.folded = b.folded or {}
-  local cur_state = batch.comment_state(c, M.fold_opts())
+  local cur_state = rdraw.thread_state(c, M.fold_opts())
   if want_folded == nil then
     b.folded[c.id] = cur_state == 'expanded'
   else
@@ -2540,13 +2565,13 @@ end
 
 --- Expand or collapse all chunks in the current thread OR current Changes section.
 function M.fold_all_chunks(folded, also_notes)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return false
   end
   b.chunk_folds = b.chunk_folds or {}
   if is_thread_view() then
-    local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
+    local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     local keys = thread_chunk_keys(th)
     for _, tk in ipairs(keys) do
       b.chunk_folds[tk.key] = folded
@@ -2562,7 +2587,7 @@ function M.fold_all_chunks(folded, also_notes)
     return false
   end
   local n = 0
-  for _, entry in ipairs(batch.section_chunks(sec)) do
+  for _, entry in ipairs(rdoc.section_chunks(sec)) do
     b.chunk_folds[sec_chunk_key(sec, entry.group, entry.ci)] = folded
     n = n + 1
   end
@@ -2576,12 +2601,12 @@ end
 --- Toggle fold all / expand all chunks in the current thread or Changes section (`<S-Tab>`).
 --- If any chunk is collapsed, expands all; otherwise collapses all.
 function M.toggle_all_chunks()
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return false
   end
   if is_thread_view() then
-    local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
+    local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     local keys = thread_chunk_keys(th)
     if #keys == 0 then
       return false
@@ -2599,7 +2624,7 @@ function M.toggle_all_chunks()
   if not sec then
     return false
   end
-  local chunks = batch.section_chunks(sec)
+  local chunks = rdoc.section_chunks(sec)
   if #chunks == 0 then
     return false
   end
@@ -2614,11 +2639,11 @@ function M.toggle_all_chunks()
 end
 
 function M.step_fold_level(delta)
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
-  if st.screen == 'batch' and is_thread_view() then
+  if st.screen == 'review' and is_thread_view() then
     M.fold_all_chunks(delta > 0, false)
     return
   end
@@ -2626,16 +2651,16 @@ function M.step_fold_level(delta)
   local nxt = math.max(0, math.min(3, cur + delta))
   b.fold_level = nxt
   b.folded = {}
-  vim.notify('seam: threads -> ' .. (batch.FOLD_LABELS[nxt] or tostring(nxt)), vim.log.levels.INFO)
+  vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[nxt] or tostring(nxt)), vim.log.levels.INFO)
   refresh_active_screen()
 end
 
 function M.set_fold_level(level)
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
-  if st.screen == 'batch' and is_thread_view() then
+  if st.screen == 'review' and is_thread_view() then
     M.fold_all_chunks(level > 0, level == 0)
     return
   end
@@ -2645,17 +2670,17 @@ function M.set_fold_level(level)
     b.notes_folded = false
     local sec = cur_section()
     if sec and b.chunk_folds then
-      for _, entry in ipairs(batch.section_chunks(sec)) do
+      for _, entry in ipairs(rdoc.section_chunks(sec)) do
         b.chunk_folds[sec_chunk_key(sec, entry.group, entry.ci)] = false
       end
     end
   end
-  vim.notify('seam: threads -> ' .. (batch.FOLD_LABELS[b.fold_level] or tostring(b.fold_level)), vim.log.levels.INFO)
+  vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[b.fold_level] or tostring(b.fold_level)), vim.log.levels.INFO)
   refresh_active_screen()
 end
 
 function M.toggle_notes_fold()
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
@@ -2667,8 +2692,8 @@ end
 ---------------------------------------------------------------- navigation & tabs
 
 local function push_nav()
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   b.nav_stack = b.nav_stack or {}
@@ -2678,7 +2703,7 @@ local function push_nav()
     thread_id = b.thread_id,
     sec_idx = b.sec_idx,
     in_pane = in_pane(),
-    pane_view = valid() and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil,
+    pane_view = valid() and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil,
     return_to = b.return_to,
     return_changes_view = b.return_changes_view,
     prose_return = b.prose_return,
@@ -2692,7 +2717,7 @@ end
 local leave_pane
 
 local function pop_nav()
-  local b = st.batch
+  local b = st.review
   if not (b and valid()) then
     return false
   end
@@ -2720,13 +2745,13 @@ local function pop_nav()
   layout()
   M.redraw(true, false)
   if b.level == 'thread' or b.level == 'prose' or prev.in_pane then
-    api.nvim_set_current_win(st.bwin.pane)
+    api.nvim_set_current_win(st.rwin.pane)
     if prev.pane_view then
       restore_pane_view(prev.pane_view)
       S().paint()
     end
-  elseif st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-    api.nvim_set_current_win(st.bwin.left)
+  elseif st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+    api.nvim_set_current_win(st.rwin.left)
     if prev.pane_view then
       restore_pane_view(prev.pane_view)
       S().paint()
@@ -2737,21 +2762,21 @@ local function pop_nav()
 end
 
 local function set_tab(tab_name)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   b.level = 'overview'
   b.tab = tab_name
   b.shown_key = nil
   M.redraw(true, false)
-  if valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-    api.nvim_set_current_win(st.bwin.left)
+  if valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+    api.nvim_set_current_win(st.rwin.left)
   end
 end
 
 local function cycle_thread_filter()
-  local b = st.batch
+  local b = st.review
   if not (b and b.level == 'overview' and b.tab == 'threads') then
     return
   end
@@ -2765,16 +2790,16 @@ local function enter_pane(jump_first_chunk)
   if not valid() then
     return
   end
-  api.nvim_set_current_win(st.bwin.pane)
-  local buf = st.bbuf.pane
-  local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
+  api.nvim_set_current_win(st.rwin.pane)
+  local buf = st.rbuf.pane
+  local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
   if cur == 1 then
     local moved = false
     if jump_first_chunk then
       for i = 1, api.nvim_buf_line_count(buf) do
         local m = draw.meta(buf, i)
         if m.kind == 'code' or m.kind == 'chunk_head' or m.kind == 'thread' then
-          api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
+          api.nvim_win_set_cursor(st.rwin.pane, { i, 0 })
           moved = true
           break
         end
@@ -2783,13 +2808,13 @@ local function enter_pane(jump_first_chunk)
     if not moved then
       for i = 1, api.nvim_buf_line_count(buf) do
         if vim.trim(api.nvim_buf_get_lines(buf, i - 1, i, false)[1] or '') ~= '' then
-          api.nvim_win_set_cursor(st.bwin.pane, { i, 0 })
+          api.nvim_win_set_cursor(st.rwin.pane, { i, 0 })
           break
         end
       end
     end
   end
-  st.batch.shown_key = nil
+  st.review.shown_key = nil
   update_pane(true)
 end
 
@@ -2800,13 +2825,13 @@ end
 function M.open_thread(thread_id, opts)
   opts = opts or {}
   M.init()
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   if opts.return_to == 'changes' and valid() then
     push_nav()
-    b.return_changes_view = api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview)
+    b.return_changes_view = api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview)
   else
     b.return_changes_view = nil
   end
@@ -2819,7 +2844,7 @@ function M.open_thread(thread_id, opts)
 end
 
 leave_pane = function()
-  local b = st.batch
+  local b = st.review
   if not (b and valid()) then
     return
   end
@@ -2831,8 +2856,8 @@ leave_pane = function()
     b.tab = 'changes'
     b.shown_key = nil
     M.redraw(true, false)
-    if valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-      api.nvim_set_current_win(st.bwin.left)
+    if valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+      api.nvim_set_current_win(st.rwin.left)
     end
     return
   end
@@ -2868,7 +2893,7 @@ leave_pane = function()
       b.tab = 'changes'
       b.shown_key = nil
       M.redraw(true, false)
-      api.nvim_set_current_win(st.bwin.pane)
+      api.nvim_set_current_win(st.rwin.pane)
       if saved_changes then
         restore_pane_view(saved_changes)
         S().paint()
@@ -2879,15 +2904,15 @@ leave_pane = function()
     b.tab = 'threads'
     b.shown_key = nil
     M.redraw(true, false)
-    if valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-      api.nvim_set_current_win(st.bwin.left)
+    if valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+      api.nvim_set_current_win(st.rwin.left)
     end
     return
   end
-  if st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-    api.nvim_set_current_win(st.bwin.left)
+  if st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+    api.nvim_set_current_win(st.rwin.left)
   end
-  st.batch.shown_key = nil
+  st.review.shown_key = nil
   update_pane(true)
 end
 
@@ -2895,10 +2920,10 @@ local function open_in_seam_code(path, line, end_line, label, stop)
   if not path then
     return
   end
-  local b = st.batch
+  local b = st.review
   if valid() then
     b.return_pane = in_pane()
-    b.return_pane_view = api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview)
+    b.return_pane_view = api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview)
   end
   local m = index.model()
   local orow = resolve_place_row(m, path, line or 1, end_line, label)
@@ -2912,9 +2937,9 @@ local function open_in_seam_code(path, line, end_line, label, stop)
         target_line = line
       end
     end
-    sc.open({ kind = 'fn', id = orow.id, line = target_line }, { from = 'batch', stop = stop })
+    sc.open({ kind = 'fn', id = orow.id, line = target_line }, { from = 'review', stop = stop })
   else
-    sc.open({ kind = 'file', path = path, line = line or 1 }, { from = 'batch', stop = stop })
+    sc.open({ kind = 'file', path = path, line = line or 1 }, { from = 'review', stop = stop })
   end
 end
 
@@ -2932,12 +2957,12 @@ end
 --- code group's chunks in turn; prose sections and groups have none.
 ---@return seam.ReviewStop[]
 function M.review_stops()
-  local tour = M.active_tour()
+  local doc = M.active_doc()
   local out = {}
-  for si, sec in ipairs(tour and tour.sections or {}) do
+  for si, sec in ipairs(doc and doc.sections or {}) do
     local code_gi = 0
     for gi, grp in ipairs(sec.groups or {}) do
-      if not batch.is_prose_group(grp) then
+      if not rdoc.is_prose_group(grp) then
         code_gi = code_gi + 1
         for ci, ch in ipairs(grp.chunks or {}) do
           if ch.file then
@@ -2991,7 +3016,7 @@ end
 ---@param i integer
 function M.open_stop(i)
   local sp = M.review_stops()[i]
-  local b = st.batch
+  local b = st.review
   if not (sp and b) then
     return
   end
@@ -3035,15 +3060,15 @@ end
 ---@param i integer|nil the stop
 ---@param width integer
 function M.head_place(r, i, width)
-  local tour = M.active_tour()
-  if not tour then
+  local doc = M.active_doc()
+  if not doc then
     return
   end
   local stops = M.review_stops()
   local sp = i and stops[i]
   r:add('   │   ', 'SeamSep')
   r:add('● ', 'SeamTitle')
-  r:add(trunc(tour.title or 'Review', 28), 'SeamText')
+  r:add(trunc(doc.title or 'Review', 28), 'SeamText')
   if not sp then
     r:add(('   %d parts'):format(#stops), 'SeamDim')
     r:add('   L first', 'SeamDim')
@@ -3090,16 +3115,16 @@ local function open_ref_target(t)
   if not t then
     return
   end
-  local b = st.batch
+  local b = st.review
   if valid() then
     b.return_pane = in_pane()
-    b.return_pane_view = api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview)
+    b.return_pane_view = api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview)
   end
   local sc = require 'seam.screen_code'
   if t.kind == 'fn' and t.id then
-    sc.open({ kind = 'fn', id = t.id, line = t.line or 1 }, { from = 'batch' })
+    sc.open({ kind = 'fn', id = t.id, line = t.line or 1 }, { from = 'review' })
   elseif t.kind == 'type' and t.decl then
-    sc.open(sc.type_at(t.decl), { from = 'batch' })
+    sc.open(sc.type_at(t.decl), { from = 'review' })
   elseif t.path then
     open_in_seam_code(t.path, t.line or 1)
   end
@@ -3204,7 +3229,7 @@ local function jump_prose_ref(dir)
   if not valid() then
     return
   end
-  local buf, win = st.bbuf.pane, st.bwin.pane
+  local buf, win = st.rbuf.pane, st.rwin.pane
   local cur = api.nvim_win_get_cursor(win)
   local stops = {}
   for i = 1, api.nvim_buf_line_count(buf) do
@@ -3240,17 +3265,17 @@ end
 
 -- Jump from a thread in the `Threads` tab or full-screen Thread view straight to its anchored line in `Changes`!
 local function jump_to_thread_in_changes(th)
-  local b = st.batch
-  if not (b and b.tour and th) then
+  local b = st.review
+  if not (b and b.doc and th) then
     return
   end
   if not th.file then
     vim.notify('seam: this is a general thread (not anchored to a file line)', vim.log.levels.INFO)
     return
   end
-  local si = batch.section_of_comment(b.tour, th)
+  local si = rdoc.section_of_thread(b.doc, th)
   if not si then
-    local s, e = batch.comment_range(th)
+    local s, e = rdoc.thread_range(th)
     open_in_seam_code(th.file, e or s or 1)
     return
   end
@@ -3261,10 +3286,10 @@ local function jump_to_thread_in_changes(th)
   b.folded = b.folded or {}
   b.folded[th.id] = false
   -- Ensure the chunk containing `th` is expanded in Changes so the anchor + thread are visible
-  local sec = b.tour.sections[si]
+  local sec = b.doc.sections[si]
   if sec and b.chunk_folds then
-    local s, e = batch.comment_range(th)
-    for _, entry in ipairs(batch.section_chunks(sec)) do
+    local s, e = rdoc.thread_range(th)
+    for _, entry in ipairs(rdoc.section_chunks(sec)) do
       local ch = entry.chunk
       if ch.file == th.file and (not ch.lines or not s or (e >= ch.lines[1] - 2 and s <= (ch.lines[2] or ch.lines[1]) + 2)) then
         b.chunk_folds[sec_chunk_key(sec, entry.group, entry.ci)] = false
@@ -3272,13 +3297,13 @@ local function jump_to_thread_in_changes(th)
     end
   end
   M.redraw(true, false)
-  api.nvim_set_current_win(st.bwin.pane)
-  local buf = st.bbuf.pane
+  api.nvim_set_current_win(st.rwin.pane)
+  local buf = st.rbuf.pane
   local target_row = nil
-  local s, e = batch.comment_range(th)
+  local s, e = rdoc.thread_range(th)
   for i = 1, api.nvim_buf_line_count(buf) do
     local m = draw.meta(buf, i)
-    if m.kind == 'thread' and m.comment_id == th.id then
+    if m.kind == 'thread' and m.thread_id == th.id then
       target_row = i
       break
     end
@@ -3287,8 +3312,8 @@ local function jump_to_thread_in_changes(th)
     end
   end
   if target_row then
-    api.nvim_win_set_cursor(st.bwin.pane, { target_row, 0 })
-    api.nvim_win_call(st.bwin.pane, function()
+    api.nvim_win_set_cursor(st.rwin.pane, { target_row, 0 })
+    api.nvim_win_call(st.rwin.pane, function()
       vim.cmd 'normal! zz'
     end)
     S().paint()
@@ -3297,8 +3322,8 @@ end
 
 -- Open the `Threads` tab focused on `thread_id` (or first thread).
 local function open_threads_tab(thread_id)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   if b.level ~= 'overview' or b.tab ~= 'threads' then
@@ -3314,8 +3339,8 @@ end
 
 --- Currently active review for this Seam session (nil when none selected).
 ---@return table|nil
-function M.active_tour()
-  return st.batch and st.batch.tour or nil
+function M.active_doc()
+  return st.review and st.review.doc or nil
 end
 
 --- Cached count of open reviews in `st.root` (refreshes at most every 2s or on mutation).
@@ -3330,7 +3355,7 @@ function M.open_reviews_count()
     return c.open
   end
   local open = 0
-  for _, e in ipairs(batch.list(st.root)) do
+  for _, e in ipairs(rdoc.list(st.root)) do
     if e.status == 'open' then
       open = open + 1
     end
@@ -3345,12 +3370,12 @@ function M.head_badge(r)
   if not st.root then
     return
   end
-  local tour = M.active_tour()
-  if tour then
-    local mc = batch.move_counts(tour.threads)
+  local doc = M.active_doc()
+  if doc then
+    local mc = rdoc.move_counts(doc.threads)
     r:add('   │   ', 'SeamSep')
     r:add('● ', 'SeamTitle')
-    r:add(trunc(tour.title or 'Review', math.max(30, vim.o.columns - r.w - 22)), 'SeamText')
+    r:add(trunc(doc.title or 'Review', math.max(30, vim.o.columns - r.w - 22)), 'SeamText')
     if mc.you > 0 then
       r:add('  ●' .. mc.you, 'SeamUnread')
     end
@@ -3369,46 +3394,27 @@ function M.head_badge(r)
   end
 end
 
---- Make `tour` the active review for this Seam session without changing screens.
----@param tour table
-function M.activate(tour)
-  if not tour then
+--- Make `doc` the active review for this Seam session without changing screens.
+---@param doc table
+function M.activate(doc)
+  if not doc then
     return
   end
-  batch.reset_cache()
+  rdoc.reset_cache()
   st.reviews_cache = nil
-  local has_sec = #(tour.sections or {}) > 0
-  if not st.batch then
-    st.batch = {
-      tour = tour,
-      level = 'overview',
-      tab = has_sec and 'changes' or 'threads',
-      thread_filter = 'all',
-      thread_id = nil,
-      sec_idx = 1,
-      sec_cursors = {},
-      pane_mode = 'Explain',
-      explain_mode = 'inline',
-      whole_file = false,
-      fold_level = 0,
-      folded = {},
-      chunk_folds = {},
-      nav_stack = {},
-      notes_folded = false,
-      rows = {},
-      shown_key = nil,
-      rev = 0,
-    }
+  local has_sec = #(doc.sections or {}) > 0
+  if not st.review then
+    st.review = new_state(doc)
   else
-    st.batch.tour = tour
-    st.batch.tab = has_sec and 'changes' or 'threads'
-    st.batch.sec_idx = 1
-    st.batch.goal_key = nil
-    st.batch.goal_folds = {}
-    st.batch.thread_id = nil
-    st.batch.folded = {}
-    st.batch.chunk_folds = {}
-    st.batch.shown_key = nil
+    st.review.doc = doc
+    st.review.tab = has_sec and 'changes' or 'threads'
+    st.review.sec_idx = 1
+    st.review.goal_key = nil
+    st.review.goal_folds = {}
+    st.review.thread_id = nil
+    st.review.folded = {}
+    st.review.chunk_folds = {}
+    st.review.shown_key = nil
   end
   refresh_active_screen()
 end
@@ -3416,24 +3422,24 @@ end
 --- Clear the active review so normal Seam shows pure code with no review overlays.
 function M.deactivate()
   st.reviews_cache = nil
-  if st.batch then
-    st.batch.tour = nil
-    st.batch.level = 'overview'
-    st.batch.shown_key = nil
+  if st.review then
+    st.review.doc = nil
+    st.review.level = 'overview'
+    st.review.shown_key = nil
   end
-  if st.code and st.code.from == 'batch' then
+  if st.code and st.code.from == 'review' then
     st.code.from = nil
   end
   vim.notify('seam: active review cleared', vim.log.levels.INFO)
-  if st.screen == 'batch' then
+  if st.screen == 'review' then
     S().show()
     return
   end
   refresh_active_screen()
 end
 
---- Prompt for a title, create a fresh threads-only `.reviews/<slug>.json`, activate it, and call `cb(tour)`.
----@param cb? fun(tour: table)
+--- Prompt for a title, create a fresh threads-only `.reviews/<slug>.json`, activate it, and call `cb(doc)`.
+---@param cb? fun(doc: table)
 function M.prompt_new_review(cb)
   if not st.root then
     return
@@ -3445,72 +3451,72 @@ function M.prompt_new_review(cb)
     if not input or vim.trim(input) == '' then
       return
     end
-    local tour, err = batch.create(st.root, input)
-    if not tour then
+    local doc, err = rdoc.create(st.root, input)
+    if not doc then
       vim.notify('seam: ' .. (err or 'could not create review'), vim.log.levels.ERROR)
       return
     end
-    M.activate(tour)
-    vim.notify('seam: created review "' .. tour.title .. '"', vim.log.levels.INFO)
+    M.activate(doc)
+    vim.notify('seam: created review "' .. doc.title .. '"', vim.log.levels.INFO)
     if cb then
-      cb(tour)
-    elseif st.screen == 'batch' then
-      st.batch.level = 'overview'
-      st.batch.tab = 'threads'
+      cb(doc)
+    elseif st.screen == 'review' then
+      st.review.level = 'overview'
+      st.review.tab = 'threads'
       M.redraw(true, false)
     end
   end)
 end
 
 --- Ensure an active review exists before creating a thread from normal Seam:
---- if one is active, runs `cb(tour)` immediately; else the reviews float, `cb` once one is chosen.
----@param cb fun(tour: table)
+--- if one is active, runs `cb(doc)` immediately; else the reviews float, `cb` once one is chosen.
+---@param cb fun(doc: table)
 function M.ensure_active_review(cb)
-  local tour = M.active_tour()
-  if tour then
-    cb(tour)
+  local doc = M.active_doc()
+  if doc then
+    cb(doc)
     return
   end
   M.reviews_dialog(cb)
 end
 
 -- The review at `path` made the active one, the screen staying the one it is.
----@return table|nil tour
+---@return table|nil doc
 local function choose_review(path)
-  local tour, err = batch.load(path)
-  if not tour then
+  local doc, err = rdoc.load(path)
+  if not doc then
     vim.notify('seam: ' .. (err or 'could not load review'), vim.log.levels.ERROR)
     return
   end
-  local was = st.batch and st.batch.tour and st.batch.tour._path
-  if was ~= tour._path or not st.batch then
-    M.activate(tour)
-    local b = st.batch
+  local was = st.review and st.review.doc and st.review.doc._path
+  if was ~= doc._path or not st.review then
+    M.activate(doc)
+    local b = st.review
     b.level = 'overview'
     b.thread_filter = 'all'
     b.sec_cursors = {}
     b.pane_mode = 'Explain'
     b.nav_stack = {}
-    local base = batch.base_ref(tour)
+    local base = rdoc.base_ref(doc)
     if base and base ~= '' then
       st.range = { from = base }
       st.diff = true
       S().ask_changes()
     end
   end
-  if st.screen == 'batch' and valid() then
+  if st.screen == 'review' and valid() then
     M.redraw(true, false)
   elseif st.screen == 'tree' then
     require('seam.screen_tree').redraw(true)
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   end
-  return tour
+  return doc
 end
 
 --- `gr`, from any screen: the reviews in a float over it, the list left and the review under
 --- the cursor right. `<CR>` makes one the active review; the screen under stays the one it was.
----@param cb? fun(tour: table) run once a review is chosen or made
+---@param cb? fun(doc: table) run once a review is chosen or made
 function M.reviews_dialog(cb)
   if not st.root then
     return
@@ -3518,7 +3524,7 @@ function M.reviews_dialog(cb)
   if M._dlg and M._dlg.close then
     M._dlg.close()
   end
-  batch.reset_cache()
+  rdoc.reset_cache()
   st.reviews_cache = nil
   local back = api.nvim_get_current_win()
   local W = math.max(60, math.min(vim.o.columns - 8, math.floor(vim.o.columns * 0.84)))
@@ -3577,11 +3583,11 @@ function M.reviews_dialog(cb)
     pcall(api.nvim_win_set_cursor, pwin, { 1, 0 })
   end
   local function fill(want)
-    entries = batch.list(st.root)
+    entries = rdoc.list(st.root)
     local out
     out, rows = build_left_home(entries, LW - 2)
     draw.put(lbuf, out)
-    local active = st.batch and st.batch.tour and st.batch.tour._path
+    local active = st.review and st.review.doc and st.review.doc._path
     want = want or active
     local at
     for i = 1, #out do
@@ -3636,9 +3642,9 @@ function M.reviews_dialog(cb)
     local it = cur()
     if it then
       close()
-      local tour = choose_review(it.entry.path)
-      if tour and cb then
-        cb(tour)
+      local doc = choose_review(it.entry.path)
+      if doc and cb then
+        cb(doc)
       end
     end
   end
@@ -3675,20 +3681,20 @@ function M.reviews_dialog(cb)
   end, ko)
   vim.keymap.set('n', 'x', function()
     close()
-    if st.batch and st.batch.tour then
+    if st.review and st.review.doc then
       M.deactivate()
     end
   end, ko)
   vim.keymap.set('n', 's', function()
     local it = cur()
     if it then
-      batch.toggle_review_status(it.entry.tour)
+      rdoc.toggle_status(it.entry.doc)
       fill(it.entry.path)
     end
   end, ko)
   vim.keymap.set('n', 'R', function()
     local it = cur()
-    batch.reset_cache()
+    rdoc.reset_cache()
     fill(it and it.entry.path)
   end, ko)
   api.nvim_create_autocmd('WinLeave', { buffer = lbuf, once = true, callback = vim.schedule_wrap(close) })
@@ -3696,7 +3702,7 @@ function M.reviews_dialog(cb)
 end
 
 local function enter_from_left()
-  local b = st.batch
+  local b = st.review
   local item = cur_item()
   if not (b and item) then
     return
@@ -3711,7 +3717,7 @@ local function enter_from_left()
     return
   end
   if b.level == 'overview' and (item.kind == 'chunk' or item.kind == 'gfile') then
-    -- RX: a chunk row, or a file's first chunk, on the code screen; K comes back here
+    -- a chunk row, or a file's first chunk, on the code screen; K comes back here
     local it = item.kind == 'gfile' and item.first or item
     local ch = it.chunk
     b.sec_idx = it.si
@@ -3720,7 +3726,7 @@ local function enter_from_left()
     return
   end
   if b.level == 'overview' then
-    if batch.is_prose_section(item.sec) then
+    if rdoc.is_prose_section(item.sec) then
       b.sec_idx = item.si
       b.prose_return = 'overview'
       b.prose_group = nil
@@ -3739,7 +3745,7 @@ local function enter_from_left()
     local ch = item.chunk
     open_in_seam_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stop_index(item.key))
   elseif item.kind == 'group' then
-    if batch.is_prose_group(item.group) then
+    if rdoc.is_prose_group(item.group) then
       b.prose_return = 'section'
       b.prose_group = item.group
       b.level = 'prose'
@@ -3754,25 +3760,25 @@ local function enter_from_left()
 end
 
 local function enter_from_pane()
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
-  local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
-  local m = draw.meta(st.bbuf.pane, cur)
+  local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
+  local m = draw.meta(st.rbuf.pane, cur)
   -- Expand a collapsed chunk in place on `<CR>` / `J`
   if m.kind == 'msg_chunk_fold' and m.chunk_key then
-    M.toggle_fold_at(st.bwin.pane, st.bbuf.pane)
+    M.toggle_fold_at(st.rwin.pane, st.rbuf.pane)
     return
   end
-  local ref, exact = prose_ref_at(st.bwin.pane, st.bbuf.pane)
+  local ref, exact = prose_ref_at(st.rwin.pane, st.rbuf.pane)
   -- On an inline thread bubble in Changes/Section: follow exact prose ref under cursor, else open thread full-screen
-  if not is_thread_view() and m.kind == 'thread' and m.comment_id then
+  if not is_thread_view() and m.kind == 'thread' and m.thread_id then
     if ref and exact then
       follow_prose_ref(ref)
       return
     end
-    M.open_thread(m.comment_id, { return_to = 'changes' })
+    M.open_thread(m.thread_id, { return_to = 'changes' })
     return
   end
   -- On prose / notes / thread messages (non-code rows): follow the backticked reference on this line
@@ -3780,7 +3786,7 @@ local function enter_from_pane()
     follow_prose_ref(ref)
     return
   end
-  local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
+  local _, anchor = M.target_at(st.rwin.pane, st.rbuf.pane)
   if anchor and anchor.file then
     local s = anchor.lines and anchor.lines[1] or 1
     local e = anchor.lines and (anchor.lines[2] or s) or s
@@ -3789,7 +3795,7 @@ local function enter_from_pane()
 end
 
 local function go_up()
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
@@ -3806,8 +3812,8 @@ local function go_up()
 end
 
 local function step_section(d)
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   if b.level == 'thread' then
@@ -3832,13 +3838,13 @@ local function step_section(d)
     if b.prose_group then
       return
     end
-    local n = #b.tour.sections
+    local n = #b.doc.sections
     if n == 0 then
       return
     end
     b.sec_idx = ((b.sec_idx - 1 + d) % n) + 1
     local nxt = cur_section()
-    if nxt and batch.is_prose_section(nxt) then
+    if nxt and rdoc.is_prose_section(nxt) then
       b.level = 'prose'
     else
       b.level = 'section'
@@ -3849,9 +3855,9 @@ local function step_section(d)
     return
   end
   if b.level == 'overview' then
-    -- RX: Folder | Changes | Threads
+    -- Tree | Changes | Threads
     if b.tab == 'changes' and d < 0 then
-      M.rx_folder()
+      M.show_tree()
     elseif b.tab == 'changes' then
       set_tab 'threads'
     elseif d < 0 then
@@ -3859,7 +3865,7 @@ local function step_section(d)
     end
     return
   end
-  local n = #b.tour.sections
+  local n = #b.doc.sections
   if n == 0 then
     return
   end
@@ -3869,7 +3875,7 @@ local function step_section(d)
 end
 
 local function toggle_explain_mode()
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
@@ -3880,7 +3886,7 @@ local function toggle_explain_mode()
 end
 
 local function toggle_whole_file()
-  local b = st.batch
+  local b = st.review
   if not b then
     return
   end
@@ -3890,7 +3896,7 @@ local function toggle_whole_file()
 end
 
 local function step_pane_mode()
-  local b = st.batch
+  local b = st.review
   local item = cur_item()
   if not (b and (b.level == 'section' or (b.level == 'overview' and b.tab == 'changes')) and item and item.kind == 'chunk') then
     return
@@ -3909,7 +3915,7 @@ local function scroll_pane(k)
       return
     end
     local keys = (vim.v.count > 0 and vim.v.count or '') .. vim.keycode(k)
-    api.nvim_win_call(st.bwin.pane, function()
+    api.nvim_win_call(st.rwin.pane, function()
       vim.cmd('normal! ' .. keys)
     end)
     S().paint()
@@ -3919,7 +3925,7 @@ end
 ---------------------------------------------------------------- status & help
 
 function M.all_keys()
-  local b = st.batch
+  local b = st.review
   if in_pane() then
     return {
       {
@@ -4018,16 +4024,16 @@ function M.all_keys()
 end
 
 function M.status()
-  local b = st.batch
+  local b = st.review
   if not b then
     return ''
   end
   local has_back = #(b.nav_stack or {}) > 0
   if in_pane() then
-    local pref = prose_ref_at(st.bwin.pane, st.bbuf.pane)
+    local pref = prose_ref_at(st.rwin.pane, st.rbuf.pane)
     if is_thread_view() then
-      local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
-      local left = th and ('thread #%d [%s] · %s'):format(th.id, th.label or 'note', batch.comment_loc(th, false)) or 'thread'
+      local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
+      local left = th and ('thread #%d [%s] · %s'):format(th.id, th.label or 'note', rdoc.thread_loc(th, false)) or 'thread'
       local g2 = { { 'g', 'changes' }, { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' }, { '<S-Tab>', 'chunks' } }
       if b.level == 'thread' then
         g2[#g2 + 1] = { 'H/L', 'thread' }
@@ -4062,9 +4068,9 @@ function M.status()
         { { 'K / <Esc>', b.prose_return == 'section' and 'section' or 'changes' }, { '?', 'keys' }, 'q' },
       }, 0)
     end
-    local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local _, anchor = M.target_at(st.rwin.pane, st.rbuf.pane)
     local loc = anchor and anchor.file and (basename(anchor.file) .. (anchor.lines and (':' .. anchor.lines[1]) or '')) or 'prose'
-    local fl = batch.FOLD_LABELS[b.fold_level or 0] or ''
+    local fl = rdraw.FOLD_LABELS[b.fold_level or 0] or ''
     local left = ('pane · %s  [%s]'):format(loc, b.fold_level and b.fold_level > 0 and fl or b.explain_mode)
     local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
     if has_back then
@@ -4080,7 +4086,7 @@ function M.status()
   end
   if b.level == 'overview' and b.tab == 'threads' then
     local flt = FILTER_LABELS[b.thread_filter or 'all'] or 'all'
-    local mc = batch.move_counts(b.tour.threads)
+    local mc = rdoc.move_counts(b.doc.threads)
     local left = ('threads (%s) · %d your turn · %d waiting'):format(flt, mc.you, mc.waiting)
     return hints.status(left, {
       { { 'l / <CR>', 'open' }, { 'n', 'new thread' }, { 'r', 'reply' }, { 'a', 'accept' }, { 't', 'label' }, { 'f', 'filter' } },
@@ -4091,7 +4097,7 @@ function M.status()
   if b.level == 'overview' then
     local item = cur_item()
     local title = item and item.sec and item.sec.title or ''
-    local is_prose = item and item.sec and batch.is_prose_section(item.sec)
+    local is_prose = item and item.sec and rdoc.is_prose_section(item.sec)
     local left = ('changes · %s'):format(trunc(title, 34))
     local on_code = item and (item.kind == 'chunk' or item.kind == 'gfile')
     local g1 =
@@ -4104,7 +4110,7 @@ function M.status()
   end
   local item = cur_item()
   local where = item and (item.kind == 'chunk' and basename(item.chunk.file) or item.kind == 'group' and item.group.title or 'section') or ''
-  local left = ('section %d/%d · %s'):format(b.sec_idx, #b.tour.sections, trunc(where, 30))
+  local left = ('section %d/%d · %s'):format(b.sec_idx, #b.doc.sections, trunc(where, 30))
   return hints.status(left, {
     { { 'l', 'pane' }, { 'J', 'code' }, { 'K', 'changes' }, { 'L H', 'section' } },
     { { '<Tab>', 'view' }, { '2', 'threads' }, { 'zm/zr', 'fold' } },
@@ -4113,24 +4119,24 @@ function M.status()
 end
 
 function M.subject_place()
-  local b = st.batch
+  local b = st.review
   if not b then
     return nil
   end
   if in_pane() then
-    local ref = prose_ref_at(st.bwin.pane, st.bbuf.pane)
+    local ref = prose_ref_at(st.rwin.pane, st.rbuf.pane)
     if ref and ref.targets and ref.targets[1] and ref.targets[1].path then
       local t = ref.targets[1]
       return { path = t.path, line = t.line or 1, name = t.name }
     end
-    local _, anchor = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local _, anchor = M.target_at(st.rwin.pane, st.rbuf.pane)
     if anchor and anchor.file then
       return { path = anchor.file, line = (anchor.lines and anchor.lines[1]) or 1 }
     end
   end
   local item = cur_item()
   if item and item.kind == 'thread_item' and item.thread and item.thread.file then
-    local s = batch.comment_range(item.thread)
+    local s = rdoc.thread_range(item.thread)
     return { path = item.thread.file, line = s or 1 }
   elseif item and item.kind == 'chunk' then
     return { path = item.chunk.file, line = item.chunk.lines and item.chunk.lines[1] or 1 }
@@ -4140,7 +4146,7 @@ function M.subject_place()
     local c = item.group.chunks[1]
     return { path = c.file, line = c.lines and c.lines[1] or 1 }
   elseif item and item.kind == 'section' then
-    local chunks = batch.section_chunks(item.sec)
+    local chunks = rdoc.section_chunks(item.sec)
     if chunks[1] then
       return { path = chunks[1].chunk.file, line = chunks[1].chunk.lines and chunks[1].chunk.lines[1] or 1 }
     end
@@ -4154,27 +4160,27 @@ local function o(buf)
   return { buffer = buf, nowait = true, silent = true }
 end
 
-local function item_has_open_comment(it)
-  local tour = st.batch and st.batch.tour
-  if not tour then
+local function item_has_open_thread(it)
+  local doc = st.review and st.review.doc
+  if not doc then
     return false
   end
   if it.kind == 'thread_item' then
     return (it.thread.status or 'open') == 'open'
   elseif it.kind == 'section' then
-    return batch.open_count(batch.section_comments(tour, it.sec)) > 0
+    return rdoc.open_count(rdoc.section_threads(doc, it.sec)) > 0
   elseif it.kind == 'chunk' then
-    local by_line = batch.comments_for_file(tour, it.chunk.file, it.chunk.lines)
+    local by_line = rdoc.threads_for_file(doc, it.chunk.file, it.chunk.lines)
     for _, list in pairs(by_line) do
-      if batch.open_count(list) > 0 then
+      if rdoc.open_count(list) > 0 then
         return true
       end
     end
   elseif it.kind == 'group' then
     for _, c in ipairs(it.group.chunks or {}) do
-      local by_line = batch.comments_for_file(tour, c.file, c.lines)
+      local by_line = rdoc.threads_for_file(doc, c.file, c.lines)
       for _, list in pairs(by_line) do
-        if batch.open_count(list) > 0 then
+        if rdoc.open_count(list) > 0 then
           return true
         end
       end
@@ -4184,19 +4190,19 @@ local function item_has_open_comment(it)
 end
 
 local function start_general_thread()
-  local b = st.batch
-  if not (b and b.tour) then
+  local b = st.review
+  if not (b and b.doc) then
     return
   end
   if b.level ~= 'overview' or b.tab ~= 'threads' then
     set_tab 'threads'
   end
-  api.nvim_set_current_win(st.bwin.pane)
-  M.compose_inline(st.bwin.pane, st.bbuf.pane, { force_new = true, general = true })
+  api.nvim_set_current_win(st.rwin.pane)
+  M.compose_inline(st.rwin.pane, st.rbuf.pane, { force_new = true, general = true })
 end
 
 local function reveal_in_tree()
-  local b = st.batch
+  local b = st.review
   if not b then
     S().show()
     return
@@ -4227,21 +4233,20 @@ local function reveal_in_tree()
   end
   S().show()
 end
--- RX: the Folder tab is the tree, on the row of what the cursor is on, its pane drawn now
-function M.rx_folder()
+-- The Tree tab is the tree, on the row of what the cursor is on, its pane drawn now
+function M.show_tree()
   -- a goal is lit in the tree only when `]g` lit one: from a thread it is then the thread's
-  local b = st.batch
-  local goals = require 'seam.goals'
-  local th = goals.sel()
+  local b = st.review
+  local th = lit.sel()
     and b
-    and b.tour
+    and b.doc
     and (b.level == 'thread' or (b.level == 'overview' and b.tab == 'threads'))
     and b.thread_id
-    and batch.comment_by_id(b.tour, b.thread_id)
+    and rdoc.thread_by_id(b.doc, b.thread_id)
   local clear = false
   if th then
     clear = true
-    for si, sec in ipairs(b.tour.sections) do
+    for si, sec in ipairs(b.doc.sections) do
       if th.section and sec.id == th.section then
         b.sec_idx, clear = si, false
       end
@@ -4249,7 +4254,7 @@ function M.rx_folder()
   end
   reveal_in_tree()
   if clear then
-    goals.clear()
+    lit.clear()
     pcall(function()
       require('seam.screen_tree').redraw(true)
     end)
@@ -4259,13 +4264,13 @@ function M.rx_folder()
   end)
 end
 
---- RX: from the tree, the review's Changes or Threads tab, the cursor on the first chunk (or
+--- From the tree, the review's Changes or Threads tab, the cursor on the first chunk (or
 --- thread) of the tree's row `x` when there is one, else where that tab was left.
 ---@param tab 'changes'|'threads'
 ---@param x table|nil the tree's row
-function M.rx_tab(tab, x)
-  local b = st.batch
-  if not (b and b.tour) then
+function M.show_tab(tab, x)
+  local b = st.review
+  if not (b and b.doc) then
     return M.reviews_dialog()
   end
   M.init()
@@ -4324,13 +4329,13 @@ function M.rx_tab(tab, x)
   b.tab = tab
   b.shown_key = nil
   M.show()
-  if valid() and st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-    api.nvim_set_current_win(st.bwin.left)
+  if valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+    api.nvim_set_current_win(st.rwin.left)
   end
 end
 
 local function toggle_goal_fold()
-  local b = st.batch
+  local b = st.review
   local item = cur_item()
   if not (b and b.level == 'overview' and b.tab == 'changes' and item and item.sec) then
     return
@@ -4355,12 +4360,12 @@ local function bind_left(buf)
     move_step(-1)
   end, o(buf))
   vim.keymap.set('n', 'l', function()
-    enter_pane(st.batch.tab ~= 'threads')
+    enter_pane(st.review.tab ~= 'threads')
   end, o(buf))
   vim.keymap.set('n', '<CR>', function()
     local it = cur_item()
-    if st.batch.level == 'overview' and not (st.batch.tab == 'changes' and it and it.kind == 'chunk') then
-      enter_pane(st.batch.tab ~= 'threads')
+    if st.review.level == 'overview' and not (st.review.tab == 'changes' and it and it.kind == 'chunk') then
+      enter_pane(st.review.tab ~= 'threads')
     else
       enter_from_left()
     end
@@ -4380,7 +4385,7 @@ local function bind_left(buf)
     step_section(-1)
   end, o(buf))
   vim.keymap.set('n', '1', function()
-    M.rx_folder()
+    M.show_tree()
   end, o(buf))
   vim.keymap.set('n', '2', function()
     set_tab 'changes'
@@ -4392,7 +4397,7 @@ local function bind_left(buf)
   vim.keymap.set('n', 'f', cycle_thread_filter, o(buf))
   vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
-    if st.batch.level == 'overview' and st.batch.tab == 'threads' then
+    if st.review.level == 'overview' and st.review.tab == 'threads' then
       start_general_thread()
       return
     end
@@ -4402,8 +4407,8 @@ local function bind_left(buf)
   vim.keymap.set('n', 'r', function()
     local it = cur_item()
     if it and it.kind == 'thread_item' and it.thread then
-      api.nvim_set_current_win(st.bwin.pane)
-      M.compose_inline(st.bwin.pane, st.bbuf.pane, { force_new = false, comment = it.thread })
+      api.nvim_set_current_win(st.rwin.pane)
+      M.compose_inline(st.rwin.pane, st.rbuf.pane, { force_new = false, thread = it.thread })
     end
   end, o(buf))
   vim.keymap.set('n', 'a', function()
@@ -4435,10 +4440,10 @@ local function bind_left(buf)
     end)
   end, o(buf))
   vim.keymap.set('n', ']t', function()
-    jump_left(1, item_has_open_comment)
+    jump_left(1, item_has_open_thread)
   end, o(buf))
   vim.keymap.set('n', '[t', function()
-    jump_left(-1, item_has_open_comment)
+    jump_left(-1, item_has_open_thread)
   end, o(buf))
   vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
@@ -4486,7 +4491,7 @@ local function bind_pane(buf)
   vim.keymap.set('n', 'J', enter_from_pane, o(buf))
   vim.keymap.set('n', '<CR>', enter_from_pane, o(buf))
   vim.keymap.set('n', '1', function()
-    M.rx_folder()
+    M.show_tree()
   end, o(buf))
   vim.keymap.set('n', '2', function()
     set_tab 'changes'
@@ -4495,24 +4500,24 @@ local function bind_pane(buf)
     set_tab 'threads'
   end, o(buf))
   vim.keymap.set('n', 'g', function()
-    local b = st.batch
-    if not (b and b.tour) then
+    local b = st.review
+    if not (b and b.doc) then
       return
     end
     if is_thread_view() then
-      local th = b.thread_id and batch.comment_by_id(b.tour, b.thread_id) or nil
+      local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
       if th then
         jump_to_thread_in_changes(th)
       end
       return
     end
-    local th = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local th = M.target_at(st.rwin.pane, st.rbuf.pane)
     if th then
       open_threads_tab(th.id)
     end
   end, o(buf))
   vim.keymap.set('n', 'gc', function()
-    local th = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local th = M.target_at(st.rwin.pane, st.rbuf.pane)
     open_threads_tab(th and th.id or nil)
   end, o(buf))
   vim.keymap.set('n', 'gb', pop_nav, o(buf))
@@ -4528,12 +4533,12 @@ local function bind_pane(buf)
   end, o(buf))
   vim.keymap.set('n', ']t', function()
     jump_pane(1, function(m, cur_m)
-      return m.kind == 'thread' and m.comment_id ~= cur_m.comment_id
+      return m.kind == 'thread' and m.thread_id ~= cur_m.thread_id
     end)
   end, o(buf))
   vim.keymap.set('n', '[t', function()
     jump_pane(-1, function(m, cur_m)
-      return m.kind == 'thread' and m.comment_id ~= cur_m.comment_id
+      return m.kind == 'thread' and m.thread_id ~= cur_m.thread_id
     end)
   end, o(buf))
   vim.keymap.set('n', ']r', function()
@@ -4550,20 +4555,20 @@ local function bind_pane(buf)
   end, o(buf))
   vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', function()
-    if not M.toggle_fold_at(st.bwin.pane, st.bbuf.pane) then
+    if not M.toggle_fold_at(st.rwin.pane, st.rbuf.pane) then
       step_pane_mode()
     end
   end, o(buf))
   vim.keymap.set('n', '<S-Tab>', M.toggle_all_chunks, o(buf))
   vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
   vim.keymap.set('n', 'za', function()
-    M.toggle_fold_at(st.bwin.pane, st.bbuf.pane)
+    M.toggle_fold_at(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
   vim.keymap.set('n', 'zc', function()
-    M.set_fold_at(st.bwin.pane, st.bbuf.pane, true)
+    M.set_fold_at(st.rwin.pane, st.rbuf.pane, true)
   end, o(buf))
   vim.keymap.set('n', 'zo', function()
-    M.set_fold_at(st.bwin.pane, st.bbuf.pane, false)
+    M.set_fold_at(st.rwin.pane, st.rbuf.pane, false)
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
     M.step_fold_level(1)
@@ -4586,35 +4591,35 @@ local function bind_pane(buf)
   vim.keymap.set('n', 'zn', M.toggle_notes_fold, o(buf))
   vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
-    local b = st.batch
-    local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
-    local m = draw.meta(st.bbuf.pane, cur)
+    local b = st.review
+    local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
+    local m = draw.meta(st.rbuf.pane, cur)
     if is_thread_view() and m.kind ~= 'code' then
       start_general_thread()
       return
     end
-    local _, anchor, anchor_row = M.target_at(st.bwin.pane, st.bbuf.pane)
-    M.compose_inline(st.bwin.pane, st.bbuf.pane, { force_new = true, anchor = anchor, anchor_row = anchor_row })
+    local _, anchor, anchor_row = M.target_at(st.rwin.pane, st.rbuf.pane)
+    M.compose_inline(st.rwin.pane, st.rbuf.pane, { force_new = true, anchor = anchor, anchor_row = anchor_row })
   end, o(buf))
   vim.keymap.set('n', 'r', function()
-    local c, anchor, cur = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local c, anchor, cur = M.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
       vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
       return
     end
-    M.compose_inline(st.bwin.pane, st.bbuf.pane, { force_new = false, comment = c, anchor = anchor, anchor_row = cur })
+    M.compose_inline(st.rwin.pane, st.rbuf.pane, { force_new = false, thread = c, anchor = anchor, anchor_row = cur })
   end, o(buf))
   vim.keymap.set('x', 'c', function()
-    M.visual_compose(st.bwin.pane, st.bbuf.pane)
+    M.visual_compose(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
   vim.keymap.set('n', 'e', function()
-    M.edit_at(st.bwin.pane, st.bbuf.pane)
+    M.edit_at(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
   vim.keymap.set('n', 'd', function()
-    M.delete_at(st.bwin.pane, st.bbuf.pane)
+    M.delete_at(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
   vim.keymap.set('n', 'a', function()
-    local c = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local c = M.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
       vim.notify('seam: put cursor on a thread or anchored line to accept', vim.log.levels.INFO)
       return
@@ -4622,7 +4627,7 @@ local function bind_pane(buf)
     M.resolve_thread(c.id)
   end, o(buf))
   vim.keymap.set('n', 't', function()
-    local c = M.target_at(st.bwin.pane, st.bbuf.pane)
+    local c = M.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
       vim.notify('seam: put cursor on a thread or anchored line to pick a label', vim.log.levels.INFO)
       return
@@ -4640,49 +4645,49 @@ local function bind_pane(buf)
 end
 
 function M.init()
-  if st.bbuf and api.nvim_buf_is_valid(st.bbuf.left) then
+  if st.rbuf and api.nvim_buf_is_valid(st.rbuf.left) then
     return
   end
   local s = S()
-  st.bbuf = {
-    head = draw.scratch 'batch-head',
-    left = draw.scratch 'batch-left',
-    phead = draw.scratch 'batch-phead',
-    pane = draw.scratch 'batch-pane',
+  st.rbuf = {
+    head = draw.scratch 'review-head',
+    left = draw.scratch 'review-left',
+    phead = draw.scratch 'review-phead',
+    pane = draw.scratch 'review-pane',
   }
-  bind_left(st.bbuf.left)
-  bind_pane(st.bbuf.pane)
-  bind_pane(st.bbuf.phead)
+  bind_left(st.rbuf.left)
+  bind_pane(st.rbuf.pane)
+  bind_pane(st.rbuf.phead)
   vim.keymap.set('n', 'q', function()
     s.close()
-  end, o(st.bbuf.head))
+  end, o(st.rbuf.head))
   api.nvim_create_autocmd('CursorMoved', {
     group = s.aug,
-    buffer = st.bbuf.left,
+    buffer = st.rbuf.left,
     callback = function()
-      if st.screen == 'batch' and not st.drawing then
+      if st.screen == 'review' and not st.drawing then
         update_pane(false)
       end
     end,
   })
   api.nvim_create_autocmd('CursorMoved', {
     group = s.aug,
-    buffer = st.bbuf.pane,
+    buffer = st.rbuf.pane,
     callback = function()
-      if st.screen == 'batch' and not st.drawing then
+      if st.screen == 'review' and not st.drawing then
         vim.cmd 'redrawstatus'
       end
     end,
   })
   api.nvim_create_autocmd('WinEnter', {
     group = s.aug,
-    buffer = st.bbuf.pane,
+    buffer = st.rbuf.pane,
     callback = function()
-      if st.screen == 'batch' and valid() and not compose.is_open() then
-        vim.wo[st.bwin.pane].cursorline = true
-        if st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-          vim.wo[st.bwin.left].cursorline = false
-          st.batch.shown_key = nil
+      if st.screen == 'review' and valid() and not compose.is_open() then
+        vim.wo[st.rwin.pane].cursorline = true
+        if st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+          vim.wo[st.rwin.left].cursorline = false
+          st.review.shown_key = nil
           update_pane(true)
         else
           vim.cmd 'redrawstatus'
@@ -4692,89 +4697,70 @@ function M.init()
   })
   api.nvim_create_autocmd('WinEnter', {
     group = s.aug,
-    buffer = st.bbuf.left,
+    buffer = st.rbuf.left,
     callback = function()
-      if st.screen == 'batch' and valid() and not compose.is_open() then
-        if st.bwin.left and api.nvim_win_is_valid(st.bwin.left) then
-          vim.wo[st.bwin.left].cursorline = true
+      if st.screen == 'review' and valid() and not compose.is_open() then
+        if st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+          vim.wo[st.rwin.left].cursorline = true
         end
-        vim.wo[st.bwin.pane].cursorline = false
-        st.batch.shown_key = nil
+        vim.wo[st.rwin.pane].cursorline = false
+        st.review.shown_key = nil
         update_pane(true)
       end
     end,
   })
   api.nvim_create_autocmd('WinEnter', {
     group = s.aug,
-    buffer = st.bbuf.head,
+    buffer = st.rbuf.head,
     callback = function()
-      if st.screen == 'batch' and valid() then
-        api.nvim_set_current_win((st.bwin.left and api.nvim_win_is_valid(st.bwin.left)) and st.bwin.left or st.bwin.pane)
+      if st.screen == 'review' and valid() then
+        api.nvim_set_current_win((st.rwin.left and api.nvim_win_is_valid(st.rwin.left)) and st.rwin.left or st.rwin.pane)
       end
     end,
   })
   api.nvim_create_autocmd('WinEnter', {
     group = s.aug,
-    buffer = st.bbuf.phead,
+    buffer = st.rbuf.phead,
     callback = function()
-      if st.screen == 'batch' and valid() then
-        api.nvim_set_current_win(st.bwin.pane)
+      if st.screen == 'review' and valid() then
+        api.nvim_set_current_win(st.rwin.pane)
       end
     end,
   })
 end
 
 --- Open or return to the review screen (preserving level, tab, section, pane focus, and cursor).
-function M.show(tour, opts)
+function M.show(doc, opts)
   opts = opts or {}
   M.init()
   if opts.home then
-    if st.screen ~= 'tree' and st.screen ~= 'code' and not (st.screen == 'batch' and valid()) then
+    if st.screen ~= 'tree' and st.screen ~= 'code' and not (st.screen == 'review' and valid()) then
       S().show()
     end
     return M.reviews_dialog()
   end
-  if tour then
-    batch.reset_cache()
+  if doc then
+    rdoc.reset_cache()
     st.reviews_cache = nil
-    st.batch = {
-      tour = tour,
-      level = 'overview',
-      tab = opts.tab or (#(tour.sections or {}) > 0 and 'changes' or 'threads'),
-      thread_filter = 'all',
-      thread_id = nil,
-      sec_idx = 1,
-      sec_cursors = {},
-      pane_mode = 'Explain',
-      explain_mode = 'inline',
-      whole_file = false,
-      fold_level = 0,
-      folded = {},
-      chunk_folds = {},
-      nav_stack = {},
-      notes_folded = false,
-      rows = {},
-      shown_key = nil,
-      rev = 0,
-    }
-    local base = batch.base_ref(tour)
+    st.review = new_state(doc)
+    local base = rdoc.base_ref(doc)
     if base and base ~= '' then
       st.range = { from = base }
       st.diff = true
       S().ask_changes()
     end
   end
-  if not (st.batch and st.batch.tour) then
+  if not (st.review and st.review.doc) then
     vim.notify('seam: no review loaded', vim.log.levels.WARN)
     return
   end
   layout()
   M.redraw(true, false)
-  if st.batch.return_pane and valid() then
-    local saved = st.batch.return_pane_view
-    st.batch.return_pane = nil
-    st.batch.return_pane_view = nil
-    api.nvim_set_current_win(st.bwin.pane)
+  if st.review.return_pane and valid() then
+    local saved = st.review.return_pane_view
+    st.review.return_pane = nil
+    st.review.return_pane_view = nil
+    api.nvim_set_current_win(st.rwin.pane)
     if saved then
       restore_pane_view(saved)
       S().paint()

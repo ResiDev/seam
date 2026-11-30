@@ -96,8 +96,8 @@ function M.status()
     return require('seam.hints').status('lens', { { { 'j k', 'row' }, { 'f', 'from' }, { 'x', 'reset' }, { 'q', 'close' } } }, 0)
   elseif st.screen == 'code' then
     return require('seam.screen_code').status()
-  elseif st.screen == 'batch' then
-    return require('seam.screen_batch').status()
+  elseif st.screen == 'review' then
+    return require('seam.review.screen').status()
   end
   return tree_screen.status()
 end
@@ -195,8 +195,8 @@ local function subject()
     end
     return x and x.kind == 'file' and { path = x.path, line = 1 } or nil
   end
-  if st.screen == 'batch' then
-    return require('seam.screen_batch').subject_place()
+  if st.screen == 'review' then
+    return require('seam.review.screen').subject_place()
   end
 end
 
@@ -205,8 +205,8 @@ local function about_subject(buf)
   return buf == (st.obuf and st.obuf.head)
     or buf == (st.obuf and st.obuf.phead)
     or buf == (st.cbuf and st.cbuf.chead)
-    or buf == (st.bbuf and st.bbuf.head)
-    or buf == (st.bbuf and st.bbuf.phead)
+    or buf == (st.rbuf and st.rbuf.head)
+    or buf == (st.rbuf and st.rbuf.phead)
 end
 
 --- gf: that place in your own code, from the line under the cursor. A row
@@ -264,8 +264,8 @@ function M.types_landed()
     tree_screen.redraw(true)
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
-  elseif st.screen == 'batch' then
-    require('seam.screen_batch').redraw(true, true)
+  elseif st.screen == 'review' then
+    require('seam.review.screen').redraw(true, true)
   end
   vim.cmd 'redrawstatus'
 end

@@ -201,7 +201,7 @@ end
 ---@param v seam.View
 ---@return boolean
 function M.is_tab(v)
-  -- RX: the Map a tab on the code screen too
+  -- the Map a tab on the code screen too
   return true
 end
 

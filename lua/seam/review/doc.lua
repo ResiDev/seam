@@ -1,0 +1,887 @@
+-- A review: the JSON file an agent writes under `.reviews/` (its sections of groups of chunks, its
+-- threads), read into a table and kept in step with the file. Loading, saving, listing, every
+-- edit and every question asked of one. Nothing here draws: see seam.review.draw.
+local changes = require 'seam.changes'
+local code = require 'seam.code'
+local diff = require 'seam.diff'
+local M = {}
+
+local old_cache = {}
+local diff_cache = {}
+
+M.LABELS = { 'bug', 'flaw', 'decision', 'question', 'explanation', 'suggestion', 'note' }
+M.LABEL_META = {
+  { name = 'bug', key = 'b', desc = 'broken behavior' },
+  { name = 'flaw', key = 'f', desc = 'design or logic gap' },
+  { name = 'decision', key = 'd', desc = 'needs a choice' },
+  { name = 'question', key = 'q', desc = 'clarification' },
+  { name = 'explanation', key = 'e', desc = 'walkthrough / deep dive' },
+  { name = 'suggestion', key = 's', desc = 'optional improvement' },
+  { name = 'note', key = 'n', desc = 'general remark' },
+}
+
+function M.reset_cache()
+  old_cache = {}
+  diff_cache = {}
+end
+
+local function lines_of(text)
+  local out = vim.split((text:gsub('\r\n', '\n')), '\n', { plain = true })
+  if out[#out] == '' then
+    out[#out] = nil
+  end
+  return out
+end
+
+local function basename(p)
+  return p and (p:match '[^/]+$' or p) or ''
+end
+
+--- Base git ref of a review (`diff.from`, legacy `base`, or `'HEAD'`).
+---@param doc table
+---@return string
+function M.base_ref(doc)
+  if doc and type(doc.diff) == 'table' and doc.diff.from and doc.diff.from ~= '' then
+    return doc.diff.from
+  end
+  if doc and doc.base and doc.base ~= '' then
+    return doc.base
+  end
+  return 'HEAD'
+end
+
+local function normalize_chunk(chunk)
+  chunk.notes = chunk.notes or chunk.annotations or {}
+  chunk.annotations = nil
+  chunk.summary = chunk.summary or chunk.note
+  chunk.note = nil
+  return chunk
+end
+
+--- Normalize a thread (canonical `threads`, legacy `comments`) to flat format:
+--- `{ id, status, label, title?, file?, lines?: { s, e }, from?, to?, section?, group?, messages }`.
+--- Each message may also carry `chunks?: Chunk[]` (mini-tour excerpts with inline notes).
+local function normalize_thread(t, fallback_id)
+  local a = type(t.anchor) == 'table' and t.anchor or nil
+  t.id = tonumber(t.id) or fallback_id
+  t.status = t.status or 'open'
+  t.label = t.label or t.kind or 'note'
+  t.kind = nil
+  t.file = t.file or (a and a.file) or nil
+  if type(t.lines) == 'table' and t.lines[1] then
+    local s = tonumber(t.lines[1])
+    local e = tonumber(t.lines[2] or t.lines[1])
+    if s and e then
+      if e < s then
+        s, e = e, s
+      end
+      t.lines = { s, e }
+    end
+  elseif a and a.line then
+    local l = tonumber(a.line)
+    if l then
+      t.lines = { l, l }
+    end
+  end
+  t.from = t.from or (a and a.snippet) or nil
+  t.to = t.to or t.from
+  t.section = t.section or (a and a.section) or nil
+  t.group = t.group or (a and (a.group or a.beat)) or nil
+  t.messages = t.messages or {}
+  for _, msg in ipairs(t.messages) do
+    if type(msg.chunks) == 'table' then
+      for _, ch in ipairs(msg.chunks) do
+        normalize_chunk(ch)
+      end
+    end
+  end
+  t.anchor = nil
+  return t
+end
+
+--- Whose move on a thread: `'you'` (agent spoke last on open thread), `'waiting'` (you spoke last on open thread), or `'accepted'`.
+---@param t table
+---@return 'you'|'waiting'|'accepted'
+function M.whose_move(t)
+  if not t then
+    return 'you'
+  end
+  if (t.status or 'open') == 'resolved' then
+    return 'accepted'
+  end
+  local msgs = t.messages or {}
+  local last = msgs[#msgs]
+  if last and (last.author or 'you') == 'you' then
+    return 'waiting'
+  end
+  return 'you'
+end
+
+--- Start/end line numbers of a thread (or nil, nil if unanchored/general).
+---@param t table
+---@return integer|nil, integer|nil
+function M.thread_range(t)
+  if not t then
+    return nil, nil
+  end
+  if type(t.lines) == 'table' and t.lines[1] then
+    local s = tonumber(t.lines[1])
+    local e = tonumber(t.lines[2] or t.lines[1])
+    if s and e then
+      if e < s then
+        s, e = e, s
+      end
+      return s, e
+    end
+  end
+  return nil, nil
+end
+
+--- Format `file:s` or `file:s-e` (or `'general'` when unanchored).
+---@param t table
+---@param full_path? boolean
+---@return string
+function M.thread_loc(t, full_path)
+  if not (t and t.file) then
+    return 'general'
+  end
+  local name = full_path and t.file or basename(t.file)
+  local s, e = M.thread_range(t)
+  if not s then
+    return name
+  end
+  if e and e ~= s then
+    return ('%s:%d-%d'):format(name, s, e)
+  end
+  return ('%s:%d'):format(name, s)
+end
+
+--- Display title of a thread (explicit title, else first non-empty line of its first message).
+---@param t table
+---@return string
+function M.thread_title(t)
+  if t.title and t.title ~= '' then
+    return t.title
+  end
+  local first = t.messages and t.messages[1] and t.messages[1].text or ''
+  for _, line in ipairs(vim.split(first, '\n', { plain = true })) do
+    local s = vim.trim(line):gsub('^#+%s+', '')
+    if s ~= '' and not s:match '^```' then
+      return s
+    end
+  end
+  return M.thread_loc(t, false)
+end
+
+--- Load a review JSON file (supports clean `.reviews/*.json` schema and legacy `.batches.json`).
+---@param path string
+---@return table|nil, string|nil
+function M.load(path)
+  local ok, raw = pcall(vim.fn.readfile, path)
+  if not ok or not raw then
+    return nil, 'could not read ' .. path
+  end
+  local dok, data = pcall(vim.json.decode, table.concat(raw, '\n'))
+  if not dok or type(data) ~= 'table' then
+    return nil, 'invalid JSON in ' .. path
+  end
+  data._path = path
+  data.status = data.status or 'open'
+  if not data.diff and data.base then
+    data.diff = { from = data.base }
+  end
+  data.base = nil
+  data.sections = data.sections or {}
+  data.threads = data.threads or data.comments or {}
+  data.comments = nil
+
+  for si, sec in ipairs(data.sections) do
+    sec.id = sec.id or ('sec-' .. si)
+    sec.groups = sec.groups or sec.beats or {}
+    sec.beats = nil
+    for gi, grp in ipairs(sec.groups) do
+      grp.id = grp.id or (sec.id .. '-g' .. gi)
+      grp.body = grp.body or grp.explanation
+      grp.explanation = nil
+      grp.chunks = grp.chunks or {}
+      for _, chunk in ipairs(grp.chunks) do
+        normalize_chunk(chunk)
+      end
+    end
+  end
+
+  for i, t in ipairs(data.threads) do
+    normalize_thread(t, i)
+  end
+  return data, nil
+end
+
+--- Save a review JSON back to disk in the clean normalized schema.
+---@param doc table
+---@return boolean
+function M.save(doc)
+  if not (doc and doc._path) then
+    return false
+  end
+  local copy = {}
+  for k, v in pairs(doc) do
+    if k:sub(1, 1) ~= '_' then
+      copy[k] = v
+    end
+  end
+  local encoded = vim.json.encode(copy)
+  local ok = pcall(vim.fn.writefile, { encoded }, doc._path)
+  return ok
+end
+
+--- Count threads by whose move (`you`, `waiting`, `accepted`, `open`).
+---@param list table[]
+---@return { you: integer, waiting: integer, accepted: integer, open: integer, total: integer }
+function M.move_counts(list)
+  local c = { you = 0, waiting = 0, accepted = 0, open = 0, total = 0 }
+  for _, t in ipairs(list or {}) do
+    c.total = c.total + 1
+    local m = M.whose_move(t)
+    c[m] = c[m] + 1
+    if m ~= 'accepted' then
+      c.open = c.open + 1
+    end
+  end
+  return c
+end
+
+--- List all review JSON files in `<root>/.reviews/*.json` (plus legacy `.guides/*.batches.json`).
+--- Sorted: open first, then newest mtime first, then title.
+---@param root string
+---@return table[]
+function M.list(root)
+  local patterns = {
+    root .. '/.reviews/*.json',
+    root .. '/.guides/*.batches.json',
+    root .. '/*.batches.json',
+  }
+  local seen, entries = {}, {}
+  for _, pat in ipairs(patterns) do
+    local found = vim.fn.glob(pat, false, true)
+    for _, p in ipairs(found or {}) do
+      local norm = vim.fs.normalize(p)
+      if not seen[norm] then
+        seen[norm] = true
+        local doc = M.load(norm)
+        if doc then
+          local stat = vim.uv.fs_stat(norm)
+          local mtime = stat and stat.mtime and stat.mtime.sec or 0
+          local mc = M.move_counts(doc.threads)
+          entries[#entries + 1] = {
+            path = norm,
+            title = doc.title or basename(norm),
+            status = doc.status or 'open',
+            counts = mc,
+            sections = #(doc.sections or {}),
+            mtime = mtime,
+            doc = doc,
+          }
+        end
+      end
+    end
+  end
+  table.sort(entries, function(a, b)
+    local ao = a.status == 'open' and 0 or 1
+    local bo = b.status == 'open' and 0 or 1
+    if ao ~= bo then
+      return ao < bo
+    end
+    if a.mtime ~= b.mtime then
+      return a.mtime > b.mtime
+    end
+    return a.title < b.title
+  end)
+  return entries
+end
+
+--- Find the default review JSON in `<root>` (newest open review, else newest review).
+---@param root string
+---@return string|nil
+function M.discover(root)
+  local entries = M.list(root)
+  return entries[1] and entries[1].path or nil
+end
+
+--- Create a new empty (threads-only) review JSON under `<root>/.reviews/<slug>.json` and load it.
+---@param root string
+---@param title string
+---@param base? string
+---@return table|nil, string|nil
+function M.create(root, title, base)
+  title = vim.trim(title or '')
+  if title == '' then
+    title = 'Review notes'
+  end
+  local dir = root .. '/.reviews'
+  vim.fn.mkdir(dir, 'p')
+  local slug = title:lower():gsub('[^a-z0-9]+', '-'):gsub('^%-+', ''):gsub('%-+$', '')
+  if slug == '' then
+    slug = 'review'
+  end
+  local path = dir .. '/' .. slug .. '.json'
+  local idx = 2
+  while vim.uv.fs_stat(path) do
+    path = dir .. '/' .. slug .. '-' .. idx .. '.json'
+    idx = idx + 1
+  end
+  local data = {
+    title = title,
+    status = 'open',
+    diff = { from = base or 'HEAD' },
+    sections = {},
+    threads = {},
+  }
+  local ok = pcall(vim.fn.writefile, { vim.json.encode(data) }, path)
+  if not ok then
+    return nil, 'could not write ' .. path
+  end
+  return M.load(path)
+end
+
+--- Flat list of chunks in a section, preserving group metadata.
+function M.section_chunks(sec)
+  local out = {}
+  local idx = 0
+  for gi, grp in ipairs(sec and sec.groups or {}) do
+    for ci, chunk in ipairs(grp.chunks or {}) do
+      idx = idx + 1
+      out[idx] = { group = grp, gi = gi, chunk = chunk, ci = ci, idx = idx }
+    end
+  end
+  return out
+end
+
+function M.is_prose_section(sec)
+  return #M.section_chunks(sec) == 0
+end
+
+function M.is_prose_group(grp)
+  return #(grp and grp.chunks or {}) == 0
+end
+
+--- Lines of `path` at git ref `base` (cached, works for TS and non-TS files).
+function M.old_version(root, base, path)
+  local key = 'review:' .. base .. ':' .. path
+  local cached = old_cache[key]
+  if cached ~= nil then
+    return cached.lines, cached.vkey
+  end
+  local C = changes.get()
+  if C and C.root == root and C.range.from == base and C.old[path] then
+    local vk = changes.key(C, path, 'from')
+    old_cache[key] = { lines = C.old[path], vkey = vk }
+    return C.old[path], vk
+  end
+  local r = vim.system({ 'git', '-C', root, 'show', base .. ':' .. path }, { text = false }):wait()
+  local lines = (r.code == 0 and r.stdout) and lines_of(r.stdout) or {}
+  local vkey = nil
+  if #lines > 0 then
+    if not code.has(key) then
+      code.virtual(key, path, lines)
+    end
+    vkey = key
+  end
+  old_cache[key] = { lines = lines, vkey = vkey }
+  return lines, vkey
+end
+
+--- Full unfolded diff items for `path` between `base` and working tree (cached).
+function M.file_items(root, base, path)
+  local ck = root .. '|' .. base .. '|' .. path
+  local hit = diff_cache[ck]
+  if hit then
+    return hit.items, hit.ka, hit.kb
+  end
+  local A, ka = M.old_version(root, base, path)
+  local B = code.file(path).lines
+  local kb = #B > 0 and path or nil
+  local items = diff.items(A, B, { fold = false })
+  hit = { items = items, ka = ka, kb = kb }
+  diff_cache[ck] = hit
+  return items, ka, kb
+end
+
+local function fold_items(items, ctx, keep_lines)
+  ctx = ctx or 3
+  local important = {}
+  for i, it in ipairs(items) do
+    if it.kind == 'add' or it.kind == 'del' or (keep_lines and it.b and keep_lines[it.b]) then
+      important[i] = true
+    end
+  end
+  if not next(important) then
+    return items
+  end
+  local keep = {}
+  for i in pairs(important) do
+    for j = math.max(1, i - ctx), math.min(#items, i + ctx) do
+      keep[j] = true
+    end
+  end
+  local out = {}
+  local i = 1
+  while i <= #items do
+    if keep[i] then
+      out[#out + 1] = items[i]
+      i = i + 1
+    else
+      local j = i
+      while j <= #items and not keep[j] do
+        j = j + 1
+      end
+      local n = j - i
+      if n <= 2 then
+        for k = i, j - 1 do
+          out[#out + 1] = items[k]
+        end
+      else
+        out[#out + 1] = { kind = 'fold', n = n }
+      end
+      i = j
+    end
+  end
+  return out
+end
+
+--- Diff items for a chunk (sliced to `chunk.lines` with small context unless `whole_file`).
+function M.chunk_items(root, doc, chunk, whole_file, keep_lines)
+  local base = M.base_ref(doc)
+  local all, ka, kb = M.file_items(root, base, chunk.file)
+  if whole_file or not chunk.lines then
+    return fold_items(all, 3, keep_lines), ka, kb
+  end
+  local s, e = chunk.lines[1], chunk.lines[2] or chunk.lines[1]
+  local pad = 2
+  local sliced = {}
+  for _, it in ipairs(all) do
+    local b = it.b or 0
+    if it.kind == 'del' then
+      if b >= s and b <= e + 1 then
+        sliced[#sliced + 1] = it
+      end
+    else
+      if b >= math.max(1, s - pad) and b <= e + pad then
+        sliced[#sliced + 1] = it
+      end
+    end
+  end
+  if #sliced == 0 then
+    local B = code.file(chunk.file).lines
+    for l = math.max(1, s), math.min(#B, e) do
+      sliced[#sliced + 1] = { kind = 'same', b = l }
+    end
+  end
+  return fold_items(sliced, 3, keep_lines), ka, kb
+end
+
+function M.chunk_stats(root, doc, chunk)
+  local items = M.chunk_items(root, doc, chunk, false)
+  local add, del = 0, 0
+  for _, it in ipairs(items) do
+    if it.kind == 'add' then
+      add = add + 1
+    elseif it.kind == 'del' then
+      del = del + 1
+    end
+  end
+  return add, del
+end
+
+---------------------------------------------------------------- threads & queries
+
+function M.thread_by_id(doc, id)
+  for _, t in ipairs(doc and doc.threads or {}) do
+    if t.id == id then
+      return t
+    end
+  end
+  return nil
+end
+
+--- Threads matching a file (and optional chunk line range), indexed by `end_line` (`by_line[e]`),
+--- plus multi-line `ranges` (`{ c, s, e }`) and `unlined`.
+function M.threads_for_file(doc, path, range)
+  local by_line, ranges, unlined = {}, {}, {}
+  local rs = range and range[1] or nil
+  local re = range and (range[2] or range[1]) or nil
+  for _, t in ipairs(doc and doc.threads or {}) do
+    if t.file == path then
+      local s, e = M.thread_range(t)
+      if s and e then
+        local overlaps = not rs or (e >= math.max(1, rs - 2) and s <= re + 2)
+        if overlaps then
+          by_line[e] = by_line[e] or {}
+          by_line[e][#by_line[e] + 1] = t
+          if e > s then
+            ranges[#ranges + 1] = { c = t, s = s, e = e }
+          end
+        end
+      elseif not rs then
+        unlined[#unlined + 1] = t
+      end
+    end
+  end
+  return by_line, ranges, unlined
+end
+
+--- Group prose and chunk summaries from the review matching `path` (and optional `[s, e]` range).
+---@param doc table|nil
+---@param path string
+---@param range? integer[]
+---@return { title?: string, body?: string, summary?: string }[]
+function M.prose_for_file(doc, path, range)
+  local out = {}
+  if not (doc and path) then
+    return out
+  end
+  local rs = range and range[1] or nil
+  local re = range and (range[2] or range[1]) or nil
+  local by_grp = {}
+  for _, sec in ipairs(doc.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file == path then
+          local cs = ch.lines and ch.lines[1] or nil
+          local ce = ch.lines and (ch.lines[2] or ch.lines[1]) or nil
+          local overlaps = (not rs) or not cs or (ce >= math.max(1, rs - 2) and cs <= re + 2)
+          if overlaps then
+            local gkey = (sec.id or '') .. '\0' .. (grp.id or grp.title or '')
+            local entry = by_grp[gkey]
+            if not entry then
+              entry = { title = grp.title, body = grp.body, summaries = {}, _seen = {} }
+              by_grp[gkey] = entry
+              out[#out + 1] = entry
+            end
+            if ch.summary and ch.summary ~= '' and ch.summary ~= grp.body and not entry._seen[ch.summary] then
+              entry._seen[ch.summary] = true
+              entry.summaries[#entry.summaries + 1] = ch.summary
+            end
+          end
+        end
+      end
+    end
+  end
+  local clean = {}
+  for _, e in ipairs(out) do
+    local has_body = e.body and vim.trim(e.body) ~= ''
+    local has_sum = #e.summaries > 0
+    if has_body or has_sum then
+      clean[#clean + 1] = {
+        title = e.title,
+        body = has_body and e.body or nil,
+        summaries = e.summaries,
+      }
+    end
+  end
+  return clean
+end
+
+--- Inline AI notes from all review chunks matching `path` (and optional `[s, e]` range).
+---@param doc table|nil
+---@param path string
+---@param range? integer[]
+---@return table[]
+function M.notes_for_file(doc, path, range)
+  local out, seen = {}, {}
+  if not (doc and path) then
+    return out
+  end
+  local rs = range and range[1] or nil
+  local re = range and (range[2] or range[1]) or nil
+  for _, sec in ipairs(doc.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file == path then
+          for _, n in ipairs(ch.notes or {}) do
+            if n.line and n.text and n.text ~= '' then
+              if not rs or (n.line >= rs and n.line <= re) then
+                local k = tostring(n.line) .. '\0' .. n.text
+                if not seen[k] then
+                  seen[k] = true
+                  out[#out + 1] = n
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+--- Threads covering `path:line` (exact line or range `[s, e]` containing `line`).
+function M.threads_at_line(doc, path, line)
+  local out = {}
+  for _, t in ipairs(doc and doc.threads or {}) do
+    if t.file == path then
+      local s, e = M.thread_range(t)
+      if s and e and line >= s and line <= e then
+        out[#out + 1] = t
+      end
+    end
+  end
+  return out
+end
+
+--- Threads belonging to any file/range in `sec` (or explicitly tagged `t.section == sec.id`).
+function M.section_threads(doc, sec)
+  local seen, out = {}, {}
+  local file_ranges = {}
+  for _, entry in ipairs(M.section_chunks(sec)) do
+    local ch = entry.chunk
+    file_ranges[ch.file] = file_ranges[ch.file] or {}
+    file_ranges[ch.file][#file_ranges[ch.file] + 1] = ch.lines
+  end
+  for _, t in ipairs(doc and doc.threads or {}) do
+    local hit = false
+    if t.section == sec.id then
+      hit = true
+    elseif t.file and file_ranges[t.file] then
+      local s, e = M.thread_range(t)
+      if not s then
+        hit = true
+      else
+        for _, r in ipairs(file_ranges[t.file]) do
+          if not r or (e >= math.max(1, r[1] - 2) and s <= (r[2] or r[1]) + 2) then
+            hit = true
+            break
+          end
+        end
+      end
+    end
+    if hit and not seen[t.id] then
+      seen[t.id] = true
+      out[#out + 1] = t
+    end
+  end
+  return out
+end
+
+--- Find which section index a thread belongs to (1-based, or nil).
+function M.section_of_thread(doc, t)
+  if not (doc and t) then
+    return nil
+  end
+  if t.section then
+    for si, sec in ipairs(doc.sections or {}) do
+      if sec.id == t.section then
+        return si
+      end
+    end
+  end
+  if t.file then
+    local s, e = M.thread_range(t)
+    for si, sec in ipairs(doc.sections or {}) do
+      for _, entry in ipairs(M.section_chunks(sec)) do
+        local ch = entry.chunk
+        if ch.file == t.file then
+          if not ch.lines or not s or (e >= math.max(1, ch.lines[1] - 2) and s <= (ch.lines[2] or ch.lines[1]) + 2) then
+            return si
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+function M.open_count(list)
+  local n = 0
+  for _, t in ipairs(list or {}) do
+    if (t.status or 'open') == 'open' then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+function M.section_stats(root, doc, sec)
+  local seen, files = {}, {}
+  local add, del, chunks = 0, 0, 0
+  for _, g in ipairs(sec.groups or {}) do
+    for _, c in ipairs(g.chunks or {}) do
+      chunks = chunks + 1
+      if not seen[c.file] then
+        seen[c.file] = true
+        files[#files + 1] = c.file
+      end
+      local a, d = M.chunk_stats(root, doc, c)
+      add, del = add + a, del + d
+    end
+  end
+  local ts = M.section_threads(doc, sec)
+  return {
+    chunks = chunks,
+    groups = #(sec.groups or {}),
+    files = files,
+    add = add,
+    del = del,
+    open_threads = M.open_count(ts),
+    prose_only = chunks == 0,
+  }
+end
+
+---------------------------------------------------------------- mutations
+
+--- Create a new thread (line/range-anchored OR general when `anchor` is nil/has no file) and save.
+---@param doc table
+---@param anchor? { file?: string, lines?: integer[], line?: integer, from?: string, to?: string, section?: string, group?: string }
+---@param text string
+---@param opts? { title?: string, label?: string }
+---@return table
+function M.add_thread(doc, anchor, text, opts)
+  opts = opts or {}
+  anchor = anchor or {}
+  doc.threads = doc.threads or {}
+  local max_id = 0
+  for _, t in ipairs(doc.threads) do
+    max_id = math.max(max_id, tonumber(t.id) or 0)
+  end
+  local s, e
+  if type(anchor.lines) == 'table' and anchor.lines[1] then
+    s = tonumber(anchor.lines[1])
+    e = tonumber(anchor.lines[2] or anchor.lines[1])
+  elseif anchor.line then
+    s = tonumber(anchor.line)
+    e = s
+  end
+  if s and e and e < s then
+    s, e = e, s
+  end
+  local t = {
+    id = max_id + 1,
+    status = 'open',
+    label = opts.label or (anchor.file and 'note' or 'question'),
+    title = opts.title,
+    file = anchor.file,
+    lines = s and { s, e } or nil,
+    from = anchor.from,
+    to = anchor.to or anchor.from,
+    section = anchor.section,
+    group = anchor.group,
+    messages = {
+      { author = 'you', text = text },
+    },
+  }
+  doc.threads[#doc.threads + 1] = t
+  M.save(doc)
+  return t
+end
+
+--- Append a reply to an existing thread and save.
+function M.reply_thread(doc, thread_id, text)
+  for _, t in ipairs(doc.threads or {}) do
+    if t.id == thread_id then
+      t.messages = t.messages or {}
+      t.messages[#t.messages + 1] = { author = 'you', text = text }
+      if t.status == 'resolved' then
+        t.status = 'open'
+      end
+      M.save(doc)
+      return true
+    end
+  end
+  return false
+end
+
+--- Edit an existing message inside a thread and save.
+function M.edit_message(doc, thread_id, msg_idx, text)
+  local t = M.thread_by_id(doc, thread_id)
+  if not (t and t.messages and t.messages[msg_idx]) then
+    return false
+  end
+  t.messages[msg_idx].text = text
+  M.save(doc)
+  return true
+end
+
+--- Delete a message inside a thread; if it was the last message, delete the whole thread.
+function M.delete_message(doc, thread_id, msg_idx)
+  for ti, t in ipairs(doc.threads or {}) do
+    if t.id == thread_id and t.messages and t.messages[msg_idx] then
+      local deleted = t.messages[msg_idx].text or ''
+      table.remove(t.messages, msg_idx)
+      local removed = false
+      if #t.messages == 0 then
+        table.remove(doc.threads, ti)
+        removed = true
+      end
+      M.save(doc)
+      return deleted, removed
+    end
+  end
+  return nil, false
+end
+
+--- Set a thread's label directly and save.
+function M.set_label(doc, thread_id, label)
+  local t = M.thread_by_id(doc, thread_id)
+  if not (t and label and label ~= '') then
+    return nil
+  end
+  t.label = label
+  M.save(doc)
+  return t.label
+end
+
+--- Toggle open/resolved (accepted) on a thread and save.
+function M.toggle_resolve(doc, thread_id)
+  for _, t in ipairs(doc.threads or {}) do
+    if t.id == thread_id then
+      t.status = (t.status == 'resolved') and 'open' or 'resolved'
+      M.save(doc)
+      return t.status
+    end
+  end
+  return nil
+end
+
+--- Toggle open/closed on the review itself and save.
+function M.toggle_status(doc)
+  if not doc then
+    return nil
+  end
+  doc.status = (doc.status == 'closed') and 'open' or 'closed'
+  M.save(doc)
+  return doc.status
+end
+
+--- Every file the review speaks of: its chunks', its threads' and the chunks attached to their messages.
+---@param doc table|nil
+---@return table<string, true>|nil
+function M.files(doc)
+  if not doc then
+    return nil
+  end
+  local set = {}
+  for _, sec in ipairs(doc.sections or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, ch in ipairs(grp.chunks or {}) do
+        if ch.file then
+          set[ch.file] = true
+        end
+      end
+    end
+  end
+  for _, th in ipairs(doc.threads or {}) do
+    if th.file then
+      set[th.file] = true
+    end
+    for _, msg in ipairs(th.messages or {}) do
+      for _, ch in ipairs(msg.chunks or {}) do
+        if ch.file then
+          set[ch.file] = true
+        end
+      end
+    end
+  end
+  return set
+end
+
+return M

@@ -120,22 +120,23 @@ local function rows_of(m, e, display, width, include_threads)
   if display == 'types' then
     require('seam.views.codetypes').draw(out, m, e, width)
   else
-    local batch = include_threads and st.batch and st.batch.tour and require 'seam.batch' or nil
-    local fo = batch and require('seam.screen_batch').fold_opts() or nil
-    if batch then
-      for _, pr in ipairs(batch.prose_banner_rows(st.batch.tour, path, { s, l }, width, fo.notes_folded)) do
+    local doc = include_threads and st.review and st.review.doc or nil
+    local rdraw = doc and require 'seam.review.draw'
+    local fo = doc and require('seam.review.screen').fold_opts() or nil
+    if doc then
+      for _, pr in ipairs(rdraw.prose_banner_rows(doc, path, { s, l }, width, fo.notes_folded)) do
         out[#out + 1] = pr
       end
     end
     local code_start = #out + 1
     code_view.lines(out, m, path, s, l, nodes, true)
-    if batch then
-      batch.splice_code_rows(out, code_start, path, st.batch.tour, {
+    if doc then
+      rdraw.splice_code_rows(out, code_start, path, doc, {
         width = width,
         indent = '      ',
         range = { s, l },
         show_notes = true,
-        notes = batch.notes_for_file(st.batch.tour, path, { s, l }),
+        notes = require('seam.review.doc').notes_for_file(doc, path, { s, l }),
         notes_folded = fo.notes_folded,
         fold_level = fo.fold_level,
         folded = fo.folded,
@@ -160,7 +161,7 @@ end
 
 -- opened from a review that is still active: L and H step through its parts
 local function in_review()
-  return st.code and st.code.from == 'batch' and require('seam.screen_batch').active_tour() ~= nil
+  return st.code and st.code.from == 'review' and require('seam.review.screen').active_doc() ~= nil
 end
 
 -- the review's part the code screen is on: the one it was opened on, else
@@ -170,7 +171,7 @@ local function cur_stop()
     return st.code.stop
   end
   local e = st.code.trail[1]
-  return e and require('seam.screen_batch').stop_at(e.path, e.line) or nil
+  return e and require('seam.review.screen').stop_at(e.path, e.line) or nil
 end
 
 local function heads(m, e)
@@ -180,9 +181,9 @@ local function heads(m, e)
   end
   if in_review() then
     local w = st.cwin and st.cwin.head and api.nvim_win_is_valid(st.cwin.head) and api.nvim_win_get_width(st.cwin.head) or vim.o.columns
-    require('seam.screen_batch').head_place(h, cur_stop(), w)
+    require('seam.review.screen').head_place(h, cur_stop(), w)
   else
-    require('seam.screen_batch').head_badge(h)
+    require('seam.review.screen').head_badge(h)
   end
   draw.put(st.obuf.head, { h })
   local c = row():add ' '
@@ -413,9 +414,9 @@ local function here()
 end
 
 --- The code screen on `e` (a function `{ kind = 'fn', id }` or a file
---- `{ kind = 'file', path }`), from the tree (or `opts.from == 'batch'`): a trail of one, `K` back.
+--- `{ kind = 'file', path }`), from the tree (or `opts.from == 'review'`): a trail of one, `K` back.
 ---@param e seam.CodeAt
----@param opts? { from?: 'tree'|'batch' }
+---@param opts? { from?: 'tree'|'review' }
 function M.open(e, opts)
   local m = index.model()
   if e.kind == 'fn' then
@@ -459,8 +460,8 @@ function M.back(count)
     if #st.code.trail == 0 then
       local from = st.code.from
       st.code = { trail = {}, display = st.code.display }
-      if from == 'batch' and st.batch then
-        return require('seam.screen_batch').show()
+      if from == 'review' and st.review then
+        return require('seam.review.screen').show()
       end
       return require('seam.screen_tree').show()
     end
@@ -669,7 +670,7 @@ function M.status()
     rg[#rg + 1] = 'D'
   end
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
-  if cur_meta.kind == 'thread' and cur_meta.comment_id then
+  if cur_meta.kind == 'thread' and cur_meta.thread_id then
     return hints.status(left, {
       { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } },
       { { ']t [t', 'next thread' }, 'K', 'q' },
@@ -685,15 +686,15 @@ function M.status()
   if pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
-  local sb = require 'seam.screen_batch'
+  local review = require 'seam.review.screen'
   local sg = { { 'gt', 'tree' }, '/', 'L', 'q' }
   if in_review() then
     table.remove(sg, 3)
     table.insert(rg, 1, { 'H L', 'part' })
   end
-  if sb.active_tour() then
+  if review.active_doc() then
     table.insert(sg, 1, { 'gr', 'review' })
-  elseif sb.open_reviews_count() > 0 then
+  elseif review.open_reviews_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
   end
   return hints.status(left, { rg, pg, sg }, rules)
@@ -742,9 +743,9 @@ local function code_keys(buf)
   vim.keymap.set('n', 'J', function()
     local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
     local meta = draw.meta(st.cbuf.code, cur)
-    if meta.kind == 'thread' and meta.comment_id then
+    if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
-      require('seam.screen_batch').open_thread(meta.comment_id, { return_to = 'code' })
+      require('seam.review.screen').open_thread(meta.thread_id, { return_to = 'code' })
       return
     end
     if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
@@ -755,14 +756,14 @@ local function code_keys(buf)
       M.go(t)
       return
     end
-    if st.batch and st.batch.tour then
+    if st.review and st.review.doc then
       local e = top()
       local line = meta.lnum or (meta.at and meta.at.line)
       if e and e.path and line then
-        local cs = require('seam.batch').comments_at_line(st.batch.tour, e.path, line)
+        local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
         if cs[1] then
           top().cursor = here()
-          require('seam.screen_batch').open_thread(cs[1].id, { return_to = 'code' })
+          require('seam.review.screen').open_thread(cs[1].id, { return_to = 'code' })
         end
       end
     end
@@ -770,22 +771,22 @@ local function code_keys(buf)
   vim.keymap.set('n', '<CR>', function()
     local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
     local meta = draw.meta(st.cbuf.code, cur)
-    if meta.kind == 'thread' and meta.comment_id then
+    if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
-      require('seam.screen_batch').open_thread(meta.comment_id, { return_to = 'code' })
+      require('seam.review.screen').open_thread(meta.thread_id, { return_to = 'code' })
       return
     end
     if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
       return
     end
-    if st.batch and st.batch.tour then
+    if st.review and st.review.doc then
       local e = top()
       local line = meta.lnum or (meta.at and meta.at.line)
       if e and e.path and line then
-        local cs = require('seam.batch').comments_at_line(st.batch.tour, e.path, line)
+        local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
         if cs[1] then
           top().cursor = here()
-          require('seam.screen_batch').open_thread(cs[1].id, { return_to = 'code' })
+          require('seam.review.screen').open_thread(cs[1].id, { return_to = 'code' })
         end
       end
     end
@@ -809,9 +810,9 @@ local function code_keys(buf)
     M.step_display(1)
   end, o(buf))
   vim.keymap.set('n', '<Tab>', function()
-    local sb = require 'seam.screen_batch'
+    local review = require 'seam.review.screen'
     local e = top()
-    if sb.active_tour() and sb.toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
+    if review.active_doc() and review.toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
       return
     end
     pane.step(1)()
@@ -847,14 +848,14 @@ local function code_keys(buf)
   end, o(buf))
   vim.keymap.set('n', 'L', function()
     if in_review() then
-      require('seam.screen_batch').step_stop(vim.v.count1, cur_stop())
+      require('seam.review.screen').step_stop(vim.v.count1, cur_stop())
     else
       S().open_lens()
     end
   end, o(buf))
   vim.keymap.set('n', 'H', function()
     if in_review() then
-      require('seam.screen_batch').step_stop(-vim.v.count1, cur_stop())
+      require('seam.review.screen').step_stop(-vim.v.count1, cur_stop())
     else
       vim.cmd('normal! ' .. vim.v.count1 .. 'H')
     end
@@ -865,27 +866,27 @@ local function code_keys(buf)
   vim.keymap.set('n', 'q', function()
     S().close()
   end, o(buf))
-  -- RX: Folder | Changes | Threads from the code screen too, on what it shows
-  local function rx_digit(d, f)
+  -- Tree | Changes | Threads from the code screen too, on what it shows
+  local function tab_key(d, f)
     vim.keymap.set('n', d, function()
-      if vim.v.count == 0 and st.batch and st.batch.tour then
+      if vim.v.count == 0 and st.review and st.review.doc then
         f(top() or {})
       else
         api.nvim_feedkeys(d, 'n', false)
       end
     end, o(buf))
   end
-  rx_digit('1', function(e)
+  tab_key('1', function(e)
     S().show(e.kind == 'fn' and e.id or e.path)
     pcall(function()
       require('seam.pane').flush()
     end)
   end)
-  rx_digit('2', function(e)
-    require('seam.screen_batch').rx_tab('changes', { kind = e.kind, id = e.id, path = e.path })
+  tab_key('2', function(e)
+    require('seam.review.screen').show_tab('changes', { kind = e.kind, id = e.id, path = e.path })
   end)
-  rx_digit('3', function(e)
-    require('seam.screen_batch').rx_tab('threads', { kind = e.kind, id = e.id, path = e.path })
+  tab_key('3', function(e)
+    require('seam.review.screen').show_tab('threads', { kind = e.kind, id = e.id, path = e.path })
   end)
   vim.keymap.set('n', 'gt', function()
     local e = top()
@@ -898,25 +899,25 @@ local function code_keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.screen_batch').reviews_dialog()
+    require('seam.review.screen').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
-    if st.batch and st.batch.tour then
-      require('seam.screen_batch').show()
+    if st.review and st.review.doc then
+      require('seam.review.screen').show()
     end
   end, o(buf))
-  local function active_batch()
-    return require('seam.screen_batch').active_tour()
+  local function active_doc()
+    return require('seam.review.screen').active_doc()
   end
 
   local function code_target()
-    local tour = active_batch()
+    local doc = active_doc()
     local e = top()
-    if not (tour and e and e.path) then
+    if not (doc and e and e.path) then
       return nil, nil, nil
     end
-    local sb = require 'seam.screen_batch'
-    local c, anchor, cur = sb.target_at(st.cwin.code, st.cbuf.code, e.path)
+    local review = require 'seam.review.screen'
+    local c, anchor, cur = review.target_at(st.cwin.code, st.cbuf.code, e.path)
     return c, anchor, cur
   end
 
@@ -925,14 +926,14 @@ local function code_keys(buf)
     if not (e and e.path) then
       return
     end
-    local sb = require 'seam.screen_batch'
-    sb.ensure_active_review(function()
-      local _, anchor, cur = sb.target_at(st.cwin.code, st.cbuf.code, e.path)
+    local review = require 'seam.review.screen'
+    review.ensure_active_review(function()
+      local _, anchor, cur = review.target_at(st.cwin.code, st.cbuf.code, e.path)
       if not anchor then
         vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
         return
       end
-      sb.compose_inline(st.cwin.code, st.cbuf.code, {
+      review.compose_inline(st.cwin.code, st.cbuf.code, {
         force_new = true,
         anchor = anchor,
         anchor_row = cur,
@@ -945,9 +946,9 @@ local function code_keys(buf)
       vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
       return
     end
-    require('seam.screen_batch').compose_inline(st.cwin.code, st.cbuf.code, {
+    require('seam.review.screen').compose_inline(st.cwin.code, st.cbuf.code, {
       force_new = false,
-      comment = c,
+      thread = c,
       anchor = anchor,
       anchor_row = cur,
     })
@@ -961,8 +962,8 @@ local function code_keys(buf)
     local v2 = vim.fn.line '.'
     local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
     api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    local sb = require 'seam.screen_batch'
-    sb.ensure_active_review(function()
+    local review = require 'seam.review.screen'
+    review.ensure_active_review(function()
       local file, min_l, max_l, buf_from, buf_to
       for l = r_start, r_end do
         local m = draw.meta(st.cbuf.code, l)
@@ -982,7 +983,7 @@ local function code_keys(buf)
         return
       end
       local fl = code.file(file).lines
-      sb.compose_inline(st.cwin.code, st.cbuf.code, {
+      review.compose_inline(st.cwin.code, st.cbuf.code, {
         force_new = true,
         anchor = {
           file = file,
@@ -996,16 +997,16 @@ local function code_keys(buf)
     end)
   end, o(buf))
   vim.keymap.set('n', 'e', function()
-    if not active_batch() then
+    if not active_doc() then
       return
     end
-    require('seam.screen_batch').edit_at(st.cwin.code, st.cbuf.code)
+    require('seam.review.screen').edit_at(st.cwin.code, st.cbuf.code)
   end, o(buf))
   vim.keymap.set('n', 'd', function()
-    if not active_batch() then
+    if not active_doc() then
       return
     end
-    require('seam.screen_batch').delete_at(st.cwin.code, st.cbuf.code)
+    require('seam.review.screen').delete_at(st.cwin.code, st.cbuf.code)
   end, o(buf))
   vim.keymap.set('n', 'a', function()
     local c = code_target()
@@ -1013,7 +1014,7 @@ local function code_keys(buf)
       vim.notify('seam: no thread on this line', vim.log.levels.INFO)
       return
     end
-    require('seam.screen_batch').resolve_thread(c.id)
+    require('seam.review.screen').resolve_thread(c.id)
   end, o(buf))
   vim.keymap.set('n', 't', function()
     local c = code_target()
@@ -1021,38 +1022,38 @@ local function code_keys(buf)
       vim.notify('seam: no thread on this line', vim.log.levels.INFO)
       return
     end
-    require('seam.screen_batch').pick_label(c.id)
+    require('seam.review.screen').pick_label(c.id)
   end, o(buf))
   vim.keymap.set('n', 'za', function()
-    if not active_batch() then
+    if not active_doc() then
       return
     end
     local e = top()
-    require('seam.screen_batch').toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
+    require('seam.review.screen').toggle_fold_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
-    if active_batch() then
-      require('seam.screen_batch').step_fold_level(1)
+    if active_doc() then
+      require('seam.review.screen').step_fold_level(1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zr', function()
-    if active_batch() then
-      require('seam.screen_batch').step_fold_level(-1)
+    if active_doc() then
+      require('seam.review.screen').step_fold_level(-1)
     end
   end, o(buf))
   vim.keymap.set('n', 'zM', function()
-    if active_batch() then
-      require('seam.screen_batch').set_fold_level(3)
+    if active_doc() then
+      require('seam.review.screen').set_fold_level(3)
     end
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
-    if active_batch() then
-      require('seam.screen_batch').set_fold_level(0)
+    if active_doc() then
+      require('seam.review.screen').set_fold_level(0)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
-    if active_batch() then
-      require('seam.screen_batch').toggle_notes_fold()
+    if active_doc() then
+      require('seam.review.screen').toggle_notes_fold()
     end
   end, o(buf))
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
@@ -1060,12 +1061,12 @@ local function code_keys(buf)
       local b = st.cbuf.code
       local n = api.nvim_buf_line_count(b)
       local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
-      local cur_cid = draw.meta(b, cur).comment_id
+      local cur_cid = draw.meta(b, cur).thread_id
       local i = cur + k[2]
       while i >= 1 and i <= n do
         local m = draw.meta(b, i)
-        if m.kind == 'thread' and m.comment_id ~= cur_cid then
-          while i > 1 and draw.meta(b, i - 1).comment_id == m.comment_id do
+        if m.kind == 'thread' and m.thread_id ~= cur_cid then
+          while i > 1 and draw.meta(b, i - 1).thread_id == m.thread_id do
             i = i - 1
           end
           api.nvim_win_set_cursor(st.cwin.code, { i, 0 })
