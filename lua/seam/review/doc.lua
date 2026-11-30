@@ -179,6 +179,12 @@ end
 --- Load a review JSON file (supports clean `.reviews/*.json` schema and legacy `.batches.json`).
 ---@param path string
 ---@return table|nil, string|nil
+-- what the file was when seam last read or wrote it: different now, someone else wrote it
+local function stamp(path)
+  local s = vim.uv.fs_stat(path)
+  return s and ('%d.%d:%d'):format(s.mtime.sec, s.mtime.nsec, s.size) or nil
+end
+
 function M.load(path)
   local ok, raw = pcall(vim.fn.readfile, path)
   if not ok or not raw then
@@ -216,7 +222,33 @@ function M.load(path)
   for i, t in ipairs(data.threads) do
     normalize_thread(t, i)
   end
+  data._stamp = stamp(path)
   return data, nil
+end
+
+--- The file read again into `doc` when it changed on disk since seam read or wrote it (an
+--- agent answering a thread), so what seam writes next goes on top of it, never over it.
+--- The table stays the one every screen holds.
+---@param doc table|nil
+---@return boolean changed
+function M.sync(doc)
+  if not (doc and doc._path) or stamp(doc._path) == doc._stamp then
+    return false
+  end
+  local fresh = M.load(doc._path)
+  if not fresh then
+    return false
+  end
+  local rev = (doc._rev or 0) + 1
+  for k in pairs(doc) do
+    doc[k] = nil
+  end
+  for k, v in pairs(fresh) do
+    doc[k] = v
+  end
+  doc._rev = rev
+  M.reset_cache()
+  return true
 end
 
 --- Save a review JSON back to disk in the clean normalized schema.
@@ -234,6 +266,7 @@ function M.save(doc)
   end
   local encoded = vim.json.encode(copy)
   local ok = pcall(vim.fn.writefile, { encoded }, doc._path)
+  doc._stamp = stamp(doc._path)
   return ok
 end
 
@@ -739,6 +772,7 @@ end
 ---@param opts? { title?: string, label?: string }
 ---@return table
 function M.add_thread(doc, anchor, text, opts)
+  M.sync(doc)
   opts = opts or {}
   anchor = anchor or {}
   doc.threads = doc.threads or {}
@@ -779,6 +813,7 @@ end
 
 --- Append a reply to an existing thread and save.
 function M.reply_thread(doc, thread_id, text)
+  M.sync(doc)
   for _, t in ipairs(doc.threads or {}) do
     if t.id == thread_id then
       t.messages = t.messages or {}
@@ -795,6 +830,7 @@ end
 
 --- Edit an existing message inside a thread and save.
 function M.edit_message(doc, thread_id, msg_idx, text)
+  M.sync(doc)
   local t = M.thread_by_id(doc, thread_id)
   if not (t and t.messages and t.messages[msg_idx]) then
     return false
@@ -806,6 +842,7 @@ end
 
 --- Delete a message inside a thread; if it was the last message, delete the whole thread.
 function M.delete_message(doc, thread_id, msg_idx)
+  M.sync(doc)
   for ti, t in ipairs(doc.threads or {}) do
     if t.id == thread_id and t.messages and t.messages[msg_idx] then
       local deleted = t.messages[msg_idx].text or ''
@@ -824,6 +861,7 @@ end
 
 --- Set a thread's label directly and save.
 function M.set_label(doc, thread_id, label)
+  M.sync(doc)
   local t = M.thread_by_id(doc, thread_id)
   if not (t and label and label ~= '') then
     return nil
@@ -835,6 +873,7 @@ end
 
 --- Toggle open/resolved (accepted) on a thread and save.
 function M.toggle_resolve(doc, thread_id)
+  M.sync(doc)
   for _, t in ipairs(doc.threads or {}) do
     if t.id == thread_id then
       t.status = (t.status == 'resolved') and 'open' or 'resolved'
@@ -847,6 +886,7 @@ end
 
 --- Toggle open/closed on the review itself and save.
 function M.toggle_status(doc)
+  M.sync(doc)
   if not doc then
     return nil
   end

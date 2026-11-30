@@ -15,10 +15,10 @@ function M.get(doc, m)
   if not (doc and doc.sections and m) then
     return nil
   end
-  if cache and cache.doc == doc and cache.graph == m.graph then
+  if cache and cache.doc == doc and cache.rev == doc._rev and cache.graph == m.graph then
     return cache
   end
-  local G = { doc = doc, graph = m.graph, goals = {}, byfile = {}, bydir = {} }
+  local G = { doc = doc, rev = doc._rev, graph = m.graph, goals = {}, byfile = {}, bydir = {} }
   for si, sec in ipairs(doc.sections) do
     local goal
     for gi, grp in ipairs(sec.groups or {}) do

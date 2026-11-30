@@ -1549,10 +1549,11 @@ the review's pane, the shared pane and the code screen; the review's heads
 carry key hints the other screens keep to the status line, and its `?` is
 not grouped as `KEYS.md` is. The left column is 54 columns under Changes
 and Threads and the tree's own width under Tree, so the split moves when
-the tab changes. The active review is read when it is chosen and not
-again, and each save writes seam's copy over the file, so an answer an
-agent wrote meanwhile is lost unless the review is cleared and chosen
-again first. No spec drives any of it yet: it is looked at with `make view`.
+the tab changes. The file has two writers, seam and an agent: seam reads
+it again when it changed on disk, before each save, on focus and when
+idle (`doc.sync`), so a save goes on top of what the agent wrote
+(`tests/review.lua`); two writes in the same instant are not guarded.
+No spec drives the screens yet: they are looked at with `make view`.
 
 **Where things live.** Beside the Code layout above, one line each from
 the module's own head:
@@ -1623,4 +1624,5 @@ lua/seam/
 - Members of a component's props, and Effect services and schemas.
 - Grouping Used by by member.
 - JavaScript without types, and languages other than TypeScript.
-- Anything written by an LLM.
+- Anything seam itself writes with an LLM. A review's words are its
+  file's own (Reviews).

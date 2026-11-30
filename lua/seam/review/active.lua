@@ -105,6 +105,15 @@ function M.refresh()
   end
 end
 
+--- The review read again when its file changed under seam (an agent answering), and the screen
+--- shown drawn again; not under an open composer, which the redraw would close.
+function M.sync()
+  local doc = M.doc()
+  if doc and not require('seam.review.compose').is_open() and rdoc.sync(doc) then
+    M.refresh()
+  end
+end
+
 --- Cached count of open reviews in `st.root` (refreshes at most every 2s or on mutation).
 ---@return integer
 function M.open_count()
@@ -178,6 +187,15 @@ function M.activate(doc)
     st.review.chunk_folds = {}
     st.review.shown_key = nil
   end
+  -- back in the editor, or idle: has the agent written to the file?
+  vim.api.nvim_create_autocmd({ 'FocusGained', 'CursorHold' }, {
+    group = vim.api.nvim_create_augroup('seam.review.sync', { clear = true }),
+    callback = function()
+      if st.tab and vim.api.nvim_get_current_tabpage() == st.tab then
+        M.sync()
+      end
+    end,
+  })
   M.refresh()
 end
 
@@ -265,6 +283,9 @@ function M.choose(path)
       st.diff = true
       S().ask_changes()
     end
+  else
+    -- the same review chosen again: what its file says now
+    rdoc.sync(st.review.doc)
   end
   if st.screen == 'review' and R().valid() then
     R().redraw(true, false)

@@ -321,7 +321,7 @@ A thread full-screen, and the pane beside the list:
 
 ### Writing threads
 
-In the review's pane, in the pane beside the tree and on the code screen, wherever the code is shown. A thread is saved to the review's file as it is sent, and an agent answers in the file. Seam reads the file when the review is chosen and not again: to see what was written since, clear the review and choose it again (`gr` `x`, `gr` `<CR>`). Until then anything saved here writes seam's copy over the file, what was added to it since lost.
+In the review's pane, in the pane beside the tree and on the code screen, wherever the code is shown. A thread is saved to the review's file as it is sent, and an agent answers in the file. Seam reads the file again when it has changed: before each thing it saves, when Neovim gets the focus back, when the cursor has been still a while, and when the review is chosen again. So what an agent wrote meanwhile is shown, and a save here goes on top of it.
 
 | Key | Does |
 |---|---|
