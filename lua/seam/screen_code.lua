@@ -18,10 +18,12 @@ local opening = require 'seam.opening'
 local pane = require 'seam.pane'
 local place = require 'seam.place'
 local st = require 'seam.state'
+local walk = require 'seam.walk'
 local M = {}
 
 local row = draw.row
 local ns = api.nvim_create_namespace 'seam.uses'
+local ns_stop = api.nvim_create_namespace 'seam.walk'
 -- the code's widest and narrowest, and the least the pane keeps
 -- the code's width at most, at least, and its share of the screen: the pane has 40% or more
 M.W, M.MIN, M.SHARE = 112, 60, 0.6
@@ -36,6 +38,9 @@ end
 ---@field id string|nil a function's node
 ---@field path string
 ---@field cursor integer[]|nil where the cursor was in the code when it was left: line, col, top
+---@field line integer|nil the source line the cursor goes to, when it has not been there
+---@field col integer|nil a walk's stop: the byte on that line of the name it is a use of, 0-based
+---@field used string|nil a walk's stop: that name, lit on its line
 
 --- Are the code screen's five windows there?
 ---@return boolean
@@ -170,29 +175,15 @@ local function width_of(rows)
   return math.min(math.max(M.MIN, w + 2), M.W, math.floor(vim.o.columns * M.SHARE))
 end
 
--- opened from a review that is still active: L and H step through its parts
-local function in_review()
-  return st.code and st.code.from == 'review' and active.doc() ~= nil
-end
-
--- the review's part the code screen is on: the one it was opened on, else
--- the chunk holding the first place on the trail
-local function cur_stop()
-  if st.code.stop then
-    return st.code.stop
-  end
-  local e = st.code.trail[1]
-  return e and require('seam.review.stops').at(e.path, e.line) or nil
-end
-
 local function heads(m, e)
   local h = row():add(' Seams', 'SeamLabel')
   for i, x in ipairs(st.code.trail) do
     h:add(' › ', 'SeamLabel'):add(label(m, x), i == #st.code.trail and 'SeamBold' or 'SeamText')
   end
-  if in_review() then
+  local on = walk.current()
+  if on then
     local w = st.cwin and st.cwin.head and api.nvim_win_is_valid(st.cwin.head) and api.nvim_win_get_width(st.cwin.head) or vim.o.columns
-    require('seam.review.stops').head(h, cur_stop(), w)
+    walk.head(h, on, w)
   else
     active.head_badge(h)
   end
@@ -368,6 +359,52 @@ local function layout()
   api.nvim_set_current_win(cw)
 end
 
+-- a walk's stop: where on its line the name it is a use of is, and the name as written
+-- there (a file may have its own for an import): where the index says, else where the line
+-- writes it
+local function stop_name(e)
+  local src = code.file(e.path).lines[e.line] or ''
+  if e.col then
+    local w = src:match('^[%a_$][%w_$]*', e.col + 1)
+    return w and e.col or nil, w
+  end
+  local at = src:find('%f[%w_$]' .. vim.pesc(e.used) .. '%f[^%w_$]')
+  return at and at - 1 or nil, e.used
+end
+
+-- a walk's stop lit: its line, and on it the name it is a use of, as a value's later uses are
+local function light_stop(e)
+  local buf = st.cbuf.code
+  api.nvim_buf_clear_namespace(buf, ns_stop, 0, -1)
+  local i = e.used and e.line and st.code.display == 'code' and M.row_of(e.line)
+  local meta = i and draw.meta(buf, i)
+  if not (meta and meta.start) then
+    return
+  end
+  api.nvim_buf_set_extmark(buf, ns_stop, i - 1, 0, { line_hl_group = 'SeamUseLine', priority = 85 })
+  local c, name = stop_name(e)
+  if c then
+    -- a lit line's background wins over that of a name on it, the cursor's line too: the
+    -- name is written over itself, in its colours
+    local over = { virt_text = { { name, 'SeamUseName' } }, virt_text_pos = 'overlay', hl_mode = 'combine' }
+    pcall(api.nvim_buf_set_extmark, buf, ns_stop, i - 1, meta.start + c, over)
+  end
+end
+
+-- a walk's stop: the cursor on the name it is a use of, its line a third of the way down
+-- the window, where the eye lands
+local function stop_cursor(e)
+  local l = M.row_of(e.line)
+  local meta = l and draw.meta(st.cbuf.code, l)
+  if not (meta and meta.start) then
+    return nil
+  end
+  local src = code.file(e.path).lines[e.line] or ''
+  local h = api.nvim_win_get_height(st.cwin.code)
+  local last = math.max(1, api.nvim_buf_line_count(st.cbuf.code) - h + 1)
+  return { l, meta.start + (stop_name(e) or #src:match '^%s*'), math.max(1, math.min(l - math.floor(h / 3), last)) }
+end
+
 -- the code for the place on top of the trail, the cursor where it was
 -- left, else on the function's name
 local function show()
@@ -394,7 +431,8 @@ local function show()
   draw.put(st.cbuf.code, rows)
   api.nvim_win_set_width(st.cwin.code, width)
   local w = st.cwin.code
-  local c = e.cursor
+  light_stop(e)
+  local c = e.cursor or (e.used and e.line and st.code.display == 'code' and stop_cursor(e)) or nil
   if not c then
     local node = e.kind == 'fn' and m.graph.nodes[e.id] or e.kind == 'type' and e.decl
     local l = (e.line and M.row_of(e.line)) or (node and M.row_of(math.max(1, node.line))) or M.row_of(st.code.s) or 1
@@ -427,7 +465,7 @@ end
 --- The code screen on `e` (a function `{ kind = 'fn', id }` or a file
 --- `{ kind = 'file', path }`), from the tree (or `opts.from == 'review'`): a trail of one, `K` back.
 ---@param e seam.CodeAt
----@param opts? { from?: 'tree'|'review' }
+---@param opts? { from?: 'tree'|'review', stop?: integer, walk?: seam.Walk } `stop` the review's part it is; `walk` one started on it (seam.walk)
 function M.open(e, opts)
   local m = index.model()
   if e.kind == 'fn' then
@@ -436,7 +474,34 @@ function M.open(e, opts)
   if not (st.cbuf and api.nvim_buf_is_valid(st.cbuf.code)) then
     M.init()
   end
-  st.code = { trail = { e }, display = st.code and st.code.display or 'code', from = opts and opts.from or nil, stop = opts and opts.stop or nil }
+  st.code = {
+    trail = { e },
+    -- a walk's stop is the code around a use
+    display = not (opts and opts.walk) and st.code and st.code.display or 'code',
+    from = opts and opts.from or nil,
+    stop = opts and opts.stop or nil,
+    walk = opts and opts.walk or nil,
+  }
+  show()
+end
+
+--- A walk's stop: `e` in place of what the trail holds from `depth` on, the place under it
+--- as it was left, for `K`.
+---@param e seam.CodeAt
+---@param depth integer
+function M.stop(e, depth)
+  local t = st.code.trail
+  if e.kind == 'fn' then
+    e.path = index.model().graph.nodes[e.id].path
+  end
+  if depth > #t then
+    top().cursor = here()
+  end
+  for i = #t, depth, -1 do
+    t[i] = nil
+  end
+  t[depth] = e
+  st.code.display = 'code'
   show()
 end
 
@@ -468,6 +533,7 @@ function M.back(count)
   end
   for _ = 1, count do
     table.remove(st.code.trail)
+    walk.trim()
     if #st.code.trail == 0 then
       local from = st.code.from
       st.code = { trail = {}, display = st.code.display }
@@ -586,6 +652,42 @@ local function j_target()
   end
 end
 
+-- what `gu` walks the uses of from a name in the code: a repo function, value or type
+local function used_by_name(m, e, n)
+  if not n then
+    return nil
+  elseif n.kind == 'call' and n.id then
+    return { kind = 'fn', id = n.id }
+  elseif n.kind == 'type' and n.decl then
+    -- the type the file imports under this name, where the repo has two of it
+    local ex = n.decl.path ~= e.path and require('seam.uses').at(m, e.path, n.line, n.col)
+    local d = ex and require('seam.types').KIND[ex.kind] and ex or n.decl
+    return { kind = 'type', name = d.name, path = d.path }
+  elseif n.kind == 'value' and n.at then
+    -- a value declared at the top of this file
+    local id = ('%s:%d:%s'):format(e.path, n.at.line, n.name)
+    return m.graph.nodes[id] and { kind = 'fn', id = id } or nil
+  end
+end
+
+--- `gu`: walk the uses of the name under the cursor when it is a repo function, value or
+--- type, else of the function or type the code is.
+function M.uses()
+  local e = top()
+  if not e then
+    return
+  end
+  pane.flush()
+  local n = st.code.n
+  local x = used_by_name(index.model(), e, n)
+  if not x and e.kind == 'fn' then
+    x = { kind = 'fn', id = e.id }
+  elseif not x and e.kind == 'type' then
+    x = { kind = 'type', name = e.name, path = e.path }
+  end
+  walk.uses(x, n and { path = e.path, line = n.line, col = n.col } or nil)
+end
+
 --- `<Esc>` in the pane: back to the code.
 function M.leave_pane()
   M.to_code()
@@ -605,6 +707,7 @@ function M.all_keys()
   if pane.inside() then
     return pane.all_keys 'code'
   end
+  local on = walk.current()
   return {
     {
       'The code',
@@ -612,7 +715,8 @@ function M.all_keys()
         { 'n N', 'the next and previous import: a name from another file' },
         { ']c [c', 'the next and previous change' },
         { 'J', 'the code screen on the function or file the name under the cursor is' },
-        { 'K', 'back to the very name you left from; 3K three back; from the first, the tree' },
+        { 'K <BS>', 'back to the very name you left from; 3K three back; from the first, the tree' },
+        { 'gu', 'walk the uses of the name under the cursor, else of what the code is' },
         { '+ -', 'in its types, open and close the type under the cursor' },
         { 'gs', 'the code, or its types' },
         { 'D', 'the diff on or off, here and in the pane, for the session' },
@@ -633,7 +737,7 @@ function M.all_keys()
         { 'gt', 'show this function or file in the tree' },
         { 'gr', 'the reviews: choose or clear the active one' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
-        in_review() and { 'L H', 'the next and previous part of the review; from the pane, L the lens' }
+        on and { 'L H', ('the next and previous %s; from the pane, L the lens'):format(on.one) }
           or { 'L', 'the lens: what seam shows, and the range of changes' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
@@ -698,9 +802,10 @@ function M.status()
     pg[#pg + 1] = '<M-j> <M-k>'
   end
   local sg = { { 'gt', 'tree' }, '/', 'L', 'q' }
-  if in_review() then
+  local on = walk.current()
+  if on then
     table.remove(sg, 3)
-    table.insert(rg, 1, { 'H L', 'part' })
+    table.insert(rg, 1, { 'H L', on.word })
   end
   if active.doc() then
     table.insert(sg, 1, { 'gr', 'review' })
@@ -801,9 +906,12 @@ local function code_keys(buf)
       end
     end
   end, o(buf))
-  vim.keymap.set('n', 'K', function()
-    M.back(vim.v.count1)
-  end, o(buf))
+  for _, k in ipairs { 'K', '<BS>' } do
+    vim.keymap.set('n', k, function()
+      M.back(vim.v.count1)
+    end, o(buf))
+  end
+  vim.keymap.set('n', 'gu', M.uses, o(buf))
   vim.keymap.set('n', 'n', function()
     M.next_import(1)
   end, o(buf))
@@ -856,17 +964,14 @@ local function code_keys(buf)
     })
   end, o(buf))
   vim.keymap.set('n', 'L', function()
-    if in_review() then
-      require('seam.review.stops').step(vim.v.count1, cur_stop())
-    else
+    if not walk.step(vim.v.count1) then
       S().open_lens()
     end
   end, o(buf))
   vim.keymap.set('n', 'H', function()
-    if in_review() then
-      require('seam.review.stops').step(-vim.v.count1, cur_stop())
-    else
-      vim.cmd('normal! ' .. vim.v.count1 .. 'H')
+    local n = vim.v.count1
+    if not walk.step(-n) then
+      vim.cmd('normal! ' .. n .. 'H')
     end
   end, o(buf))
   vim.keymap.set('n', '?', function()

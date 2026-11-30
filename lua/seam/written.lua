@@ -175,4 +175,60 @@ function M.type_in(path, name)
   end
 end
 
+-- what names a value or a type where it is used, as the index reads a file's uses
+local NAMES = { identifier = true, type_identifier = true, shorthand_property_identifier = true }
+
+-- the declaration or statement at the top of a file that holds `line`
+local function top_at(root, line)
+  local hit
+  for c in root:iter_children() do
+    local sr, _, er = c:range()
+    if sr <= line - 1 and line - 1 <= er then
+      hit = c
+    end
+  end
+  return hit
+end
+
+--- Each place `name` is written in the declaration at the top of `path` that holds `line`,
+--- in the order written: `col` 0-based.
+---@param path string
+---@param line integer
+---@param name string
+---@return { line: integer, col: integer }[]
+function M.named(path, line, name)
+  local out = {}
+  local root, src = code.tree(path)
+  local function walk(n)
+    if NAMES[n:type()] then
+      if text(n, src) == name then
+        local r, c = n:start()
+        out[#out + 1] = { line = r + 1, col = c }
+      end
+      return
+    end
+    for c in n:iter_children() do
+      walk(c)
+    end
+  end
+  local decl = root and top_at(root, line)
+  if decl then
+    walk(decl)
+  end
+  return out
+end
+
+--- The name of the declaration at the top of `path` that holds `line`, a type's or a
+--- function's; nil in none, and in a statement that declares no name.
+---@param path string
+---@param line integer
+---@return string|nil
+function M.holder(path, line)
+  local root, src = code.tree(path)
+  local c = root and top_at(root, line)
+  local d = c and c:type() == 'export_statement' and field(c, 'declaration') or c
+  local name = d and field(d, 'name')
+  return name and text(name, src) or nil
+end
+
 return M

@@ -1,4 +1,4 @@
-# make check: the formatting, here's, the types', the Types view's, the outline's, the names', what changed's, the Map's, the package lookups' and the targets' specs,
+# make check: the formatting, here's, the types', the Types view's, the outline's, the names', what changed's, the Map's, the uses', the package lookups' and the targets' specs,
 # then every screen driven through its keys on a real repo (SEAM_REPO, the
 # lab's excalidraw copy by default).
 STYLUA ?= $(HOME)/.local/share/nvim/mason/bin/stylua
@@ -20,6 +20,7 @@ spec:
 	nvim --headless --clean -l tests/names.lua
 	nvim --headless --clean -l tests/changes.lua
 	nvim --headless --clean -l tests/map.lua
+	nvim --headless --clean -l tests/uses.lua
 	nvim --headless --clean -l tests/lookup.lua
 	nvim --headless --clean -l tests/target.lua
 	nvim --headless --clean -l tests/held.lua

@@ -468,6 +468,19 @@ function M.goal_review()
   require('seam.review.screen').show()
 end
 
+--- `gu`: walk the uses of the row's function, value or type on the code screen, `K` there
+--- back to this row.
+function M.uses()
+  local x = st.ptype and st.ptype.row or M.at()
+  local used
+  if x and x.kind == 'fn' then
+    used = { kind = 'fn', id = x.id }
+  elseif x and x.kind == 'type' then
+    used = { kind = 'type', name = x.name, path = x.path }
+  end
+  require('seam.walk').uses(used)
+end
+
 -- every key of the screen, grouped as KEYS.md is, for `?`
 function M.all_keys()
   if pane.inside() then
@@ -486,6 +499,7 @@ function M.all_keys()
         { 'l', 'open it: a folder, a file, the calls' },
         { 'h', 'close it, or up a level' },
         { 'J', 'the code screen on it: a function, a type or a file' },
+        { 'gu', 'its uses, one after another on the code screen: a function, a value or a type' },
       },
     },
     {
@@ -702,6 +716,7 @@ local function tree_keys(buf)
       require('seam.screen_code').open { kind = 'file', path = x.path }
     end
   end, o(buf))
+  vim.keymap.set('n', 'gu', M.uses, o(buf))
   -- nothing above the tree, and no hover from another plugin's K
   vim.keymap.set('n', 'K', '<Nop>', o(buf))
 end

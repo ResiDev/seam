@@ -453,7 +453,11 @@ function M.pane(buf, win, m, x, sv, ctx, keep)
       vim.fn.winrestview(view)
     end)
   else
-    code.scroll_to(win, 1, 1)
+    -- a view with a row of its own to rest on: that row, in the middle of the pane, no
+    -- further down than its last rows need
+    local at = v and v.cursor and win and api.nvim_win_is_valid(win) and v.cursor(out)
+    local h = at and api.nvim_win_get_height(win)
+    code.scroll_to(win, at or 1, at and math.max(1, math.min(at - math.floor(h / 2), #out - h + 1)) or 1)
     if win and api.nvim_win_is_valid(win) then
       api.nvim_win_call(win, function()
         vim.fn.winrestview { leftcol = 0, col = 0 }

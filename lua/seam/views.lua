@@ -1,6 +1,6 @@
 -- The pane's views: beside the tree every view is a tab; on the code screen
 -- two, Code and Types, what is read most there, and the Map aside on its
--- key (on both screens). Which rows each
+-- key (on both screens); Uses while a walk of uses is on. Which rows each
 -- has something for, the displays it can be shown in, how it draws, and
 -- what is under its cursor, for the foot.
 -- `st.view` holds the tab chosen, the view aside shown, and each view's
@@ -13,6 +13,7 @@ local st = require 'seam.state'
 local map_view = require 'seam.views.map'
 local names_view = require 'seam.views.names'
 local types_view = require 'seam.views.types'
+local uses_view = require 'seam.views.uses'
 local M = {}
 
 ---@class seam.View
@@ -28,6 +29,7 @@ local M = {}
 ---@field under fun(win: integer, row: seam.ORow, m: table): table|nil what is under the cursor in the pane `win`, for the foot (seam.foot)
 ---@field label fun(): string|nil its name in the head, when not its name
 ---@field holds boolean|nil a buffer not seam's, shown itself in the pane (seam.views.held)
+---@field cursor (fun(rows: table[]): integer|nil)|nil the row the pane's cursor rests on when it is drawn, in place of its first
 
 ---@class seam.ViewCtx
 ---@field open table<string, boolean> the types opened in place for the row, by key (seam.typesview)
@@ -142,6 +144,16 @@ M.list = {
     under = function()
       return require('seam.map.keys').under()
     end,
+  },
+  {
+    -- there while a walk of uses is on the code screen, whatever the row
+    name = 'Uses',
+    tab = true,
+    displays = { 'uses' },
+    nowrap = true,
+    has = uses_view.has,
+    draw = uses_view.draw,
+    cursor = uses_view.cursor,
   },
   {
     name = held.NAME,

@@ -949,6 +949,20 @@ function gets its return after its parameters, as TypeScript's own hints do.
 (`queue.fail`), a value, a parameter, a field. Five pictures of the right
 side.
 
+7e. **Walking the uses** (`gu`, 2026-11-30). Where a function, a value or
+a type is used, one use after another on the code screen: the function the
+use sits in, the cursor on the name, `L` `H` to the next and the one
+before, `K` back to the very name it was asked from. One structure, a walk
+(`walk.lua`): a list of places, the stop shown, what the head says; a
+review's chunks are its other source (`review/stops.lua`), so the code
+screen steps both the same way. The uses are read off the index
+(`uses.lua`): a function's calls, one a call; the places another file
+names a value or a type, and the declarations of its own file, each place
+they write it found with treesitter; a type's makers and takers that do
+not write its name. While it is on, the pane has a tab more, Uses: every
+use by folder and file, the one shown lit. No mock was drawn first: the
+pictures are the ones the build was driven for.
+
 ### 8. What changed
 
 8a. **Choosing the base.** A float of branches and recent commits; or
@@ -1018,6 +1032,7 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `j` `k` | move |
 | `l` `h` | open and close a function's calls in the tree |
 | `J` `K` | the code screen on it, and back to the very row or name; `3K` three back; back to the tree is `K` until there |
+| `gu` | walk its uses on the code screen, a function's, a value's or a type's; `L` `H` the next and previous, `K` back |
 | `<Tab>` | the next view |
 | `<S-Tab>` | the next display of the pane's view |
 | `gs` | the code, or its types, on the code screen |
@@ -1411,7 +1426,10 @@ lua/seam/
   codetypes.lua     the types the code does not write: after a value's name, after a function's parameters; the code's types display
   pane.lua          the pane beside the tree and the code: drawing it, its keys, the foot following its cursor
   foot.lua          the foot: the name under the pane's cursor in full, beside the tree only, in every view; a function's signature and the line that calls it, a type's declaration as written, flat or in full (`=`), a package's type once looked up, a value's type the server says
-  screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K n N
+  screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K n N, a walk's stop
+  walk.lua          a walk on the code screen: the places L H step through, which it is on, its head, starting one with gu
+  uses.lua          where a function, a value or a type is used, as a walk's stops, from the index alone
+  views/uses.lua    the Uses view: a walk's uses by folder and file, the one shown lit
   views/names.lua   the Types view of a name in the code: a method's line, the type it is in, the types it names; a value's type the server says, where none is written
   types.lua         types as data: a hover to what a function takes and gives, each repo type's flow, a signature fitted to a row
   lens_panel.lua    the lens float and its keys
@@ -1447,6 +1465,7 @@ tests/
   typesview.lua     a function's line, the names that are types, the types opened in place laid out
   changes.lua       what changed: declarations compared, signature and body, files new and gone, uses at from, the hunks, the words, the layout folded
   map.lua           the Map's layouts on graphs written by hand: the facts, both ways, the flow, which groups close to fit
+  uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the lens hides, the head
   lookup.lua        package types: the package from a path, the declaration around a position, a hover's code and type, the call that made a value, a type's hover flat; for real on the trial excalidraw with node_modules, skipped without it or a server
   check_map.lua     the Map on a real repo: each display on a function, a file, a folder and a type, T on folder, its groups closed to fit, l opening one and h closing it
   check_changed.lua what changed on a real repo, in a git directory of its own that reads the repo's objects: the signs, gc, ]c [c, D's diff in Code and Types on both screens, the lens's range

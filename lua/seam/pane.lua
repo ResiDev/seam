@@ -351,6 +351,9 @@ function M.hints(back)
   end
   local x = M.subject()
   local row = require('seam.map.keys').hints()
+  if cur_meta.stop then
+    row[#row + 1] = { 'J', 'this use' }
+  end
   if cur_meta.kind == 'code' then
     row[#row + 1] = { 'c', 'thread' }
   end
@@ -390,20 +393,22 @@ function M.all_keys(back)
     seam[#seam + 1] = { 'K', 'back where you were, a count for more' }
   end
   vim.list_extend(seam, { { 'L', 'the lens: what seam shows, and the range of changes' }, { 'gf gd', 'that place in your own code' }, { 'q', 'close seam' } })
+  local own = {
+    { '+', 'open the type under the cursor, or a function as written; on ⋯ N more, the rest' },
+    { '-', 'close the one the cursor is in; on a place it showed, hide the rest again' },
+    { '=', 'the type at the foot as written, flat, or in full; the choice stays' },
+    { ']c [c', 'the next and previous change, with the diff on' },
+    { '<Tab>', st.screen == 'code' and 'Code or Types; from a view aside, back' or 'the next tab' },
+    { 'gm', 'the Map, and back' },
+    { '<S-Tab>', 'the next display' },
+    { 'D', 'the diff on or off, both sides, for the session' },
+    { 'gu', 'walk the uses of what the pane is on, as from the left' },
+  }
+  if require('seam.walk').listed() then
+    own[#own + 1] = { 'J <CR>', 'in Uses, the code on the use under the cursor' }
+  end
   return {
-    {
-      'The pane',
-      {
-        { '+', 'open the type under the cursor, or a function as written; on ⋯ N more, the rest' },
-        { '-', 'close the one the cursor is in; on a place it showed, hide the rest again' },
-        { '=', 'the type at the foot as written, flat, or in full; the choice stays' },
-        { ']c [c', 'the next and previous change, with the diff on' },
-        { '<Tab>', st.screen == 'code' and 'Code or Types; from a view aside, back' or 'the next tab' },
-        { 'gm', 'the Map, and back' },
-        { '<S-Tab>', 'the next display' },
-        { 'D', 'the diff on or off, both sides, for the session' },
-      },
-    },
+    { 'The pane', own },
     {
       'The Map',
       {
@@ -490,6 +495,8 @@ function M.keys(buf)
         if m.kind == 'thread' and m.thread_id then
           require('seam.review.nav').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
           return
+        elseif m.stop then
+          return require('seam.walk').go(m.stop)
         end
       end
       if not mk.key(k) and (k == 'l' or k == 'h') then
@@ -505,7 +512,12 @@ function M.keys(buf)
     local m = cur and draw.meta(st.obuf.pane, cur) or {}
     if m.kind == 'thread' and m.thread_id then
       require('seam.review.nav').open_thread(m.thread_id, { return_to = st.screen == 'code' and 'code' or 'tree' })
+    elseif m.stop then
+      require('seam.walk').go(m.stop)
     end
+  end, o(buf))
+  vim.keymap.set('n', 'gu', function()
+    screen().uses()
   end, o(buf))
   -- the digits stay counts in the pane
   arrange.keys(buf, { tabs = false })

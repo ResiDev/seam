@@ -1,5 +1,5 @@
 -- The review's chunks as the stops the code screen steps through with `L` `H`, in the order the
--- review reads; the code screen opened on one, and where it is said in its head.
+-- review reads: one source of a walk (seam.walk), and the code screen opened on one.
 local api = vim.api
 local active = require 'seam.review.active'
 local draw = require 'seam.draw'
@@ -144,52 +144,44 @@ function M.open(i)
   M.open_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, i)
 end
 
---- `L` `H` on the code screen in a review: the next or previous stop.
----@param d integer
----@param from integer|nil the stop the code screen is on
-function M.step(d, from)
-  local n = #M.list()
-  if n == 0 then
-    return
+--- The review as a walk (seam.walk), while the code screen was opened from it and it is the
+--- active one: its chunks the stops, read off it as it is now, on the stop the code screen
+--- was opened on, else the chunk holding the first place on its trail.
+---@return seam.Walk|nil
+function M.walk()
+  local c, doc = st.code, active.doc()
+  if not (c and c.from == 'review' and doc) then
+    return nil
   end
-  local i = from and (from + d) or (d > 0 and 1 or n)
-  if i < 1 or i > n then
-    vim.api.nvim_echo({ { d > 0 and 'seam: the last part of the review' or 'seam: the first part of the review', 'SeamDim' } }, false, {})
-    return
+  local stops = {}
+  for i, sp in ipairs(M.list()) do
+    local ch = sp.chunk
+    stops[i] = {
+      place = { path = ch.file, line = ch.lines and ch.lines[1] or 1, end_line = ch.lines and ch.lines[2] or nil, chunk = sp.key },
+      label = ch.label or rdoc.basename(ch.file),
+      over = {
+        { mark = '§' .. sp.si .. ' ', text = sp.sec.title or '', hl = 'SeamBold' },
+        { mark = sp.code_gi .. '. ', text = sp.group.title or '', hl = 'SeamText' },
+      },
+    }
   end
-  M.open(i)
+  local e = c.trail[1]
+  return {
+    kind = 'review',
+    of = trunc(doc.title or 'Review', 28),
+    badge = '● ',
+    word = 'part',
+    one = 'part of the review',
+    stops = stops,
+    at = c.stop or (e and M.at(e.path, e.line)) or nil,
+  }
 end
 
---- Where the code screen is in the review, on the head `r`:
---- `● title  ›  § 2 section  ›  1. group  ›  chunk   3/12`.
----@param r table
----@param i integer|nil the stop
----@param width integer
-function M.head(r, i, width)
-  local doc = active.doc()
-  if not doc then
-    return
-  end
-  local stops = M.list()
-  local sp = i and stops[i]
-  r:add('   │   ', 'SeamSep')
-  r:add('● ', 'SeamTitle')
-  r:add(trunc(doc.title or 'Review', 28), 'SeamText')
-  if not sp then
-    r:add(('   %d parts'):format(#stops), 'SeamDim')
-    r:add('   L first', 'SeamDim')
-    return
-  end
-  local room = math.max(16, math.floor((width - r.w - 24) / 3))
-  r:add('  ›  ', 'SeamSep')
-  r:add('§' .. sp.si .. ' ', 'SeamTitle')
-  r:add(trunc(sp.sec.title or '', room), 'SeamBold')
-  r:add('  ›  ', 'SeamSep')
-  r:add(sp.code_gi .. '. ', 'SeamTitle')
-  r:add(trunc(sp.group.title or '', room), 'SeamText')
-  r:add('  ›  ', 'SeamSep')
-  r:add(trunc(sp.chunk.label or rdoc.basename(sp.chunk.file), room), 'SeamName')
-  r:add(('   %d/%d'):format(i, #stops), 'SeamRange')
+--- The walk's stop `i` on the code screen.
+---@param _ seam.Walk
+---@param i integer
+function M.show(_, i)
+  M.open(i)
 end
 
 return M
