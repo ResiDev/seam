@@ -4,6 +4,7 @@
 -- are seam.screen's.
 local api = vim.api
 local changes = require 'seam.changes'
+local goals = require 'seam.goals'
 local graph = require 'seam.graph'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
@@ -97,6 +98,15 @@ local function moved()
   if st.ptype and api.nvim_win_get_cursor(st.owin.tree)[1] ~= st.ptype.at then
     st.ptype = nil
   end
+  -- a lit row hides 'cursorline': the cursor's line drawn over it, brighter on a lit row
+  M.gns = M.gns or api.nvim_create_namespace 'seam.goalcursor'
+  api.nvim_buf_clear_namespace(st.obuf.tree, M.gns, 0, -1)
+  if goals.sel() and x then
+    local gm = index.model()
+    local lit = goals.lit(goals.of(goals.data(gm), gm, x)) and (x.kind ~= 'dir' or not x.open)
+    local ln = api.nvim_win_get_cursor(st.owin.tree)[1] - 1
+    pcall(api.nvim_buf_set_extmark, st.obuf.tree, M.gns, ln, 0, { line_hl_group = lit and 'SeamGoalLitCur' or 'CursorLine', priority = 95 })
+  end
   local key = st.ptype and st.ptype.row.key or x and x.key or ''
   if st.oshown ~= key then
     st.oshown = key
@@ -123,6 +133,17 @@ function M.redraw(keep)
   end
   local m, o = index.model(), st.outline
   st.orows = signs.decorate(m, outline.rows(m, o), o.only_changed, o.shows)
+  -- only this goal: its rows and the folders over them
+  local G, gsel = goals.data(m), goals.sel()
+  if G and gsel and gsel.only then
+    local keep = {}
+    for _, x in ipairs(st.orows) do
+      if goals.within(goals.of(G, m, x)) then
+        keep[#keep + 1] = x
+      end
+    end
+    st.orows = keep
+  end
   local w = st.owin.tree
   st.drawing = true
   if api.nvim_win_get_width(w) ~= odraw.width(o) then
@@ -149,6 +170,11 @@ end
 function M.show(target)
   st.outline = st.outline or outline.new()
   st.view = st.view or views.new()
+  -- from a review's screen with a goal lit (`]g`): the goal lit is now the section left
+  local b = st.batch
+  if goals.sel() and st.screen == 'batch' and b and b.tour and b.level ~= 'home' and goals.from_section(index.model(), b.sec_idx) then
+    goals.open(index.model(), st.outline)
+  end
   layout()
   local found = target and outline.reveal(index.model(), st.outline, target)
   M.redraw(not found)
@@ -309,6 +335,97 @@ function M.search(query, on)
   }
 end
 
+-- rx-folder-lit: the selection shown: its folders and files open, the cursor on its first row
+local function goal_show()
+  local m, o = index.model(), st.outline
+  local G = goals.data(m)
+  goals.open(m, o)
+  local rows = outline.rows(m, o)
+  for i, x in ipairs(rows) do
+    if x.kind ~= 'dir' and goals.lit(goals.of(G, m, x)) then
+      local nx = rows[i + 1]
+      -- a file's first function of the goal rather than the file
+      if not (x.kind == 'file' and nx and nx.depth > x.depth and goals.lit(goals.of(G, m, nx))) then
+        o.cursor = x.key
+        break
+      end
+    end
+  end
+  M.redraw(false)
+end
+
+--- `]g` `[g`: the next goal, or the one before; `]G` `[G` (`sub`): the
+--- next claim, on into the next goal.
+function M.goal_step(d, sub)
+  local G = goals.data(index.model())
+  if not (G and #G.goals > 0) then
+    return
+  end
+  local cur = goals.sel()
+  local ng = #G.goals
+  if not cur then
+    goals.select(1, sub and 1 or nil)
+  elseif not sub then
+    goals.select((cur.n - 1 + d) % ng + 1, nil)
+  else
+    local n, g = cur.n, cur.g and cur.g + d or (d > 0 and 1 or 0)
+    if g < 1 then
+      n = (n - 2) % ng + 1
+      g = #G.goals[n].groups
+    elseif g > #G.goals[n].groups then
+      n = n % ng + 1
+      g = 1
+    end
+    goals.select(n, g)
+  end
+  goal_show()
+end
+
+--- `<Esc>`: no goal selected, every row as it was.
+function M.goal_clear()
+  if goals.sel() then
+    goals.clear()
+    M.redraw(true)
+  end
+end
+
+--- `go`: only the selected goal's rows, and back.
+function M.goal_only()
+  local cur = goals.sel()
+  if not cur then
+    M.goal_step(1)
+    cur = goals.sel()
+    if not cur then
+      return
+    end
+  end
+  cur.only = not cur.only or nil
+  M.redraw(false)
+end
+
+--- `<CR>`: the review on this row's chunk, in its section.
+function M.goal_review()
+  local m = index.model()
+  local es = goals.of(goals.data(m), m, (M.at()))
+  local b = st.batch
+  if not (es and b) then
+    return
+  end
+  local en = es[1]
+  for _, e in ipairs(es) do
+    if goals.lit { e } then
+      en = e
+      break
+    end
+  end
+  b.level = 'section'
+  b.tab = 'changes'
+  b.sec_idx = en.si
+  b.want_key = en.key
+  b.shown_key = nil
+  require('seam.screen_batch').show()
+end
+
 -- every key of the screen, grouped as KEYS.md is, for `?`
 function M.all_keys()
   if pane.inside() then
@@ -353,6 +470,16 @@ function M.all_keys()
         { ']c [c', 'the next and previous change' },
       },
     },
+    {
+      'The review on the tree (experiment)',
+      {
+        { ']g [g', 'the next and previous goal lit: its rows shown, the rest dim' },
+        { ']G [G', 'the next and previous claim of the goals' },
+        { 'go', "only the goal's rows, and back" },
+        { '<Esc>', 'no goal lit' },
+        { '<CR>', "the review on this row's chunk" },
+      },
+    },
     { 'Seam', seam },
   }
 end
@@ -390,6 +517,10 @@ function M.status()
   end
   if st.outline.only_changed then
     left = 'only what changed   ' .. left
+  end
+  local G, gsel = goals.data(m), goals.sel()
+  if G and gsel and gsel.only then
+    left = 'only goal ' .. gsel.n .. '   ' .. left
   end
   left = pane.said(left)
   local rules = st.lens and #st.lens.rules or 0
@@ -435,9 +566,20 @@ function M.status()
   end
   local sb = require 'seam.screen_batch'
   if sb.active_tour() then
-    table.insert(seam, #seam, { 'gr/gR', 'review' })
-  elseif sb.open_reviews_count() > 0 then
-    table.insert(seam, #seam, { 'gr', 'reviews' })
+    table.insert(seam, #seam, { '2 3', 'tabs' })
+  end
+  table.insert(seam, #seam, { 'gr', 'reviews' })
+  if G and #G.goals > 0 then
+    local gk = { { ']g [g', 'goal' } }
+    if gsel then
+      gk[#gk + 1] = { ']G [G', 'claim' }
+      gk[#gk + 1] = { 'go', gsel.only and 'all rows' or 'only goal' }
+      gk[#gk + 1] = { '<Esc>', 'no goal' }
+    end
+    if goals.of(G, m, x) then
+      gk[#gk + 1] = { '<CR>', 'review' }
+    end
+    return hints.status(left, { gk, row, pgroup, seam }, rules)
   end
   return hints.status(left, { row, pgroup, seam }, rules)
 end
@@ -479,12 +621,30 @@ local function tree_keys(buf)
     M.redraw(true)
     S().ask_changes()
   end, o(buf))
+  -- RX: Folder | Changes | Threads, this screen being Folder
+  -- with no review the digits are counts, as ever
+  local function rx_digit(d, f)
+    vim.keymap.set('n', d, function()
+      if vim.v.count == 0 and st.batch and st.batch.tour then
+        f()
+      else
+        api.nvim_feedkeys(d, 'n', false)
+      end
+    end, o(buf))
+  end
+  rx_digit('1', function() end)
+  rx_digit('2', function()
+    require('seam.screen_batch').rx_tab('changes', (M.at()))
+  end)
+  rx_digit('3', function()
+    require('seam.screen_batch').rx_tab('threads', (M.at()))
+  end)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
   vim.keymap.set('n', 'gr', function()
     require('seam.screen_batch').open_from_seam 'tree'
   end, o(buf))
   vim.keymap.set('n', 'gR', function()
-    require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })
+    require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
     require('seam.screen_batch').open_from_seam 'tree'
@@ -492,6 +652,21 @@ local function tree_keys(buf)
   vim.keymap.set('n', 'T', function()
     require('seam.map.keys').key 'T'
   end, o(buf))
+  vim.keymap.set('n', ']g', function()
+    M.goal_step(1)
+  end, o(buf))
+  vim.keymap.set('n', '[g', function()
+    M.goal_step(-1)
+  end, o(buf))
+  vim.keymap.set('n', ']G', function()
+    M.goal_step(1, true)
+  end, o(buf))
+  vim.keymap.set('n', '[G', function()
+    M.goal_step(-1, true)
+  end, o(buf))
+  vim.keymap.set('n', 'go', M.goal_only, o(buf))
+  vim.keymap.set('n', '<Esc>', M.goal_clear, o(buf))
+  vim.keymap.set('n', '<CR>', M.goal_review, o(buf))
   vim.keymap.set('n', ']c', function()
     M.next_change(1)
   end, o(buf))

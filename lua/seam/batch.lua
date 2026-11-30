@@ -615,7 +615,7 @@ function M.prose_for_file(tour, path, range)
         if ch.file == path then
           local cs = ch.lines and ch.lines[1] or nil
           local ce = ch.lines and (ch.lines[2] or ch.lines[1]) or nil
-          local overlaps = (not rs) or (not cs) or (ce >= math.max(1, rs - 2) and cs <= re + 2)
+          local overlaps = (not rs) or not cs or (ce >= math.max(1, rs - 2) and cs <= re + 2)
           if overlaps then
             local gkey = (sec.id or '') .. '\0' .. (grp.id or grp.title or '')
             local entry = by_grp[gkey]
@@ -1189,7 +1189,7 @@ function M.resolve_ref(tok, m, tour)
       for _, p in ipairs(idx.by_base[clean]) do
         matches[#matches + 1] = { kind = 'file', path = p, line = line }
       end
-    elseif st.root and (clean:find('%.', 1, true) or clean:find('/', 1, true)) and not clean:find('^[/%.]') then
+    elseif st.root and (clean:find('%.', 1, true) or clean:find('/', 1, true)) and not clean:find '^[/%.]' then
       local stat = vim.uv.fs_stat(st.root .. '/' .. clean)
       if stat and stat.type == 'file' then
         matches[#matches + 1] = { kind = 'file', path = clean, line = line }
@@ -1199,9 +1199,7 @@ function M.resolve_ref(tok, m, tour)
 
   -- 2. Symbol / component / type reference: `useShelf()`, `<ScreenLoading>`, `<ScreenLoading />`, `Shelf`
   if #matches == 0 then
-    local sym = tok:match '^<([%a_$][%w_$]*)%s*/?>$'
-      or tok:match '^([%a_$][%w_$]*)%(%s*%)$'
-      or tok:match '^([%a_$][%w_$]*)$'
+    local sym = tok:match '^<([%a_$][%w_$]*)%s*/?>$' or tok:match '^([%a_$][%w_$]*)%(%s*%)$' or tok:match '^([%a_$][%w_$]*)$'
     if sym and #sym >= 2 and idx.by_name[sym] then
       for _, t in ipairs(idx.by_name[sym]) do
         matches[#matches + 1] = t

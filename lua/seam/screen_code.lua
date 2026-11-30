@@ -865,6 +865,28 @@ local function code_keys(buf)
   vim.keymap.set('n', 'q', function()
     S().close()
   end, o(buf))
+  -- RX: Folder | Changes | Threads from the code screen too, on what it shows
+  local function rx_digit(d, f)
+    vim.keymap.set('n', d, function()
+      if vim.v.count == 0 and st.batch and st.batch.tour then
+        f(top() or {})
+      else
+        api.nvim_feedkeys(d, 'n', false)
+      end
+    end, o(buf))
+  end
+  rx_digit('1', function(e)
+    S().show(e.kind == 'fn' and e.id or e.path)
+    pcall(function()
+      require('seam.pane').flush()
+    end)
+  end)
+  rx_digit('2', function(e)
+    require('seam.screen_batch').rx_tab('changes', { kind = e.kind, id = e.id, path = e.path })
+  end)
+  rx_digit('3', function(e)
+    require('seam.screen_batch').rx_tab('threads', { kind = e.kind, id = e.id, path = e.path })
+  end)
   vim.keymap.set('n', 'gt', function()
     local e = top()
     if e and e.kind == 'fn' and e.id then
@@ -879,7 +901,7 @@ local function code_keys(buf)
     require('seam.screen_batch').open_from_seam 'code'
   end, o(buf))
   vim.keymap.set('n', 'gR', function()
-    require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })
+    require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
     if st.batch and st.batch.tour then

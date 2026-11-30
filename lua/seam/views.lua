@@ -201,7 +201,8 @@ end
 ---@param v seam.View
 ---@return boolean
 function M.is_tab(v)
-  return v.tab == true or st.screen ~= 'code'
+  -- RX: the Map a tab on the code screen too
+  return true
 end
 
 --- The view shown for `row` and its display: the view aside when the row

@@ -279,6 +279,10 @@ local function names_display(x, m, ctx, top, bottom, centre)
   end
   local w = ctx.width - 2
   local cw = api.nvim_strwidth(centre[1][1])
+  -- RX: a pane too narrow for both sides whole beside the row: the row's flow down, names only
+  if need(left) + need(right) > w - cw - 12 then
+    return nil
+  end
   local rl, rr = both.rooms(need(left), need(right), w, cw)
   local L = both.side(left, rl, { budget = budget(ctx), open = s.open, side = 'left' })
   local R = both.side(right, rr, { budget = budget(ctx), open = s.open, side = 'right' })
@@ -309,7 +313,7 @@ local NAMES = 3
 
 --- folder and type: the row's calls above, gathered under a folder or the
 --- type each gives, the row, its callers below gathered the same way.
-local function flow_display(x, m, ctx, C, by, top, bottom, centre_name)
+local function flow_display(x, m, ctx, C, by, top, bottom, centre_name, bare)
   local flow = require 'seam.map.flow'
   local s = M.state(x)
   local home = home_of(x, m)
@@ -326,10 +330,16 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name)
     return { data.label(m.graph.nodes[e.id]), e.dim and 'SeamLabel' or 'SeamMapFn', { kind = 'fn', id = e.id, at = e.at } }
   end
   local function takes(e)
+    if bare then
+      return {}
+    end
     local t = sig(e.id)
     return t and tsegs('(' .. t .. ')', true, nil, m.graph.nodes[e.id].path) or {}
   end
   local function gives(e)
+    if bare then
+      return {}
+    end
     local _, g = sig(e.id)
     if not g then
       return {}
@@ -443,7 +453,9 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name)
     return res
   end
   local centre
-  if fn then
+  if fn and bare then
+    centre = { segs = { { centre_name, 'SeamMapFnBold' } }, from = 1 }
+  elseif fn then
     local t, g = sig(x.id)
     local segs = {}
     if t then
@@ -610,7 +622,7 @@ function M.draw(out, x, m, display, ctx)
   local rows
   if display == 'folder' and not M.types_on() then
     local hl = x.kind == 'fn' and 'SeamMapFnBold' or x.kind == 'type' and 'SeamTypeBold' or 'SeamBold'
-    rows = names_display(x, m, ctx, top, bottom, { { label, hl } })
+    rows = names_display(x, m, ctx, top, bottom, { { label, hl } }) or flow_display(x, m, ctx, nil, 'folder', top, bottom, label, true)
   else
     local C = types_view.context(m, ctx, x.kind == 'dir' and dir_of(x) or x.path)
     rows = flow_display(x, m, ctx, C, display == 'type' and 'type' or 'folder', top, bottom, label)

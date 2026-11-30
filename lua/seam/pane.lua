@@ -340,9 +340,10 @@ function M.hints(back)
   local w = M.wins()
   local cur_meta = (w and api.nvim_win_is_valid(w.pane)) and draw.meta(st.obuf.pane, api.nvim_win_get_cursor(w.pane)[1]) or {}
   if cur_meta.kind == 'thread' and cur_meta.comment_id then
-    return { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } },
-      { { ']t [t', 'thread' }, { 'gr', 'review' } },
-      { { '<Esc>', back }, 'q' }
+    return { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } }, {
+      { ']t [t', 'thread' },
+      { 'gr', 'review' },
+    }, { { '<Esc>', back }, 'q' }
   end
   local x = M.subject()
   local row = require('seam.map.keys').hints()
@@ -520,7 +521,7 @@ function M.keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gR', function()
-    require('seam.screen_batch').pick_review(nil, { allow_none = true, allow_home = true, title = ' Active review ' })
+    require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'c', function()
     local w = M.wins()

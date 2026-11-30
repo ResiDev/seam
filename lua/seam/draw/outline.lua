@@ -105,7 +105,10 @@ end
 function M.range(r)
   local g = changes.range()
   if not changes.is_default(g) then
-    r:add('   changes ', 'SeamLabel'):add(g.from, 'SeamRange'):add(' → ', 'SeamLabel'):add('now', 'SeamRange')
+    r:add('   changes ', 'SeamLabel')
+      :add((#g.from == 40 and g.from:match '^%x+$') and g.from:sub(1, 7) or g.from, 'SeamRange')
+      :add(' → ', 'SeamLabel')
+      :add('now', 'SeamRange')
   end
   return r
 end
@@ -145,7 +148,21 @@ end
 ---@param o seam.Outline
 ---@return string
 function M.titles(o)
-  local bar, w = '', 0
+  local goals = require 'seam.goals'
+  local G, sel = goals.data(index.model()), goals.sel()
+  local goal = G and sel and G.goals[sel.n]
+  if goal then
+    local claim = sel.g and goal.groups[sel.g]
+    local num = (' %d/%d'):format(goal.n, #G.goals) .. (claim and (' › %d/%d'):format(claim.g, #goal.groups) or '')
+    -- the tabs stay ahead of the goal lit; its title in full is in the pane's head
+    local tb, tw = require('seam.screen_batch').tabs_bar('folder', false)
+    local room = M.width(o) - tw - api.nvim_strwidth(num) - 4
+    local title = room > 6 and trunc(claim and claim.title or goal.title, room) or ''
+    return tb .. ' %#SeamGoalNum#' .. num .. '  %#SeamBold#' .. title:gsub('%%', '%%%%')
+  end
+  -- RX: Folder | Changes | Threads ahead of the tree's own keys, the two of a review dim until
+  -- one is chosen
+  local bar, w = require('seam.screen_batch').tabs_bar('folder', M.counted(o))
   local function key(k, gap, on, lit)
     bar = bar .. '%#SeamLabel#' .. gap .. (on and (lit or '%#SeamKey#') or '%#SeamDim#') .. k
     w = w + #gap + #k
@@ -196,11 +213,37 @@ function M.rows(buf, m, o, rows)
   local lit, dim = o.order == 'used' and 'SeamBold' or 'SeamLabel', o.order == 'calls' and 'SeamBold' or 'SeamLabel'
   local st = require 'seam.state'
   local tcounts = (st.batch and st.batch.tour) and require('seam.batch').open_counts_for_tree(st.batch.tour, m) or nil
+  local goals = require 'seam.goals'
+  local G, sel = goals.data(m), goals.sel()
+  if G and #G.goals == 0 then
+    G = nil
+  end
   for _, x in ipairs(rows) do
     local r = tree_row(m, x)
     -- the range's sign in the left column
     r:add(x.sign or ' ', x.sign and signs.HL[x.sign])
     r:add ' '
+    -- the goals: a lane each, the row's number in its lane; a change no goal holds, a dot
+    local ges = G and goals.of(G, m, x)
+    local glit = ges and goals.lit(ges)
+    local gin = ges and goals.within(ges)
+    if false then
+      local has = {}
+      for _, en in ipairs(ges or {}) do
+        has[en.n] = true
+      end
+      for n = 1, #G.goals do
+        if has[n] then
+          r:add(tostring(n % 10), sel and (sel.n == n and (glit and 'SeamGoalNum' or 'SeamGoalNumOff') or 'SeamDim') or 'SeamGoalNumOff')
+        elseif n == 1 and not ges and x.sign then
+          r:add('·', sel and 'SeamDim' or 'SeamGoalNone')
+        else
+          r:add ' '
+        end
+      end
+      r:add ' '
+    end
+    local gstart = r.b
     r:add(string.rep('  ', x.depth))
     local stop = counted and USED_END - 6 or M.width(o) - 1
     local room = stop - r.w
@@ -255,7 +298,16 @@ function M.rows(buf, m, o, rows)
       end
       if tc and tc > 0 then
         r.virt = r.virt or {}
-        r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180 }
+        r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180, 'combine' }
+      end
+    end
+    -- a goal selected: its rows lit, the folders over them as they were, the rest dim
+    if sel and G then
+      if glit and (x.kind ~= 'dir' or not x.open) then
+        r.line_hl = 'SeamGoalLit'
+        r.h[#r.h + 1] = { gstart, r.b, 'SeamGoalBold', 340 }
+      elseif not gin then
+        r.h[#r.h + 1] = { gstart, r.b, 'SeamGoalDim', 335 }
       end
     end
     out[#out + 1] = r
@@ -380,7 +432,16 @@ function M.pane_head(buf, m, o, x, sv)
   elseif #ds > 1 then
     t:add('   ' .. display, 'SeamLabel')
   end
-  draw.put(buf, { h, row(), t })
+  -- rx-folder-lit: why the row changed, between its name and the tabs
+  local why = row()
+  local goals = require 'seam.goals'
+  local G = goals.data(m)
+  if G and #G.goals > 0 and x then
+    for _, p in ipairs(goals.why(G, m, x, vim.o.columns - M.width(o) - 3)) do
+      why:add(p[1], p[2])
+    end
+  end
+  draw.put(buf, { h, why, t })
 end
 
 --- The view shown for the row, in the pane, from its top unless `keep`

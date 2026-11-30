@@ -21,6 +21,18 @@ function M.setup()
   s('SeamLabel', { fg = '#565f89' })
   s('SeamDim', { fg = '#414868' })
   s('SeamLit', { bg = '#2b3a63' })
+  -- rx-folder-lit experiment: a goal's rows lit, the others dim, the goal lanes
+  s('SeamGoalLit', { bg = '#25315a' })
+  s('SeamGoalLitCur', { bg = '#3a4d8a' })
+  s('SeamGoalBold', { bold = true })
+  s('SeamGoalDim', { fg = '#565f89' })
+  s('SeamGoalNum', { fg = '#7aa2f7', bold = true })
+  s('SeamGoalNumOff', { fg = '#737aa2' })
+  s('SeamGoalNone', { fg = '#737aa2' })
+  -- the Changes tab: a goal's title over what changed, the file, the folder, each a step down
+  s('SeamGoalTitle', { fg = '#eef1ff', bold = true })
+  s('SeamGoalFile', { fg = '#8189b0' })
+  s('SeamGoalDir', { fg = '#565f89' })
   -- a value's type after its name, dim and upright; a value's later uses, their lines and the names on them
   s('SeamVirt', { fg = '#737aa2' })
   s('SeamUseLine', { bg = '#222840' })

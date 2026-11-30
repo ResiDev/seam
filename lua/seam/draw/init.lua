@@ -130,6 +130,9 @@ function M.put(buf, rows)
         if v[5] then
           opts.priority = v[5]
         end
+        if v[6] then
+          opts.hl_mode = v[6]
+        end
         api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], opts)
       end
     end
