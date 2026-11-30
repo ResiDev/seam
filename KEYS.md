@@ -8,9 +8,14 @@ Every key seam maps, in the buffers it owns. Keep this in step with the code.
 |---|---|
 | `:Seam` | open the tree in its own tab page; when it is open on that repo, its tab as it was |
 | `:Seam debug` | write what it knows to `stdpath('state')/seam-debug.txt` |
+| `:Seam reviews` | seam on the repo, the reviews float over it, as `gr` |
+| `:Seam review` `:Seam review <file>` | seam on a review's own screen, that review the active one: the file given, else the repo's newest open review. `:Seam` with a path ending `.reviews/<name>.json` does the same |
 | `q` | close seam |
 | `R` | ask the source again for everything shown |
 | `gf` `gd` | that place in your own code: the tab you opened seam from (if it is gone, another that is not seam's, else a new one), the file in its window, the cursor on the line, centred, the jump in the jumplist. Seam's tab stays as it was. On a row naming a function or contract, its declaration; a file, its first line; a folder, nothing; on a line of code, that line; on a head, what the screen is about |
+| `gr` | on the tree, the code and a review, and in their panes: the reviews in a float over the screen, to choose the active one, start one, close one or clear it (A review). The screen under it stays the one it was |
+| `1` `2` `3` | with a review chosen, on the tree, the code and the review: the left column's tabs, Tree, Changes and Threads (A review). Until one is chosen they are counts, as ever, and Changes and Threads are dim at the head of the column. With one chosen a digit is a count only after a count already begun (`41j`), so no count starts with `1` `2` `3` there. In the pane beside the tree or the code they are always counts |
+| `gt` | on the code and on a review: the tree, as `1`, whether a review is chosen or not. In the pane on the code screen, the tree on what the pane is on |
 
 ## From your code
 
@@ -45,6 +50,8 @@ Folders, files, what each file declares at its top in the file's order (its func
 
 The status line says where you are on the left, and on the right only the keys that act there, each key lit with its word, in three groups: the row │ the pane │ seam. A narrow window drops seam's group first, then the pane's. When the range has changes, `]c [c` and `gc` lead the row's group and take the room of `h`, `s` and `/`, which stay in `?`, and `D` ends the pane's group. With the diff on, the status line starts `diff on`.
 
+The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 Threads`, the two a review adds dim until one is chosen. With a review chosen (`gr`, A review) the head names it after the trail with its open threads counted, `● title  ●2 ◐ 5  (gr)`, yours to answer and waiting on the agent; with none chosen and open ones in `.reviews/`, `reviews: 1 open  (gr)`. A function's, a file's or a folder's row ends `●n` when it holds open threads, and the pane's head says why the row changed: each goal of the review its lines are in, its number and title, then its groups, or `changed, in no goal of this review`.
+
 | Key | Does |
 |---|---|
 | `j` `k` | move; the pane follows the row |
@@ -71,7 +78,13 @@ The status line says where you are on the left, and on the right only the keys t
 | `R` | read the index again |
 | `gf` `gd` | in your own code: on a function's row, its declaration; on a file's, its first line; on a folder, nothing; on the head or the pane's head, the row's |
 | `gb` | with a review active, back to the review's screen as you left it; with none, nothing |
-| `?` | every key on the screen in a float, grouped: this row, the pane, the tree, seam; `?` or `<Esc>` close it |
+| `gr` `1` `2` `3` | the reviews, and with one chosen the tabs, as anywhere: `2` Changes on the first chunk in the row's function, file or folder, `3` Threads on the first thread in its file |
+| `]g` `[g` | with a review chosen, its next or previous goal lit, round the ends: a goal is a section of the review that has chunks, numbered as the review numbers them. The rows its chunks touch are lit and the rest dim, the folders and files down to them opened, the cursor on the first; the bar over the tree says which, `2/4`, and its title |
+| `]G` `[G` | the next or previous claim lit, a group of the goal, on into the next goal: `2/4 › 1/3` |
+| `go` | only the lit goal's rows and the folders over them, and back; with none lit, the first goal. The status line starts `only goal 2` |
+| `<Esc>` | no goal lit, every row as it was |
+| `<CR>` | on a row a chunk of the review touches: the review on that chunk, in its section's list (A review), the lit goal's chunk when the row has several. On any other row, nothing |
+| `?` | every key on the screen in a float, grouped: this row, the pane, the tree, the review on the tree, seam; `?` or `<Esc>` close it |
 | `q` | close seam |
 
 ## The pane
@@ -83,6 +96,8 @@ Beside the tree: what the row is and where, its tabs, Code, Types and Map, those
 - **Types**: a line a function, what it takes → its name → what it gives, the names in one column, a long one cut with `…`, a type parameter as what it extends, `Readonly<…>` left out, a blank line between. A function: its line, then each type it takes and gives written out under it, its declaration with its doc comment. A file: its exported functions, then those it keeps, then the types it declares. A folder: its functions used outside it, then its types used outside it with how many files use each. A type (from `/`): the functions that give it, then those that take it, the type lit, then its declaration. Each fact from the written signature (treesitter), else the TypeScript server's hover; until the server has answered, one dim line says why there are none. **With the diff on**: a function whose signature changed has its line as it was, `-` on red, over its line as it is, `+` on green, a new one its line `+`; each type written out or opened carries its own `+` and `-` lines and `~ changed` by its name.
 - **Uses**: on the code screen while a walk of uses is on (`gu`), a tab after the others, shown when the walk starts whatever the cursor is on: `uses of save()   7 in 4 files`, what the lens keeps out after it, then every use by folder and file, tests last and dim: the file once and each line, what the use sits in (a function, a value, the type declaring it; a bare statement at a file's top, the file), and the line as written, the name lit, under them where the pane is narrow, from a little before the name where the line is long. The use the code shows is lit, the pane's cursor on it.
 - **The foot**: beside the tree, wherever the pane's cursor rests on a repo function or a repo type, in its Map, Types and Code, a window over the pane's last rows (over its first rows when the cursor is on one of those), at least 15% of it and at most half, in its colours, a rule and an empty row over it, an empty row under, its lines wrapped, tells it in full. A function: its signature as its file writes it, in its colours, comments left out, a destructured parameter's names on one line, and where it lives; where the file does not write what it gives, `→` and what the server says it gives, an object a field a line. A type: where it is declared, how many make and take it, and its declaration as written, in its colours, comments left out, as long as the foot holds, then `⋯ N more lines`. A type from a package or TypeScript's lib (`RoughCanvas`, `ReactNode`), in the code or a signature, the same once the TypeScript server has said where it is: `type in roughjs`, `type in @types/react`, `type in TypeScript’s lib.dom.d.ts`; nothing until then, and nothing without a server. A value no type is written for (`const root = createRoot(…)`), or a package's function (`createRoot`, `useNavigate`): what the server says of it, `const root: Root`, in its colours, a function with the package it is in, a value then its type's declaration, `Root   type in @types/react-dom` (of `A & B`, A where the function that made it writes it). A function's line in Types, off a type's name, is that function. A repo type alias or interface with no type parameters is told at three levels, named at the right of its head, the one shown bold (`design/mocks/foot14-levels.png`): as written; flat, one object, every field it has, the names it uses kept (the server's hover of type-fest's `Simplify`, `{ [K in keyof T]: T[K] } & {}`); in full, every alias spelled out (the same hover at verbosity 1), `| undefined` after a `?:` left out. `=` goes to the next, round, for the session; the server is asked only past as written, `asking the TypeScript server` until it says, and a type it says is no object (a function's) keeps as written alone. It follows the cursor, and goes when the cursor leaves the pane. The code screen has none: its pane tells the name in full, a package type's declaration under a value's type included.
+
+- **A review's words**: with a review chosen (`gr`), Code carries what the review says of the lines shown, here and on the code screen's left: over the code, the prose of each group and chunk on those lines, a bar down its left; over a line, each note written for it; under a line, each thread anchored on it, a mark down the left of a thread's range (A review, Writing threads). With the diff on (`D`, which choosing a review turns on), the pane's Code on a function, a type or a file that changed carries the threads alone.
 
 Seam maps no key to go into the pane: Vim's own window keys do.
 
@@ -100,6 +115,15 @@ Seam maps no key to go into the pane: Vim's own window keys do.
 | `J` | in the Map, the code screen on the function or file under the cursor |
 | `J` `<CR>` | in Uses, the walk on the use under the cursor, the cursor back in the code |
 | `gu` | walk the uses of what the pane is on, as from the tree or the code |
+| `c` | on a line of code, start a thread on it, the composer under the line; in visual mode, on the lines selected (A review, Writing threads). With no review chosen, the reviews float first, and the composer once one is chosen |
+| `r` `e` `d` `a` `t` | with a review chosen, on a thread or a line that has one: reply, edit or delete your own message, accept or reopen it, pick its label, as in a review. These five are seam's here whether a review is chosen or not, so Vim's `e` and `t` do not move the cursor |
+| `J` `<CR>` | on a thread, it read full-screen in the review; `<Esc>` or `K` there comes back here |
+| `za` | with a review chosen, fold or open what is under the cursor: a thread, the thread on the line, the notes |
+| `zm` `zr` `zM` `zR` `zn` | with a review chosen: every thread folded a level more or less, to a mark at its line's end or all open, the notes hidden or shown, as in a review's pane |
+| `]t` `[t` | the next or previous thread in the pane, centred; at the last or the first, nothing |
+| `gr` | the reviews, as anywhere; `1` `2` `3` stay counts here |
+| `gt` | on the code screen, the tree on what the pane is on; beside the tree, nothing |
+| `<Tab>` | with a review chosen, on a thread, a line that has one or a note, folds or opens it, as `za`; anywhere else the next tab |
 | `<Tab>` `<S-Tab>` `gm` `D` | as in the tree |
 | `gf` `gd` | in your own code: on a line of code, that line; on a file's line, the file; on a function's line, its declaration; on the head, the row's |
 | `L` | the lens, as from the tree |
@@ -120,7 +144,8 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `n` `N` | the next or previous import: a name from another file, round the ends |
 | `]c` `[c` | the next or previous change in the range, its lines numbered in the signs' colours, or with the diff on where its lines are |
 | `J` | on a call, a type or an imported name, the code screen on its function, type or file, on top of the trail |
-| `K` `<BS>` | back: the previous on the trail, the cursor on the very name you left from; a count goes back more (`3K`); from the first, the tree on its row |
+| `J` `<CR>` | with a review chosen: on a thread, it read full-screen in the review, `<Esc>` or `K` there back to the code; on a note or on the review's prose over the code, the code its `backticked` reference names, the nearest on the line and its first match; `<CR>` on a line a thread is anchored on, that thread, and `J` too where the name under the cursor is none it goes to |
+| `K` `<BS>` | back: the previous on the trail, the cursor on the very name you left from; a count goes back more (`3K`); from the first, the tree on its row, or the review as it was left when the code was opened from it |
 | `gu` | walk the uses of the name under the cursor when it is a repo function, value or type, else of the function or type the code is: the code screen on each use in turn, the function it sits in (in a type or at a file's top, the file), the cursor on the name, its line lit and a third of the way down. A function's uses are its calls, one a call; a value's and a type's each place another file names it and, in its own file, each place a declaration names it; a type's, too, the functions that give or take it without naming it, when no other type has its name. By file then line, tests last, through the lens's used by. It starts on the use the cursor is on, else the first; on top of the trail, so `K` goes back to the very name, however many were seen, and `J` from a use comes back to it with `K`. The pane lists them all (Uses). Nothing uses it: said, nothing opened. In `?` |
 | `gs` | the code, or its types: the function's line, then its values in the order made, `name  Type`, each function inside under its own line, indented; a file, its declarations. With the diff on, a line whose signature changed as it was, `-` on red, over itself, `+` on green, and a type opened with its own `+` `-` lines |
 | `D` | the diff, on or off, here and in the pane, as beside the tree |
@@ -133,6 +158,13 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `L` `H` | on a walk, its next or previous stop, a count more (`3L`), in place of what is on the trail from the walk's stop on; past either end said, `the last use of save()`, and no further. The head says where: what the walk is of, the stop, which of how many. A walk of uses (`gu`): `uses of save()  ›  run()   2/5`, `K` from a use back to where `gu` was pressed. Opened from a review that is still active, the review's parts, each chunk in the order the review reads: `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`, `K` back to the review on that chunk; a walk of uses started on one steps until `K` ends it. On a walk the lens is `L` from the pane |
 | `gf` `gd` | in your own code: the line under the cursor; on the head, what the code is |
 | `gb` | with a review active, back to the review's screen as you left it, as from the tree |
+| `c` | start a thread on the line under the cursor, in visual mode on the lines selected, the composer under them; with no review chosen the reviews float first, as in the pane |
+| `r` `e` `d` `a` `t` | on a thread or a line that has one: reply, edit or delete your own message, accept or reopen it, pick its label, as in a review. Seam's whether a review is chosen or not, so Vim's `e` and `t` do not move the cursor here |
+| `za` `<Tab>` | with a review chosen, on a thread, a line that has one or a note: fold or open it; `<Tab>` anywhere else is the pane's, as above |
+| `zm` `zr` `zM` `zR` `zn` | with a review chosen: every thread folded a level more or less, to a mark at its line's end or all open, the notes hidden or shown, as in a review's pane |
+| `]t` `[t` | the next or previous thread in the code, centred; at the last or the first, nothing |
+| `gr` `1` `2` `3` `gt` | the reviews, and with one chosen the tabs, as anywhere, the cursor on the function or file the code is: `gt` and `1` its row in the tree, `2` the first chunk on its lines, else in its file, `3` the first thread in its file |
+| `H` | off a walk, Vim's own |
 | `?` | every key here |
 | `q` | close seam |
 
@@ -157,3 +189,181 @@ A float over the tree. Its first row is the range of changes, `changes  from HEA
 | `q` `<Esc>` `L` | close |
 
 A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`packages/*/scripts/**`, or `**checklist**` for that text anywhere in it), a regex on the path between slashes (`/\.(test|spec)\./`), or any other text found in the path. All but a regex ignore case unless they have a capital.
+
+## A review
+
+A JSON file under `.reviews/` at the root of the repository, written by an agent or started in seam: sections of groups of chunks, a chunk some lines of a file with notes on them, and threads, each on a line, on a range of lines or general (SPEC.md, Reviews). Its prose, its notes and its messages are shown as the file has them: seam writes none of them. One review is the active one for as long as seam is open, chosen with `gr`. Every screen then shows its notes and threads on the code, and the left column has two tabs more.
+
+### Choosing one
+
+`gr` opens a float over the screen shown (`design/mocks/review-float.png`). On its left the reviews, the open ones first and the newest first, the closed under a rule: each its title, its sections, its threads, how long ago its file changed and, at the right, the threads yours to answer, `●2`, and those waiting on the agent, `◐ 5`; the active one is marked `◆`. On its right the review under the cursor: its file, the start of its first prose section, its sections with their chunks, its open threads. Choosing one changes no screen: the head names it, the range of changes starts at its `diff.from` and the diff is turned on.
+
+| Key | Does |
+|---|---|
+| `j` `k` `<Down>` `<Up>` `<C-n>` `<C-p>` | the next or previous review |
+| `<CR>` `J` `l` | make it the active review |
+| `n` | a new one: asks its title, the branch's name offered (`Review notes` on `main` or `master`), writes `.reviews/<slug>.json` with no sections, for threads only, and makes it the active one |
+| `s` | close the review under the cursor, or open it again: its `status` in the file |
+| `x` | no active review, every screen as it is without one; from the review's own screen, the tree |
+| `<M-j>` `<M-k>` | scroll the right side a line |
+| `R` | read the files again, for the float: the active review on the screens is as it was read when chosen |
+| `<Esc>` `q` `K` `h` `gr` | close the float, nothing changed |
+
+### The tabs
+
+`1` Tree, `2` Changes, `3` Threads, at the head of the left column, the one shown lit; after them the threads counted, `●2 ◐ 5`. Changes and Threads are the review's own screen: the head over it, `Seam › Reviews › title`, its sections and threads counted and the commit its diff starts from; a list on the left, 54 columns; a pane on the right with its own head.
+
+The cursor stays on the same thing across them. From the tree or the code to Changes it lands on the first chunk on the lines of the function the cursor was on, else in its file, else under its folder; to Threads, on the first thread in its file. From Changes or Threads to the tree, on the function the chunk or the thread's line sits in, else its file; from the pane, on what the line under the cursor is, or the code a reference there names. In Changes a row already as good a match keeps the cursor, and with nothing to match either list is as it was left. Between Changes and Threads each is shown on the row it was left on.
+
+| Key | Does |
+|---|---|
+| `1` `2` `3` | that tab, from the list and from the pane; `2` from a section's list, a thread or prose read full-screen is Changes again |
+| `gt` | the tree, as `1` |
+| `L` `H` | on the Changes or the Threads list, and in its pane: the tab to the right or the left, none past Tree or Threads |
+| `gc` | Threads, from anywhere in the review; in the pane on a thread, Threads on that thread. `gb` comes back |
+| `gb` | back to where the last jump left from, the pane scrolled as it was: `gc`, `g`, a thread opened full-screen from Changes. With none, said |
+| `gr` | the reviews |
+| `gf` `gd` | that place in your own code, as anywhere |
+| `?` | every key where the cursor is |
+| `q` | close seam |
+
+### Changes
+
+The list is the review in its own order (`design/mocks/review-changes.png`). A prose section is one row, `¶` and its title. A section with chunks is a goal, numbered: its title, what its chunks added and removed, `+124 -3`, its open threads, `●1`; under it the paths its chunks touch as a tree, a folder said once over what is in it, each file, and under a file its chunks: the chunk's label, the function in it coloured as the tree colours it, its group's title dim on the group's first chunk, its own `+` `-` and `●`. The pane shows the row: a prose section, its prose; a goal, its prose and every chunk under its groups; a file, its chunks in that goal; a chunk, that chunk alone.
+
+| Key | Does |
+|---|---|
+| `j` `k` `<Down>` `<Up>` | the next or previous section, file or chunk; the pane follows |
+| `l` | into the pane, the cursor on its first chunk |
+| `<CR>` | on a chunk's row, as `J`; on any other, as `l` |
+| `J` | on a chunk's row, or a file's (its first chunk): the code screen on the function the chunk is in, else its file, a stop of the review's walk (On the code screen), `K` there back to this row. On a goal's row, its own list (A section). On a prose section's row, it read full-screen, the pane alone: `L` `H` the next or previous section, `K` `<Esc>` back |
+| `za` | fold the goal the row is in to one line, `▸ 5 chunks · 4 files`, or open it |
+| `}` `{` | the next or previous section |
+| `]t` `[t` | the next or previous row with an open thread |
+| `<Tab>` | on a chunk's row, the pane's next view of it: Explain, the chunk with its notes and threads, then Types and Map of the function it is in, those it has, round |
+| `<S-Tab>` `E` `W` `zm` `zr` `zM` `zR` `zC` `zO` `zn` | as in the pane, from the list |
+| `<C-d>` `<C-u>` `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the list |
+| `<C-e>` `<C-y>` | scroll the pane a line |
+| `c` | into the pane on its first chunk, saying to put the cursor on a line and press `c` |
+| `n` | a new general thread, in Threads |
+
+### A section
+
+`J` on a goal's row: the section alone, its bar `Groups & Chunks`. Its title, `§`, then each group, `▸ 1.` and its title, with its chunks under it, each its label, its `+` `-` and `●`, its file and lines under; a group of prose alone is `¶`. The pane shows the row: on `§` the whole section as Changes has it, on a group its prose and its chunks, on a chunk that chunk alone. The head over the screen says which section of how many.
+
+| Key | Does |
+|---|---|
+| `j` `k` | the next or previous group or chunk |
+| `}` `{` | the next or previous group |
+| `l` | into the pane |
+| `J` `<CR>` | on a chunk, the code screen on it, `K` there back to this row; on a group, on its first chunk; on a group of prose, it read full-screen, `K` `<Esc>` back |
+| `K` `<BS>` | back to Changes |
+| `L` `H` | the next or previous section, round the ends |
+| `<Tab>` | on a chunk, the pane's next view, as in Changes |
+
+### The pane
+
+A chunk is its head, `▾`, the file and lines, its label and `+` `-`; the prose of its group and its own summary, a bar down their left; then its lines of the diff from the review's base, a few lines around them, removed lines on red and added on green. Over a line, each note written for it. Under a line, each thread anchored on it: its mark, `●` yours to answer, `◐` waiting on the agent, `✓` accepted, its number, label and title, then its messages. A `backticked` name seam knows is underlined (A reference in prose). The pane's head names what is shown and, in its third line, what is on: the view, `notes: inline`, how the threads are folded, `chunk only` or `whole file`.
+
+| Key | Does |
+|---|---|
+| `<Esc>` `K` `<BS>` | back to the list |
+| `}` `{` | the next or previous chunk, group or block of prose, centred |
+| `]t` `[t` | the next or previous thread, centred |
+| `]r` `[r` | the next or previous reference, round the ends |
+| `J` `<CR>` | on a folded chunk, open it; on a thread, it read full-screen, or with the cursor on a reference in it, that reference followed; on prose or a note, the reference on the line followed, the nearest; on a line of code or a chunk's head, the code screen on that line, `K` there back here |
+| `za` `<Tab>` | fold or open what is under the cursor: a chunk, on its head, to one line, `▸`; a thread, on it or on its line, to one line; on a note, every note. `<Tab>` where there is nothing to fold, the next view of a chunk shown alone |
+| `zc` `zo` | fold it, open it |
+| `<S-Tab>` | every chunk of the section folded, or all open when any is folded |
+| `zC` `zO` | every chunk of the section folded, open |
+| `zm` `zr` | every thread folded a level more, a level less: all open; the accepted ones a line each; every one a line; every one a mark at its line's end, `● #7` |
+| `zM` `zR` | every thread a mark; every thread open, the notes shown and the section's chunks open |
+| `zn` | the notes hidden, each line that has one ending `┌─ note`, or shown again |
+| `E` | a chunk's notes on their lines, or left out. The head says `notes: inline` or `notes: top`: no note is drawn at the top yet |
+| `W` | a chunk's own lines, or the whole file's diff |
+| `g` | on a thread, Threads on it; `gb` comes back |
+| `c` `r` `e` `d` `a` `t` `n` | threads (Writing threads) |
+
+### Threads
+
+The list is the review's threads by whose move it is (`design/mocks/review-threads.png`): `Your turn`, those the agent spoke last on; `Waiting on agent`, those you did; `Accepted`. Each its mark and title, then its label, its file and line or `general`, its messages and chunks counted. The pane shows the thread under the cursor: the lines it is anchored on, with the diff, unless a message brings them; then each message, its author and its text, and the chunks it brings, those of a message already answered folded.
+
+| Key | Does |
+|---|---|
+| `j` `k` | the next or previous thread; the pane follows |
+| `l` `<CR>` | into the pane |
+| `J` | the thread full-screen, the pane alone |
+| `n` `c` | a new general thread, anchored on nothing: the composer at the top of the pane |
+| `r` | reply to the thread under the cursor |
+| `a` | accept it, or open it again |
+| `t` | pick its label |
+| `g` | its lines in Changes, in the pane, its chunk opened; `gb` comes back. A thread on lines no section has, the code screen on them; a general one says so |
+| `f` | the filter: all, your turn, waiting, open, accepted, round; named over the list when it is not all |
+| `]t` `[t` | the next or previous open thread |
+| `<S-Tab>` | the thread's chunks all folded, or all open when any is folded |
+| `zm` `zM` `zC` | the thread's chunks all folded |
+| `zr` `zR` `zO` | the thread's chunks all open |
+| `H` | Changes |
+
+A thread full-screen, and the pane beside the list:
+
+| Key | Does |
+|---|---|
+| `K` `<Esc>` `<BS>` | full-screen, back to where it was opened from: the list, the line in Changes, the code screen, the tree's pane. In the pane beside the list, the list |
+| `L` `H` | full-screen, the next or previous thread, in the list's order and filter, round the ends |
+| `g` | its lines in Changes; `gb` comes back |
+| `J` `<CR>` | on a folded chunk, open it; on a message, the reference on the line followed; else the code screen on the thread's lines, or on the line of code under the cursor |
+| `r` `a` `t` | reply to it, accept or reopen it, pick its label, wherever the cursor is |
+| `e` `d` | your own message under the cursor, else your last in the thread |
+| `c` | on a line of code a message brings, a new thread on that line; anywhere else a new general thread |
+| `za` `zc` `zo` `<Tab>` | fold or open the chunk the cursor is in |
+| `<S-Tab>` `zm` `zr` `zM` `zR` `zC` `zO` | the thread's chunks, as from the list |
+
+### Writing threads
+
+In the review's pane, in the pane beside the tree and on the code screen, wherever the code is shown. A thread is saved to the review's file as it is sent, and an agent answers in the file. Seam reads the file when the review is chosen and not again: to see what was written since, clear the review and choose it again (`gr` `x`, `gr` `<CR>`). Until then anything saved here writes seam's copy over the file, what was added to it since lost.
+
+| Key | Does |
+|---|---|
+| `c` | a new thread on the line of code under the cursor; on a chunk's head or its prose, on the chunk's first line. The composer opens under the line |
+| `c` in visual mode | a new thread on the lines of code selected, of one file |
+| `r` | reply to the thread under the cursor, or the open one on this line; none there, said |
+| `e` | edit your own message under the cursor, else your last in the thread, in place. The agent's cannot be |
+| `d` | delete it, its text kept in register `"`; the thread goes with its only message |
+| `a` | accept the thread, or open it again |
+| `t` | its label, in a float: `b` bug, `f` flaw, `d` decision, `q` question, `e` explanation, `s` suggestion, `n` note, or `j` `k` and `<CR>`; `<Esc>` leaves it as it was |
+| `n` | on the review's screen, a new general thread: Threads, the composer at the top of its pane |
+
+The composer is a window under the line, in insert mode, its text markdown, growing to twelve lines as you type; over it the label, `you` and the place, under it its keys.
+
+| Key | Does |
+|---|---|
+| `<C-s>` | send it, from insert or normal mode; an empty one sends nothing |
+| `<CR>` | in normal mode, send it |
+| `<C-l>` | on a new thread, its next label: `note` at first on a line, `question` on a general one |
+| `q` | in normal mode, drop it, its text kept in register `"` |
+| `<Esc>` | in normal mode, drop it: an empty one at once, else it asks and a second `<Esc>` drops it |
+
+Leaving the composer's window sends what is written.
+
+### A reference in prose
+
+In a review's prose, notes and messages a `backticked` name is underlined when it names something of the repo: a file by its path, the end of its path or its name, with a line after it or not (`useShelf.ts:21`); a function, a value, a component or a type by its name (`useShelf()`, `<ScreenLoading>`, `Shelf`). The status line names the one `J` would follow.
+
+| Key | Does |
+|---|---|
+| `J` `<CR>` | follow it: the code screen on the function, the type or the file's line, `K` there back to the review as it was. A name several places have opens a float of them at the cursor, those in the review's own files first: `1` to `9` or `<CR>` opens one, `<Esc>` `q` close it |
+| `]r` `[r` | in the review's pane, the cursor on the next or previous reference, round the ends |
+
+On the code screen `J` and `<CR>` follow the reference on a note's or the prose's line, its first match, on top of the trail.
+
+### On the code screen
+
+`J` on a chunk puts the code screen on it as one stop of a walk, the review's chunks in the order the review reads: section by section, each group's chunks in turn. The head says where, `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`. Opened from a thread or a reference in a file no chunk has, it says how many parts there are, `17 parts   L first`.
+
+| Key | Does |
+|---|---|
+| `L` `H` | the next or previous chunk; past either end said, and no further. A count goes that many, one starting with `4` to `9`: `1` `2` `3` are the tabs here |
+| `K` `<BS>` | back to the review, its list on the chunk the code is on; opened from the pane, the cursor back in the pane where it was |
+| `gb` | the review's screen as it was left |
+| `gu` | a walk of uses over it, `L` `H` stepping the uses until `K` ends it and the review's stops are back |
