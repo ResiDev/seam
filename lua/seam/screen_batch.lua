@@ -1,18 +1,17 @@
--- The review screens (`Changes | Threads`):
---   Level 0 (home):     Reviews Home — lists all `.reviews/*.json` (and legacy `.batches.json`),
---                       open first then closed; preview on right; `J`/`<CR>` opens, `s` closes/reopens.
---   Level 1 (overview): Left panel has two tabs (`H`/`L` or `1`/`2`):
---                         • Changes: prose sections (`¶`) and numbered code sections (wrapped, zero
---                           truncation). Right = full prose or ALL chunks stacked with inline AI notes
---                           (`E` toggle, `zn` fold), `┏ ┃ ┗` range brackets, and inline thread bubbles.
---                         • Threads: every conversation (line/range-anchored OR general), grouped by
---                           whose move (Your turn / Waiting on agent / Accepted), with color labels &
---                           filter (`f`). Right = full thread conversation with markdown prose, fenced
---                           diagrams, live anchored diff, and attached chunk mini-tours (`msg.chunks`).
---   Level 2 (section):  Groups & Chunks — left shows `▸` groups & chunks (plus `¶` prose groups);
---                       right shows prose, group chunks, or focused chunk (`<Tab>`: Explain/Types/Map).
---   Level 3 (code):     seam.screen_code, sharing the same inline threads, range brackets & fold state;
---                       `K` returns to exact review state.
+-- The review screen (`Changes | Threads`), over the active review (`gr` chooses it, in a float):
+--   overview: the left column has two tabs (`2` / `3`):
+--               • Changes: prose sections (`¶`) and numbered code sections. Right = full prose or
+--                 the chunks stacked with inline AI notes (`E` toggle, `zn` fold), `┏ ┃ ┗` range
+--                 brackets, and inline thread bubbles.
+--               • Threads: every conversation (line/range-anchored OR general), grouped by whose
+--                 move (Your turn / Waiting on agent / Accepted), with labels & filter (`f`).
+--                 Right = the thread's conversation with markdown prose, fenced diagrams, live
+--                 anchored diff, and attached chunk mini-tours (`msg.chunks`).
+--   section:  Groups & Chunks — left shows `▸` groups & chunks (plus `¶` prose groups);
+--             right shows prose, group chunks, or focused chunk (`<Tab>`: Explain/Types/Map).
+--   thread, prose: one thread, or one prose section or group, full-screen.
+--   code:     seam.screen_code, sharing the same inline threads, range brackets & fold state;
+--             `K` returns to exact review state.
 local api = vim.api
 local batch = require 'seam.batch'
 local changed = require 'seam.views.changed'
@@ -47,7 +46,6 @@ local function valid()
   end
   return w.left ~= nil and api.nvim_win_is_valid(w.left)
 end
-M.valid = valid
 
 local function in_pane()
   return valid() and api.nvim_get_current_win() == st.bwin.pane
@@ -431,22 +429,6 @@ end
 local function draw_top_head()
   local b = st.batch
   local h = row():add(' Seam', 'SeamLabel')
-  if b.level == 'home' then
-    h:add(' › ', 'SeamLabel'):add('Reviews', 'SeamBold')
-    local open_r = 0
-    for _, e in ipairs(b.reviews or {}) do
-      if e.status == 'open' then
-        open_r = open_r + 1
-      end
-    end
-    h:add(('   %s'):format(plural(#(b.reviews or {}), 'review')), 'SeamLabel')
-    if open_r > 0 then
-      h:add(('   ● %d open'):format(open_r), 'SeamUnread')
-    end
-    draw.put(st.bbuf.head, { h })
-    return
-  end
-
   local tour = b.tour
   local mc = batch.move_counts(tour.threads)
   h:add(' › ', 'SeamLabel'):add('Reviews', 'SeamText')
@@ -491,25 +473,6 @@ local function draw_top_head()
     h:add('   ✓ closed', 'SeamSignAdd')
   end
   draw.put(st.bbuf.head, { h })
-end
-
--- Level 0 right pane: preview of highlighted review from `.reviews/`.
-local function draw_pane_home(entry, keep_view)
-  local pw = api.nvim_win_get_width(st.bwin.pane)
-  local saved_view = keep_view and api.nvim_win_call(st.bwin.pane, vim.fn.winsaveview) or nil
-  if not entry then
-    draw.put(st.bbuf.phead, { row():add(' Reviews', 'SeamBold'), row(), row():add(' No review files found in .reviews/', 'SeamLabel') })
-    draw.put(st.bbuf.pane, { row(), row():add('  Press n to start a new threads-only review in .reviews/', 'SeamPath') })
-    restore_pane_view(saved_view)
-    return
-  end
-
-  local out, h, t = M._preview_rows(entry, pw)
-  draw.put(st.bbuf.phead, { h, row(), t })
-  draw.put(st.bbuf.pane, out)
-  vim.wo[st.bwin.pane].wrap = true
-  restore_pane_view(saved_view)
-  S().paint()
 end
 
 -- how long ago a review's file last changed, in words
@@ -1231,7 +1194,6 @@ local function build_left_home(entries, w)
   out[#out + 1] = row()
   rows[#out] = nil
 
-  entries = entries or b.reviews or {}
   if #entries == 0 then
     out[#out + 1] = row():add('  (no reviews in .reviews/)', 'SeamLabel')
     rows[#out] = nil
@@ -1851,19 +1813,9 @@ local function update_pane(keep_view)
   if not (b and valid()) then
     return
   end
-  -- rx-split-tree: the tree under the list follows the list's cursor
-  local bt = require 'seam.batch_tree'
-  bt.sync()
-  if bt.focused() then
-    bt.pane(true)
-    return
-  end
   local item = cur_item()
   if not item then
-    if b.level == 'home' then
-      draw_top_head()
-      draw_pane_home(nil, keep_view)
-    elseif b.level == 'overview' and b.tab == 'threads' then
+    if b.level == 'overview' and b.tab == 'threads' then
       draw_top_head()
       draw_pane_thread(nil, keep_view)
     end
@@ -1887,11 +1839,7 @@ local function update_pane(keep_view)
   end
   b.shown_key = key
 
-  if b.level == 'home' then
-    b.home_idx = item.ri
-    draw_top_head()
-    draw_pane_home(item.entry, keep_view)
-  elseif b.level == 'overview' and b.tab == 'threads' then
+  if b.level == 'overview' and b.tab == 'threads' then
     b.thread_id = item.id
     draw_top_head()
     draw_pane_thread(item.thread, keep_view)
@@ -2052,22 +2000,6 @@ local function layout()
   api.nvim_set_current_win(left)
 end
 
-local function left_tab_winbar()
-  local b = st.batch
-  local mc = batch.move_counts(b.tour and b.tour.threads or {})
-  local badge = ''
-  if mc.you > 0 then
-    badge = badge .. ' %#SeamUnread#●' .. mc.you
-  end
-  if mc.waiting > 0 then
-    badge = badge .. ' %#SeamRange#◐ ' .. mc.waiting
-  end
-  if b.tab == 'threads' then
-    return ' %#SeamLabel# Changes   %#SeamTab# Threads %#SeamLabel#' .. badge .. '%#SeamLabel#   (H/L · n new)'
-  end
-  return ' %#SeamTab# Changes %#SeamLabel#   Threads' .. badge .. '%#SeamLabel#   (H/L · K home)'
-end
-
 function M.redraw(force_pane, keep_pane_view)
   local b = st.batch
   if not b then
@@ -2121,12 +2053,8 @@ function M.redraw(force_pane, keep_pane_view)
     vim.cmd 'redrawstatus'
     return
   end
-  require('seam.batch_tree').ensure()
   local out, rows
-  if b.level == 'home' then
-    vim.wo[st.bwin.left].winbar = ' %#SeamBold#Reviews%#SeamLabel#   (J/<CR> open · s close · R reload)'
-    out, rows = build_left_home()
-  elseif b.level == 'overview' and b.tab == 'threads' then
+  if b.level == 'overview' and b.tab == 'threads' then
     vim.wo[st.bwin.left].winbar = M.tabs_bar 'threads' .. '  n new'
     out, rows = build_left_threads()
   elseif b.level == 'overview' then
@@ -2145,11 +2073,7 @@ function M.redraw(force_pane, keep_pane_view)
   st.drawing = true
   draw.put(st.bbuf.left, out)
   local target_line
-  if b.level == 'home' then
-    target_line = find_row(rows, #out, function(it)
-      return it.ri == (b.home_idx or 1)
-    end)
-  elseif b.level == 'overview' and b.tab == 'threads' then
+  if b.level == 'overview' and b.tab == 'threads' then
     target_line = find_row(rows, #out, function(it)
       return it.id == b.thread_id
     end)
@@ -2672,19 +2596,6 @@ function M.pick_label(thread_id)
   })
 end
 
---- Cycle label on `thread_id` and refresh.
-function M.cycle_label(thread_id)
-  local b = st.batch
-  if not (b and b.tour and thread_id) then
-    return
-  end
-  local lbl = batch.cycle_label(b.tour, thread_id)
-  if lbl then
-    vim.notify(('seam: thread #%d label -> [%s]'):format(thread_id, lbl), vim.log.levels.INFO)
-    refresh_active_screen()
-  end
-end
-
 --- Toggle accept (resolved) / reopen on `thread_id` and refresh whichever screen is active.
 function M.resolve_thread(thread_id)
   local b = st.batch
@@ -2805,7 +2716,7 @@ end
 --- If any chunk is collapsed, expands all; otherwise collapses all.
 function M.toggle_all_chunks()
   local b = st.batch
-  if not (b and b.tour) or b.level == 'home' then
+  if not (b and b.tour) then
     return false
   end
   if is_thread_view() then
@@ -2896,7 +2807,7 @@ end
 
 local function push_nav()
   local b = st.batch
-  if not (b and b.tour) or b.level == 'home' then
+  if not (b and b.tour) then
     return
   end
   b.nav_stack = b.nav_stack or {}
@@ -2963,14 +2874,10 @@ local function pop_nav()
   vim.cmd 'redrawstatus'
   return true
 end
-M.go_back = pop_nav
 
 local function set_tab(tab_name)
   local b = st.batch
   if not (b and b.tour) then
-    return
-  end
-  if b.level == 'home' then
     return
   end
   b.level = 'overview'
@@ -3542,38 +3449,6 @@ local function open_threads_tab(thread_id)
   set_tab 'threads'
 end
 
-local function open_review(path)
-  local tour, err = batch.load(path)
-  if not tour then
-    vim.notify('seam: ' .. (err or 'could not load review'), vim.log.levels.ERROR)
-    return
-  end
-  local b = st.batch
-  batch.reset_cache()
-  st.reviews_cache = nil
-  b.tour = tour
-  b.level = 'overview'
-  b.tab = #(tour.sections or {}) > 0 and 'changes' or 'threads'
-  b.thread_filter = 'all'
-  b.thread_id = nil
-  b.sec_idx = 1
-  b.goal_key = nil
-  b.goal_folds = {}
-  b.sec_cursors = {}
-  b.pane_mode = 'Explain'
-  b.folded = {}
-  b.chunk_folds = {}
-  b.nav_stack = {}
-  b.shown_key = nil
-  local base = batch.base_ref(tour)
-  if base and base ~= '' then
-    st.range = { from = base }
-    st.diff = true
-    S().ask_changes()
-  end
-  M.redraw(true, false)
-end
-
 ---------------------------------------------------------------- normal Seam integration: active review, head badge, switcher & picker
 
 --- Currently active review for this Seam session (nil when none selected).
@@ -3645,8 +3520,6 @@ function M.activate(tour)
   if not st.batch then
     st.batch = {
       tour = tour,
-      reviews = batch.list(st.root),
-      home_idx = 1,
       level = 'overview',
       tab = has_sec and 'changes' or 'threads',
       thread_filter = 'all',
@@ -3684,7 +3557,7 @@ function M.deactivate()
   st.reviews_cache = nil
   if st.batch then
     st.batch.tour = nil
-    st.batch.level = 'home'
+    st.batch.level = 'overview'
     st.batch.shown_key = nil
   end
   if st.code and st.code.from == 'batch' then
@@ -3905,9 +3778,6 @@ local function choose_review(path)
       S().ask_changes()
     end
   end
-  if st.batch.level == 'home' then
-    st.batch.level = 'overview'
-  end
   if st.screen == 'batch' and valid() then
     M.redraw(true, false)
   elseif st.screen == 'tree' then
@@ -4106,65 +3976,10 @@ function M.open_from_seam(_from)
   M.reviews_dialog()
 end
 
-local function open_home()
-  do
-    return M.reviews_dialog()
-  end
-  local b = st.batch
-  if not b then
-    return
-  end
-  local cur_path = b.tour and b.tour._path or nil
-  b.reviews = batch.list(st.root)
-  b.home_idx = 1
-  if cur_path then
-    for i, e in ipairs(b.reviews) do
-      if e.path == cur_path then
-        b.home_idx = i
-        break
-      end
-    end
-  end
-  b.level = 'home'
-  b.shown_key = nil
-  api.nvim_set_current_win(st.bwin.left)
-  M.redraw(true, false)
-end
-
-local function toggle_home_review_status()
-  local b = st.batch
-  if not (b and b.level == 'home') then
-    return
-  end
-  local item = cur_item()
-  if not (item and item.kind == 'review') then
-    return
-  end
-  local path = item.entry.path
-  local new_st = batch.toggle_review_status(item.entry.tour)
-  if new_st then
-    vim.notify(('seam: review "%s" marked %s'):format(item.entry.title, new_st), vim.log.levels.INFO)
-    b.reviews = batch.list(st.root)
-    for i, e in ipairs(b.reviews) do
-      if e.path == path then
-        b.home_idx = i
-        break
-      end
-    end
-    M.redraw(true, false)
-  end
-end
-
 local function enter_from_left()
   local b = st.batch
   local item = cur_item()
   if not (b and item) then
-    return
-  end
-  if b.level == 'home' then
-    if item.kind == 'review' then
-      open_review(item.entry.path)
-    end
     return
   end
   if b.level == 'overview' and b.tab == 'threads' then
@@ -4224,10 +4039,6 @@ local function enter_from_pane()
   if not b then
     return
   end
-  if b.level == 'home' then
-    leave_pane()
-    return
-  end
   local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
   local m = draw.meta(st.bbuf.pane, cur)
   -- Expand a collapsed chunk in place on `<CR>` / `J`
@@ -4277,7 +4088,7 @@ end
 
 local function step_section(d)
   local b = st.batch
-  if not (b and b.tour) or b.level == 'home' then
+  if not (b and b.tour) then
     return
   end
   if b.level == 'thread' then
@@ -4340,7 +4151,7 @@ end
 
 local function toggle_explain_mode()
   local b = st.batch
-  if not b or b.level == 'home' then
+  if not b then
     return
   end
   b.explain_mode = b.explain_mode == 'inline' and 'top' or 'inline'
@@ -4351,7 +4162,7 @@ end
 
 local function toggle_whole_file()
   local b = st.batch
-  if not b or b.level == 'home' then
+  if not b then
     return
   end
   b.whole_file = not b.whole_file
@@ -4390,21 +4201,6 @@ end
 
 function M.all_keys()
   local b = st.batch
-  if b and b.level == 'home' then
-    return {
-      {
-        'Reviews Home (Level 0)',
-        {
-          { 'j k', 'move between reviews (live preview on right)' },
-          { 'J / <CR> / l', 'open highlighted review' },
-          { 's', 'mark review closed or reopen it' },
-          { 'R', 'rescan .reviews/ folder' },
-          { 'gt', 'switch to seam Tree screen (gb returns here)' },
-          { 'q', 'close seam' },
-        },
-      },
-    }
-  end
   if in_pane() then
     return {
       {
@@ -4507,18 +4303,7 @@ function M.status()
   if not b then
     return ''
   end
-  if b.level == 'home' then
-    local item = cur_item()
-    local title = item and item.entry and item.entry.title or 'Reviews'
-    return hints.status('reviews · ' .. trunc(title, 36), {
-      { { 'J / <CR>', 'open' }, { 'n', 'new' }, { 's', 'close/reopen' }, { 'x', 'clear active' }, { 'R', 'reload' } },
-      { { 'gt', 'tree' }, { '?', 'keys' }, 'q' },
-    }, 0)
-  end
   local has_back = #(b.nav_stack or {}) > 0
-  if require('seam.batch_tree').focused() then
-    return require('seam.batch_tree').status()
-  end
   if in_pane() then
     local pref = prose_ref_at(st.bwin.pane, st.bbuf.pane)
     if is_thread_view() then
@@ -4615,7 +4400,7 @@ end
 
 function M.subject_place()
   local b = st.batch
-  if not b or b.level == 'home' then
+  if not b then
     return nil
   end
   if in_pane() then
@@ -4686,7 +4471,7 @@ end
 
 local function start_general_thread()
   local b = st.batch
-  if not (b and b.tour) or b.level == 'home' then
+  if not (b and b.tour) then
     return
   end
   if b.level ~= 'overview' or b.tab ~= 'threads' then
@@ -4698,7 +4483,7 @@ end
 
 local function reveal_in_tree()
   local b = st.batch
-  if not b or b.level == 'home' then
+  if not b then
     S().show()
     return
   end
@@ -4876,11 +4661,7 @@ local function bind_left(buf)
     move_step(-1)
   end, o(buf))
   vim.keymap.set('n', 'l', function()
-    if st.batch.level == 'home' then
-      enter_from_left()
-    else
-      enter_pane(st.batch.tab ~= 'threads')
-    end
+    enter_pane(st.batch.tab ~= 'threads')
   end, o(buf))
   vim.keymap.set('n', '<CR>', function()
     local it = cur_item()
@@ -4899,7 +4680,6 @@ local function bind_left(buf)
     set_tab 'threads'
   end, o(buf))
   vim.keymap.set('n', 'J', enter_from_left, o(buf))
-  vim.keymap.set('n', '<BS>', go_up, o(buf))
   vim.keymap.set('n', 'K', go_up, o(buf))
   vim.keymap.set('n', '<BS>', go_up, o(buf))
   vim.keymap.set('n', 'L', function()
@@ -4919,22 +4699,8 @@ local function bind_left(buf)
   end, o(buf))
   vim.keymap.set('n', 'gb', pop_nav, o(buf))
   vim.keymap.set('n', 'f', cycle_thread_filter, o(buf))
-  vim.keymap.set('n', 'n', function()
-    if st.batch and st.batch.level == 'home' then
-      M.prompt_new_review()
-      return
-    end
-    start_general_thread()
-  end, o(buf))
-  vim.keymap.set('n', 'x', function()
-    if st.batch and st.batch.level == 'home' then
-      M.deactivate()
-    end
-  end, o(buf))
+  vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
-    if st.batch.level == 'home' then
-      return
-    end
     if st.batch.level == 'overview' and st.batch.tab == 'threads' then
       start_general_thread()
       return
@@ -4982,12 +4748,6 @@ local function bind_left(buf)
   end, o(buf))
   vim.keymap.set('n', '[t', function()
     jump_left(-1, item_has_open_comment)
-  end, o(buf))
-  vim.keymap.set('n', 's', toggle_home_review_status, o(buf))
-  vim.keymap.set('n', 'R', function()
-    if st.batch and st.batch.level == 'home' then
-      open_home()
-    end
   end, o(buf))
   vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
@@ -5134,18 +4894,7 @@ local function bind_pane(buf)
     M.fold_all_chunks(false, false)
   end, o(buf))
   vim.keymap.set('n', 'zn', M.toggle_notes_fold, o(buf))
-  vim.keymap.set('n', 'n', function()
-    if st.batch and st.batch.level == 'home' then
-      M.prompt_new_review()
-      return
-    end
-    start_general_thread()
-  end, o(buf))
-  vim.keymap.set('n', 'x', function()
-    if st.batch and st.batch.level == 'home' then
-      M.deactivate()
-    end
-  end, o(buf))
+  vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
     local b = st.batch
     local cur = api.nvim_win_get_cursor(st.bwin.pane)[1]
@@ -5214,14 +4963,6 @@ function M.init()
   bind_left(st.bbuf.left)
   bind_pane(st.bbuf.pane)
   bind_pane(st.bbuf.phead)
-  -- rx-split-tree: what the tree under the list borrows
-  M._bt = {
-    cur_item = cur_item,
-    add_chunk_block = add_chunk_block,
-    open_in_seam_code = open_in_seam_code,
-    scroll_pane = scroll_pane,
-  }
-  require('seam.batch_tree').init()
   vim.keymap.set('n', 'q', function()
     s.close()
   end, o(st.bbuf.head))
@@ -5303,40 +5044,11 @@ function M.show(tour, opts)
     end
     return M.reviews_dialog()
   end
-  if false then
-    batch.reset_cache()
-    st.reviews_cache = nil
-    local reviews = batch.list(st.root)
-    local prev_tour = st.batch and st.batch.tour or nil
-    st.batch = {
-      tour = tour or prev_tour,
-      reviews = reviews,
-      home_idx = 1,
-      level = 'home',
-      tab = 'changes',
-      thread_filter = 'all',
-      thread_id = nil,
-      sec_idx = 1,
-      sec_cursors = {},
-      pane_mode = 'Explain',
-      explain_mode = 'inline',
-      whole_file = false,
-      fold_level = 0,
-      folded = {},
-      chunk_folds = {},
-      nav_stack = {},
-      notes_folded = false,
-      rows = {},
-      shown_key = nil,
-      rev = 0,
-    }
-  elseif tour then
+  if tour then
     batch.reset_cache()
     st.reviews_cache = nil
     st.batch = {
       tour = tour,
-      reviews = batch.list(st.root),
-      home_idx = 1,
       level = 'overview',
       tab = opts.tab or (#(tour.sections or {}) > 0 and 'changes' or 'threads'),
       thread_filter = 'all',
@@ -5362,7 +5074,7 @@ function M.show(tour, opts)
       S().ask_changes()
     end
   end
-  if not st.batch then
+  if not (st.batch and st.batch.tour) then
     vim.notify('seam: no review loaded', vim.log.levels.WARN)
     return
   end

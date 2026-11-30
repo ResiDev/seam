@@ -140,12 +140,6 @@ function M.within(es)
   return false
 end
 
---- The columns the goals take left of the tree: a lane each.
-function M.gutter(m)
-  local G = M.data(m)
-  return G and #G.goals > 0 and (#G.goals + 1) or 0
-end
-
 --- Open the folders and files down to the rows of the selection; the cursor stays.
 function M.open(m, o)
   local G, s = M.data(m), M.sel()

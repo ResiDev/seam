@@ -223,26 +223,9 @@ function M.rows(buf, m, o, rows)
     -- the range's sign in the left column
     r:add(x.sign or ' ', x.sign and signs.HL[x.sign])
     r:add ' '
-    -- the goals: a lane each, the row's number in its lane; a change no goal holds, a dot
     local ges = G and goals.of(G, m, x)
     local glit = ges and goals.lit(ges)
     local gin = ges and goals.within(ges)
-    if false then
-      local has = {}
-      for _, en in ipairs(ges or {}) do
-        has[en.n] = true
-      end
-      for n = 1, #G.goals do
-        if has[n] then
-          r:add(tostring(n % 10), sel and (sel.n == n and (glit and 'SeamGoalNum' or 'SeamGoalNumOff') or 'SeamDim') or 'SeamGoalNumOff')
-        elseif n == 1 and not ges and x.sign then
-          r:add('·', sel and 'SeamDim' or 'SeamGoalNone')
-        else
-          r:add ' '
-        end
-      end
-      r:add ' '
-    end
     local gstart = r.b
     r:add(string.rep('  ', x.depth))
     local stop = counted and USED_END - 6 or M.width(o) - 1

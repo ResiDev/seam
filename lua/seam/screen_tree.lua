@@ -172,7 +172,7 @@ function M.show(target)
   st.view = st.view or views.new()
   -- from a review's screen with a goal lit (`]g`): the goal lit is now the section left
   local b = st.batch
-  if goals.sel() and st.screen == 'batch' and b and b.tour and b.level ~= 'home' and goals.from_section(index.model(), b.sec_idx) then
+  if goals.sel() and st.screen == 'batch' and b and b.tour and goals.from_section(index.model(), b.sec_idx) then
     goals.open(index.model(), st.outline)
   end
   layout()

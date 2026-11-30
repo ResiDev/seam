@@ -286,14 +286,9 @@ function M.list(root)
           local mc = M.move_counts(tour.threads)
           entries[#entries + 1] = {
             path = norm,
-            name = basename(norm),
             title = tour.title or basename(norm),
             status = tour.status or 'open',
-            diff = tour.diff,
-            base = M.base_ref(tour),
             counts = mc,
-            open_comments = mc.open,
-            total_comments = mc.total,
             sections = #(tour.sections or {}),
             mtime = mtime,
             tour = tour,
@@ -568,7 +563,6 @@ function M.comment_by_id(tour, id)
   end
   return nil
 end
-M.thread_by_id = M.comment_by_id
 
 --- Threads matching a file (and optional chunk line range), indexed by `end_line` (`by_line[e]`),
 --- plus multi-line `ranges` (`{ c, s, e }`) and `unlined`.
@@ -949,16 +943,6 @@ function M.set_label(tour, thread_id, label)
   t.label = label
   M.save(tour)
   return t.label
-end
-
---- Cycle a thread's label and save.
-function M.cycle_label(tour, thread_id)
-  local t = M.comment_by_id(tour, thread_id)
-  if not t then
-    return nil
-  end
-  local idx = vim.fn.index(M.LABELS, t.label or 'note') + 1
-  return M.set_label(tour, thread_id, M.LABELS[(idx % #M.LABELS) + 1])
 end
 
 --- Toggle open/resolved (accepted) on a thread and save.
@@ -1530,7 +1514,6 @@ function M.comment_rows(t, width, indent, state)
   end
   return rows
 end
-M.thread_rows = M.comment_rows
 
 --- Splice inline AI notes (above lines, breathing line above), left-margin range brackets (`┏ ┃ ┗`),
 --- gutter markers for gutter-folded threads, and expanded/compact threads (below end_line) into `out[start_idx..#out]`.

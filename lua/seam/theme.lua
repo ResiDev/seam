@@ -21,14 +21,13 @@ function M.setup()
   s('SeamLabel', { fg = '#565f89' })
   s('SeamDim', { fg = '#414868' })
   s('SeamLit', { bg = '#2b3a63' })
-  -- rx-folder-lit experiment: a goal's rows lit, the others dim, the goal lanes
+  -- a goal lit on the tree: its rows lit, the others dim, its number in the bar
   s('SeamGoalLit', { bg = '#25315a' })
   s('SeamGoalLitCur', { bg = '#3a4d8a' })
   s('SeamGoalBold', { bold = true })
   s('SeamGoalDim', { fg = '#565f89' })
   s('SeamGoalNum', { fg = '#7aa2f7', bold = true })
   s('SeamGoalNumOff', { fg = '#737aa2' })
-  s('SeamGoalNone', { fg = '#737aa2' })
   -- the Changes tab: a goal's title over what changed, the file, the folder, each a step down
   s('SeamGoalTitle', { fg = '#eef1ff', bold = true })
   s('SeamGoalFile', { fg = '#8189b0' })
@@ -38,7 +37,6 @@ function M.setup()
   s('SeamUseLine', { bg = '#222840' })
   s('SeamUseName', { bg = '#33406a' })
   s('SeamUse', { underline = true, sp = '#c0caf5' })
-  s('SeamRef', { underline = true, sp = '#7aa2f7' })
   s('SeamProseRef', { fg = '#89ddff', underline = true, sp = '#7aa2f7' })
   s('SeamTab', { fg = '#c0caf5', bg = '#3b4261', bold = true })
   -- the keys: lit, their word dim, a dim bar between groups; the status line's own on its background
@@ -49,13 +47,10 @@ function M.setup()
   s('SeamStatusSep', { fg = '#3b4261', bg = '#16161e' })
   -- where a name lives: another file underlined in the text's colour, another package in its hue
   s('SeamUnder', { underline = true })
-  s('SeamTest', { fg = '#565f89', italic = true })
-  s('SeamOwn', { fg = '#737aa2' })
   s('SeamGutter', { fg = '#4f5679' })
   s('SeamUnread', { fg = '#f7768e' })
   s('SeamMode', { fg = '#1a1b26', bg = '#7aa2f7', bold = true })
   s('SeamStatus', { fg = '#a9b1d6', bg = '#16161e' })
-  s('SeamStatusDim', { fg = '#565f89', bg = '#16161e' })
   s('SeamSep', { fg = '#3b4261' })
   -- the lens: what it hides in a muted red, apart from the pink package hue
   s('SeamLensHidden', { fg = '#c45c5c' })
@@ -78,12 +73,11 @@ function M.setup()
   s('SeamDiffDelete', { bg = '#34202d' })
   s('SeamDiffDeleteFg', { fg = '#b8a0a8' })
   s('SeamDiffDeleteText', { bg = '#5c2839', fg = '#e8c8d0' })
-  -- a repo type in a signature, coloured as types are in code; lit where it is the one followed
+  -- a repo type in a signature, coloured as types are in code
   s('SeamType', { link = '@type' })
   local ty = api.nvim_get_hl(0, { name = '@type', link = false }).fg
   s('SeamTypeBold', { fg = ty, bold = true })
-  s('SeamTypeLit', { fg = ty, bold = true, underline = true })
-  -- the Map: a function's name as declared, a count on an arrow, a size's bar, its lines and boxes
+  -- the Map: a function's name as declared, its lines and boxes
   s('SeamMapFn', { link = '@function' })
   local fn = api.nvim_get_hl(0, { name = '@function', link = false }).fg
   s('SeamMapFnBold', { fg = fn, bold = true })
@@ -91,8 +85,6 @@ function M.setup()
   s('SeamShowF', { fg = fn, bold = true })
   s('SeamShowT', { fg = ty, bold = true })
   s('SeamShowV', { fg = api.nvim_get_hl(0, { name = '@variable', link = false }).fg, bold = true })
-  s('SeamMapCount', { fg = '#ff9e64' })
-  s('SeamMapBar', { bg = '#3d59a1' })
   s('SeamMapLine', { link = 'SeamLabel' })
   s('SeamMapBox', { link = 'SeamSep' })
   for i, h in ipairs(HUES) do
@@ -103,8 +95,6 @@ function M.setup()
   s('SeamHueGrey', { fg = '#737aa2', bold = true })
   s('SeamBarGrey', { fg = '#414868' })
   s('SeamUnderGrey', { underline = true, sp = '#737aa2' })
-  s('SeamHueNeutral', { fg = '#c0caf5', bold = true })
-  s('SeamBarNeutral', { fg = '#a9b1d6' })
 end
 
 --- Give each package of `m` its hue, from `file` when it was stored there,
