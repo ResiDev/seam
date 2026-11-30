@@ -505,7 +505,7 @@ function M.keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.screen_batch').open_from_seam(st.screen)
+    require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gt', function()
     if st.screen ~= 'code' then
@@ -519,9 +519,6 @@ function M.keys(buf)
     else
       require('seam.screen').show()
     end
-  end, o(buf))
-  vim.keymap.set('n', 'gR', function()
-    require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'c', function()
     local w = M.wins()

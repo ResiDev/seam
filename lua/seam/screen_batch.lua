@@ -1255,82 +1255,9 @@ local function build_left_home(entries, w)
   return out, rows
 end
 
--- Level 1 (`Changes` tab) left pane: prose sections + numbered code sections (no clutter).
-local function build_left_changes()
-  local b = st.batch
-  local tour = b.tour
-  local out, rows = {}, {}
-  local w = LEFT_W - 2
-  local code_num = 0
+---------------------------------------------------------------- the Changes tab: goals over nested paths
 
-  out[#out + 1] = row()
-  rows[#out] = nil
-
-  for si, sec in ipairs(tour.sections) do
-    local stats = batch.section_stats(st.root, tour, sec)
-    local item = { kind = 'section', si = si, sec = sec, key = 'sec:' .. sec.id }
-
-    if stats.prose_only then
-      add_wrapped_left(out, rows, item, ' ¶ ', 'SeamTitle', sec.title, 'SeamBold', '   ', w - 4, function(r)
-        if stats.open_comments > 0 then
-          r:add('  ●' .. stats.open_comments, 'SeamUnread')
-        end
-      end)
-      local sub = row():add('   prose', 'SeamText')
-      if stats.groups > 0 then
-        sub:add(' · ' .. plural(stats.groups, 'note'), 'SeamPath')
-      end
-      out[#out + 1] = sub
-      rows[#out] = item
-    else
-      code_num = code_num + 1
-      local prefix = (' %d. '):format(code_num)
-      local cont = string.rep(' ', #prefix)
-      add_wrapped_left(out, rows, item, prefix, 'SeamTitle', sec.title, 'SeamBold', cont, w - 4, function(r)
-        if stats.open_comments > 0 then
-          r:add('  ●' .. stats.open_comments, 'SeamUnread')
-        end
-      end)
-
-      local r2 = row()
-      r2:add(cont .. ('%s · %s  '):format(plural(stats.chunks, 'chunk'), plural(#stats.files, 'file')), 'SeamText')
-      if stats.add > 0 then
-        r2:add('+' .. stats.add, 'SeamSignAdd')
-      end
-      if stats.del > 0 then
-        r2:add((stats.add > 0 and ' ' or '') .. '-' .. stats.del, 'SeamSignDelete')
-      end
-      out[#out + 1] = r2
-      rows[#out] = item
-
-      local names = {}
-      for _, f in ipairs(stats.files) do
-        names[#names + 1] = basename(f)
-      end
-      if #names > 0 then
-        for _, line in ipairs(batch.wrap_text(table.concat(names, ', '), math.max(16, w - #cont - 1))) do
-          out[#out + 1] = row():add(cont .. line, 'SeamPath')
-          rows[#out] = item
-        end
-      end
-    end
-
-    out[#out + 1] = row()
-    rows[#out] = nil
-  end
-
-  return out, rows
-end
-
----------------------------------------------------------------- RX experiment: goals over paths
-
--- RX: the Changes tab's arrangement, kept across reviews: 'paths' (goals over folder/file/chunk),
--- 'flat' (goals over one row a chunk) or 'list' (the old section list)
-local function goal_view()
-  return st.rx_goal_view or 'paths'
-end
-
-local rx_orow = setmetatable({}, { __mode = 'k' })
+local orow_of = setmetatable({}, { __mode = 'k' })
 
 -- a chunk's label, the name of the function it sits in coloured as the tree colours it
 local function add_chunk_label(r, m, chunk, room)
@@ -1339,10 +1266,10 @@ local function add_chunk_label(r, m, chunk, room)
     r:add(trunc(lbl, room), 'SeamName')
     return
   end
-  local orow = rx_orow[chunk]
+  local orow = orow_of[chunk]
   if not orow then
     orow = resolve_place_row(m, chunk.file, chunk.lines and chunk.lines[1] or 1, chunk.lines and chunk.lines[2] or nil, chunk.label)
-    rx_orow[chunk] = orow
+    orow_of[chunk] = orow
   end
   local node = orow.kind == 'fn' and m and m.graph and m.graph.nodes[orow.id] or nil
   local a, z
@@ -1388,41 +1315,15 @@ local function add_stats(r, w, a, d, open)
   end
 end
 
--- the keys of the Changes tab's arrangements, over its rows
-local function goal_keys_row()
-  local v = goal_view()
-  local r = row():add '  '
-  local function word(s, on)
-    r:add(s, on and 'SeamText' or 'SeamDim')
-  end
-  r:add('o', 'SeamKey'):add ' '
-  word('goals', v ~= 'list')
-  r:add ' '
-  word('sections', v == 'list')
-  if v ~= 'list' then
-    r:add('   p', 'SeamKey'):add ' '
-    word('nested', v == 'paths')
-    r:add ' '
-    word('flat', v == 'flat')
-    r:add('   za', 'SeamKey'):add(' fold', 'SeamDim')
-  end
-  return r
-end
-
--- Level 1 (`Changes` tab), RX: each goal (section) over the paths it touches, folder / file / chunk,
--- or flat, a row a chunk under its group's title.
-local function build_left_goals()
+-- The `Changes` tab's left column: each goal (a section) over the paths it touches, folder / file / chunk.
+local function build_left_changes()
   local b = st.batch
   local tour = b.tour
   local out, rows = {}, {}
   local w = LEFT_W - 2
-  local flat = goal_view() == 'flat'
   local m = index.model()
   local folds = b.goal_folds or {}
   local code_num = 0
-
-  out[#out + 1] = goal_keys_row()
-  out[#out + 1] = row()
 
   for si, sec in ipairs(tour.sections) do
     local stats = batch.section_stats(st.root, tour, sec)
@@ -1466,60 +1367,25 @@ local function build_left_goals()
           key = ('chunk:%s:%d:%s'):format(en.group.id, en.ci, en.chunk.file),
         }
       end
-      local function chunk_row(en, indent, with_path, title)
+      local function chunk_row(en, indent, title)
         local ch = en.chunk
         local ca, cd = batch.chunk_stats(st.root, tour, ch)
         local open = chunk_open(tour, ch)
         local s = stat_text(ca, cd)
         local stop = w - 4 - #s - 2 -- where the names must end
         local cr = row({ at = { path = ch.file, line = ch.lines and ch.lines[1] or 1 } }):add(indent)
-        local lbl = ch.label or basename(ch.file)
-        if with_path == 'fit' then
-          -- does the file's folder fit ahead of it, the label whole?
-          return cr.w + #(ch.file:match '([^/]+/)[^/]+$' or '') + #basename(ch.file) + 2 + api.nvim_strwidth(lbl) <= stop
-        elseif with_path then
-          -- the file, its folder ahead of it when every row of the file has room for it
-          if with_path == 'dir' then
-            cr:add(ch.file:match '([^/]+/)[^/]+$' or '', 'SeamGoalDir')
-          end
-          cr:add(basename(ch.file), 'SeamGoalFile'):add '  '
-          add_chunk_label(cr, m, ch, math.max(6, stop - cr.w))
-        else
-          add_chunk_label(cr, m, ch, math.max(12, stop - cr.w))
-          -- its group's title, dim, on the group's first row
-          local room = stop - cr.w - 2
-          if title and room >= 12 then
-            cr:add('  '):add(trunc(title, room), 'SeamLabel')
-          end
+        add_chunk_label(cr, m, ch, math.max(12, stop - cr.w))
+        -- its group's title, dim, on the group's first row
+        local room = stop - cr.w - 2
+        if title and room >= 12 then
+          cr:add('  '):add(trunc(title, room), 'SeamLabel')
         end
         add_stats(cr, w, ca, cd, open)
         out[#out + 1] = cr
         rows[#out] = chunk_item(en)
       end
 
-      if folded then
-        -- its paths hidden
-      elseif flat then
-        local last_group
-        for _, grp in ipairs(sec.groups or {}) do
-          if batch.is_prose_group(grp) then
-            out[#out + 1] = row():add(cont .. '¶ ' .. trunc(grp.title or '', w - #cont - 3), 'SeamDim')
-          end
-        end
-        local nodir = {}
-        for _, en in ipairs(entries) do
-          nodir[en.chunk.file] = nodir[en.chunk.file] or not chunk_row(en, cont, 'fit')
-        end
-        for _, en in ipairs(entries) do
-          if en.group ~= last_group then
-            last_group = en.group
-            if en.group.title and en.group.title ~= '' then
-              out[#out + 1] = row():add(cont .. trunc(en.group.title, w - #cont), 'SeamLabel')
-            end
-          end
-          chunk_row(en, cont, nodir[en.chunk.file] and 'file' or 'dir')
-        end
-      else
+      if not folded then
         -- the paths as a tree: a folder said once, over what is in it; a folder with one
         -- thing in it on that thing's row
         local root = { kids = {}, order = {} }
@@ -1551,7 +1417,7 @@ local function build_left_goals()
           for _, en in ipairs(f.list) do
             local title = not titled[en.group] and en.group.title or nil
             titled[en.group] = true
-            chunk_row(en, indent .. '  ', false, title)
+            chunk_row(en, indent .. '  ', title)
           end
         end
         local function emit(node, indent)
@@ -2059,12 +1925,7 @@ function M.redraw(force_pane, keep_pane_view)
     out, rows = build_left_threads()
   elseif b.level == 'overview' then
     vim.wo[st.bwin.left].winbar = (M.tabs_bar 'changes')
-    if goal_view() == 'list' then
-      out, rows = build_left_changes()
-      out[1] = goal_keys_row()
-    else
-      out, rows = build_left_goals()
-    end
+    out, rows = build_left_changes()
   else
     vim.wo[st.bwin.left].winbar = ' %#SeamBold#Groups & Chunks%#SeamLabel#   (K changes · J code)'
     out, rows = build_left_section()
@@ -3135,8 +2996,8 @@ function M.open_stop(i)
     return
   end
   b.sec_idx = sp.si
-  if b.level == 'overview' and goal_view() ~= 'list' then
-    -- RX: K comes back to the Changes tab on this chunk's row
+  if b.level == 'overview' then
+    -- K comes back to the Changes tab on this chunk's row
     b.tab = 'changes'
     b.goal_key = sp.key
     if b.goal_folds then
@@ -3601,150 +3462,8 @@ function M.prompt_new_review(cb)
   end)
 end
 
---- Compact floating picker to select/switch the active review (or create a new threads-only review).
----@param cb? fun(tour: table) called after activating a review
----@param opts? { title?: string, allow_none?: boolean, allow_home?: boolean }
-function M.pick_review(cb, opts)
-  opts = opts or {}
-  if not st.root then
-    return
-  end
-  local back_win = api.nvim_get_current_win()
-  local entries = batch.list(st.root)
-  local active_path = st.batch and st.batch.tour and st.batch.tour._path or nil
-
-  -- Only list open reviews when picking a comment target; list all when switching via gR
-  local shown = {}
-  for _, e in ipairs(entries) do
-    if opts.allow_none or e.status == 'open' then
-      shown[#shown + 1] = e
-    end
-  end
-
-  local actions = {}
-  local rows = {}
-  for i, e in ipairs(shown) do
-    if i <= 9 then
-      local is_act = active_path ~= nil and e.path == active_path
-      local mc = e.counts or { you = 0, waiting = 0 }
-      local r = row()
-      r:add(is_act and ' ● ' or '   ', is_act and 'SeamTitle' or 'SeamLabel')
-      r:add(tostring(i), 'SeamKey')
-      r:add '  '
-      r:add(trunc(e.title, 34), e.status == 'open' and 'SeamBold' or 'SeamLabel')
-      if e.status == 'closed' then
-        r:add('  ✓ closed', 'SeamSignAdd')
-      else
-        if mc.you > 0 then
-          r:add('  ●' .. mc.you, 'SeamUnread')
-        end
-        if mc.waiting > 0 then
-          r:add(' ◐ ' .. mc.waiting, 'SeamRange')
-        end
-      end
-      rows[#rows + 1] = r
-      actions[#actions + 1] = { key = tostring(i), kind = 'entry', entry = e }
-    end
-  end
-
-  local nr = row()
-  nr:add('   '):add('n', 'SeamKey'):add('  + New review (threads only)', 'SeamTitle')
-  rows[#rows + 1] = nr
-  actions[#actions + 1] = { key = 'n', kind = 'new' }
-
-  if opts.allow_home then
-    local hr = row()
-    hr:add('   '):add('o', 'SeamKey'):add('  Open Reviews Home', 'SeamText')
-    rows[#rows + 1] = hr
-    actions[#actions + 1] = { key = 'o', kind = 'home' }
-  end
-  if opts.allow_none and active_path then
-    local xr = row()
-    xr:add('   '):add('x', 'SeamKey'):add('  Clear active review (plain code)', 'SeamText')
-    rows[#rows + 1] = xr
-    actions[#actions + 1] = { key = 'x', kind = 'clear' }
-  end
-
-  local pbuf = draw.scratch 'review-picker'
-  draw.put(pbuf, rows)
-  local width = 56
-  local win = api.nvim_open_win(pbuf, true, {
-    relative = 'cursor',
-    row = 1,
-    col = 0,
-    width = width,
-    height = #rows,
-    style = 'minimal',
-    border = 'rounded',
-    title = opts.title or ' Active review ',
-    title_pos = 'left',
-    footer = ' 1-9 / n / <CR> · <Esc> ',
-    footer_pos = 'right',
-    zindex = 70,
-  })
-  vim.wo[win].cursorline = true
-  vim.wo[win].winhighlight = 'NormalFloat:SeamCompose,FloatBorder:SeamSep'
-
-  local done = false
-  local function close()
-    if done then
-      return
-    end
-    done = true
-    if api.nvim_win_is_valid(win) then
-      api.nvim_win_close(win, true)
-    end
-    if api.nvim_buf_is_valid(pbuf) then
-      pcall(api.nvim_buf_delete, pbuf, { force = true })
-    end
-    if api.nvim_win_is_valid(back_win) then
-      api.nvim_set_current_win(back_win)
-    end
-  end
-
-  local function run(act)
-    close()
-    if act.kind == 'entry' then
-      local tour = batch.load(act.entry.path)
-      if tour then
-        M.activate(tour)
-        vim.notify('seam: active review -> "' .. tour.title .. '"', vim.log.levels.INFO)
-        if cb then
-          cb(tour)
-        end
-      end
-    elseif act.kind == 'new' then
-      M.prompt_new_review(cb)
-    elseif act.kind == 'home' then
-      M.reviews_dialog()
-    elseif act.kind == 'clear' then
-      M.deactivate()
-    end
-  end
-
-  local ko = { buffer = pbuf, nowait = true, silent = true }
-  vim.keymap.set('n', '<Esc>', close, ko)
-  vim.keymap.set('n', 'q', close, ko)
-  vim.keymap.set('n', '<CR>', function()
-    local i = api.nvim_win_get_cursor(win)[1]
-    if actions[i] then
-      run(actions[i])
-    end
-  end, ko)
-  for _, act in ipairs(actions) do
-    vim.keymap.set('n', act.key, function()
-      run(act)
-    end, ko)
-  end
-  api.nvim_create_autocmd('WinLeave', {
-    buffer = pbuf,
-    once = true,
-    callback = close,
-  })
-end
-
 --- Ensure an active review exists before creating a thread from normal Seam:
---- if one is active, runs `cb(tour)` immediately; else opens the 1-key review picker.
+--- if one is active, runs `cb(tour)` immediately; else the reviews float, `cb` once one is chosen.
 ---@param cb fun(tour: table)
 function M.ensure_active_review(cb)
   local tour = M.active_tour()
@@ -3752,10 +3471,11 @@ function M.ensure_active_review(cb)
     cb(tour)
     return
   end
-  M.pick_review(cb, { title = ' Add thread to review ' })
+  M.reviews_dialog(cb)
 end
 
--- RX: the review at `path` made the active one, the screen staying the one it is
+-- The review at `path` made the active one, the screen staying the one it is.
+---@return table|nil tour
 local function choose_review(path)
   local tour, err = batch.load(path)
   if not tour then
@@ -3785,11 +3505,13 @@ local function choose_review(path)
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   end
+  return tour
 end
 
---- RX: `gr`, from any screen: the reviews in a float over it, the list left and the review under
+--- `gr`, from any screen: the reviews in a float over it, the list left and the review under
 --- the cursor right. `<CR>` makes one the active review; the screen under stays the one it was.
-function M.reviews_dialog()
+---@param cb? fun(tour: table) run once a review is chosen or made
+function M.reviews_dialog(cb)
   if not st.root then
     return
   end
@@ -3914,7 +3636,10 @@ function M.reviews_dialog()
     local it = cur()
     if it then
       close()
-      choose_review(it.entry.path)
+      local tour = choose_review(it.entry.path)
+      if tour and cb then
+        cb(tour)
+      end
     end
   end
   local ko = { buffer = lbuf, nowait = true, silent = true }
@@ -3931,7 +3656,7 @@ function M.reviews_dialog()
   for _, k in ipairs { '<CR>', 'J', 'l' } do
     vim.keymap.set('n', k, use, ko)
   end
-  for _, k in ipairs { '<Esc>', 'q', 'K', 'gr', 'gR', 'h' } do
+  for _, k in ipairs { '<Esc>', 'q', 'K', 'gr', 'h' } do
     vim.keymap.set('n', k, close, ko)
   end
   vim.keymap.set('n', '<M-j>', function()
@@ -3946,7 +3671,7 @@ function M.reviews_dialog()
   end, ko)
   vim.keymap.set('n', 'n', function()
     close()
-    M.prompt_new_review()
+    M.prompt_new_review(cb)
   end, ko)
   vim.keymap.set('n', 'x', function()
     close()
@@ -3968,12 +3693,6 @@ function M.reviews_dialog()
   end, ko)
   api.nvim_create_autocmd('WinLeave', { buffer = lbuf, once = true, callback = vim.schedule_wrap(close) })
   fill()
-end
-
---- `gr` from normal Seam (Tree or Code): the reviews, in a float over the screen.
----@param _from? 'tree'|'code'
-function M.open_from_seam(_from)
-  M.reviews_dialog()
 end
 
 local function enter_from_left()
@@ -4374,14 +4093,9 @@ function M.status()
     local title = item and item.sec and item.sec.title or ''
     local is_prose = item and item.sec and batch.is_prose_section(item.sec)
     local left = ('changes · %s'):format(trunc(title, 34))
-    local v = goal_view()
     local on_code = item and (item.kind == 'chunk' or item.kind == 'gfile')
-    local g1 = { { item and item.kind == 'chunk' and 'J / <CR>' or 'J', on_code and 'code' or is_prose and 'read' or 'groups' }, { 'l', 'pane' } }
-    if v ~= 'list' then
-      g1[#g1 + 1] = { 'za', 'fold' }
-      g1[#g1 + 1] = { 'p', v == 'flat' and 'nested' or 'flat' }
-    end
-    g1[#g1 + 1] = { 'o', v == 'list' and 'goals' or 'sections' }
+    local g1 =
+      { { item and item.kind == 'chunk' and 'J / <CR>' or 'J', on_code and 'code' or is_prose and 'read' or 'groups' }, { 'l', 'pane' }, { 'za', 'fold' } }
     return hints.status(left, {
       g1,
       { { '1 2 3', 'tabs' }, { 'gr', 'reviews' } },
@@ -4552,7 +4266,7 @@ end
 function M.rx_tab(tab, x)
   local b = st.batch
   if not (b and b.tour) then
-    return M.open_from_seam()
+    return M.reviews_dialog()
   end
   M.init()
   local path, s, e, dir
@@ -4615,36 +4329,16 @@ function M.rx_tab(tab, x)
   end
 end
 
-local function rx_toggle_fold()
+local function toggle_goal_fold()
   local b = st.batch
   local item = cur_item()
-  if not (b and b.level == 'overview' and b.tab == 'changes' and goal_view() ~= 'list' and item and item.sec) then
+  if not (b and b.level == 'overview' and b.tab == 'changes' and item and item.sec) then
     return
   end
   b.goal_folds = b.goal_folds or {}
   b.goal_folds[item.sec.id] = not b.goal_folds[item.sec.id] or nil
   b.goal_key = 'sec:' .. item.sec.id
   M.redraw(true, false)
-end
-
-local function rx_view(key)
-  return function()
-    local b = st.batch
-    if not (b and b.level == 'overview' and b.tab == 'changes') then
-      return
-    end
-    local v = goal_view()
-    if key == 'o' then
-      if v == 'list' then
-        st.rx_goal_view = st.rx_goal_prev or 'paths'
-      else
-        st.rx_goal_prev, st.rx_goal_view = v, 'list'
-      end
-    elseif v ~= 'list' then
-      st.rx_goal_view = v == 'flat' and 'paths' or 'flat'
-    end
-    M.redraw(true, false)
-  end
 end
 
 local function bind_left(buf)
@@ -4672,10 +4366,7 @@ local function bind_left(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', M.reviews_dialog, o(buf))
-  vim.keymap.set('n', 'gR', M.reviews_dialog, o(buf))
-  vim.keymap.set('n', 'za', rx_toggle_fold, o(buf))
-  vim.keymap.set('n', 'p', rx_view 'p', o(buf))
-  vim.keymap.set('n', 'o', rx_view 'o', o(buf))
+  vim.keymap.set('n', 'za', toggle_goal_fold, o(buf))
   vim.keymap.set('n', '3', function()
     set_tab 'threads'
   end, o(buf))
@@ -4789,7 +4480,6 @@ end
 
 local function bind_pane(buf)
   vim.keymap.set('n', 'gr', M.reviews_dialog, o(buf))
-  vim.keymap.set('n', 'gR', M.reviews_dialog, o(buf))
   vim.keymap.set('n', '<Esc>', leave_pane, o(buf))
   vim.keymap.set('n', '<BS>', go_up, o(buf))
   vim.keymap.set('n', 'K', go_up, o(buf))

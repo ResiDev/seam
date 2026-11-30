@@ -619,7 +619,7 @@ function M.all_keys()
       'Seam',
       {
         { 'gt', 'show this function or file in the tree' },
-        { 'gr / gR', 'open review / switch or clear active review' },
+        { 'gr', 'the reviews: choose or clear the active one' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
         in_review() and { 'L H', 'the next and previous part of the review; from the pane, L the lens' }
           or { 'L', 'the lens: what seam shows, and the range of changes' },
@@ -692,7 +692,7 @@ function M.status()
     table.insert(rg, 1, { 'H L', 'part' })
   end
   if sb.active_tour() then
-    table.insert(sg, 1, { 'gr/gR', 'review' })
+    table.insert(sg, 1, { 'gr', 'review' })
   elseif sb.open_reviews_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
   end
@@ -898,9 +898,6 @@ local function code_keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'gr', function()
-    require('seam.screen_batch').open_from_seam 'code'
-  end, o(buf))
-  vim.keymap.set('n', 'gR', function()
     require('seam.screen_batch').reviews_dialog()
   end, o(buf))
   vim.keymap.set('n', 'gb', function()
