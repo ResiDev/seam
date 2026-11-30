@@ -12,8 +12,9 @@ goes (its users, its later uses).
 Two screens do it:
 - **The tree.** Folders, files, functions, and the functions each one calls,
   opened with `l`. The views on the right.
-- **The code.** `J` on a function or file puts its code on the left. The
-  same views on the right.
+- **The code.** `J` on a function or file puts its code on the left: a
+  function or a type as a place in its file, the whole file drawn and the
+  cursor on it. The same views on the right.
 
 The explorer and Calls become the one tree. The contract page becomes the
 code.
@@ -212,8 +213,8 @@ Decided 2026-10-31, from the mocks `design/mocks/types-view-*.png`:
   (`design/mocks/code-cursor-field.png`).
 - **A folder has the views a file has where they make sense:** Types, Built
   from, Used by and the Map. It has no Code, but with the diff on its Code
-  is its changed files one after another, about 400 lines at a time, then
-  `⋯ N more files` that `+` opens, so moving over a folder stays quick.
+  is its changed files one after another, every one and each in full: none
+  is left out or put behind a key (6,600 rows draw in about 55 ms).
 
 
 The Types view is the high-level picture at every level of the tree, with
@@ -484,7 +485,8 @@ seam in its worktree, and pick its start with `f`. Then:
   as wide as its longest: a function's, type's or value's own lines with its
   doc comment, a file's, a folder's the sum of its files that the tree can
   hold. None where there are none, so a new row has only `+`. A row's open
-  threads, `●n`, come before them. With the tree's counts on (`#`) they sit
+  threads, `󰇮 n` yours to answer or else `󱡯 n` waiting on the agent, come
+  before them. With the tree's counts on (`#`) they sit
   before those, the tree that much wider
   (`design/mocks/changed-lines.png`, added 2026-11-30).
 - **`gc` keeps only what changed** in the tree: the changed rows and the
@@ -517,7 +519,7 @@ seam in its worktree, and pick its start with `f`. Then:
   (`design/mocks/changed-whole.png`). codediff has no folding (its roadmap lists
   it), so the folds are seam's.
 - **On a function or type,** Code with the diff is its lines alone; on a
-  file, the file; on a folder, its changed files one after another, a page at a time; on a
+  file, the file; on a folder, its changed files one after another, all of them; on a
   row gone, its lines as they were, all removed, diff or not (a row gone
   has only Code).
 - **Types with the diff** (`design/mocks/diff-types.png`) is what changed

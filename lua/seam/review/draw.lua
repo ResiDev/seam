@@ -17,6 +17,29 @@ M.LABEL_HL = {
   note = 'SeamPath',
 }
 
+-- A label as a shape, thread.nvim's for the same kinds of thread (its
+-- draw/labels.lua), a note its comment's: Nerd Font, plain.
+M.LABEL_ICON = {
+  bug = { '', 'ж' },
+  flaw = { '', '≠' },
+  decision = { '', '⚖' },
+  question = { '', '?' },
+  explanation = { '', '¶' },
+  suggestion = { '', '✦' },
+  note = { '', '❝' },
+}
+
+--- A thread's label as it is drawn wherever a thread is named: its shape,
+--- then the word, so the shape needs no legend; in the label's colour.
+---@param label string|nil
+---@return string text, string hl
+function M.label(label)
+  label = label or 'note'
+  local pair = M.LABEL_ICON[label]
+  local icon = pair and pair[vim.g.have_nerd_font ~= false and 1 or 2]
+  return (icon and icon .. ' ' or '') .. label, M.LABEL_HL[label] or 'SeamRange'
+end
+
 function M.wrap_text(text, width)
   local out = {}
   width = math.max(16, width)
@@ -472,15 +495,64 @@ M.FOLD_LABELS = {
   [3] = 'gutter',
 }
 
---- Move glyph + highlight for a thread (`●` your turn, `◐` waiting on agent, `✓` accepted).
+-- Whose move a thread is, as a shape: thread.nvim's for the same three
+-- states (its `draw/labels.lua` `state`), Nerd Font first and the plain
+-- one second. Yours is a sealed envelope, an answer come for you; the
+-- agent's an envelope on its way; an accepted one a check.
+M.MOVE_ICON = {
+  you = { '󰇮', '●' },
+  waiting = { '󱡯', '◐' },
+  accepted = { '󰗡', '✓' },
+}
+M.MOVE_HL = { you = 'SeamUnread', waiting = 'SeamRange', accepted = 'SeamSignAdd' }
+local MOVE_WORD = { you = 'your turn', waiting = 'waiting', accepted = 'accepted' }
+
+--- The shape for a move, `'you'`, `'waiting'` or `'accepted'`, and its highlight.
+---@param mv 'you'|'waiting'|'accepted'
+---@return string glyph, string hl
+function M.move(mv)
+  return M.MOVE_ICON[mv][vim.g.have_nerd_font ~= false and 1 or 2], M.MOVE_HL[mv]
+end
+
+--- Threads counted in a move, the shape and how many: `󰇮 2`.
+---@param mv 'you'|'waiting'|'accepted'
+---@param n integer
+---@return string text, string hl
+function M.move_count(mv, n)
+  local g, hl = M.move(mv)
+  return g .. ' ' .. n, hl
+end
+
+--- A row's open threads as one mark, the move that asks most of you: those yours to answer,
+--- their shape and how many; with none of those, the ones waiting on the agent. nil with none open.
+---@param mc { you: integer, waiting: integer }|nil
+---@return string|nil text, string|nil hl
+function M.open_mark(mc)
+  if mc and mc.you > 0 then
+    return M.move_count('you', mc.you)
+  elseif mc and mc.waiting > 0 then
+    return M.move_count('waiting', mc.waiting)
+  end
+end
+
+--- A row's open threads, each move it has: `󰇮 1  󱡯 2` added to row `r` after `gap`.
+---@param r table
+---@param mc { you: integer, waiting: integer }|nil
+---@param gap string
+function M.add_open(r, mc, gap)
+  for _, mv in ipairs { 'you', 'waiting' } do
+    if mc and mc[mv] > 0 then
+      r:add(gap .. M.move_count(mv, mc[mv]), M.MOVE_HL[mv])
+      gap = '  '
+    end
+  end
+end
+
+--- A thread's move as its shape and a space, its highlight and the word for it.
 function M.move_badge(t)
   local mv = rdoc.whose_move(t)
-  if mv == 'accepted' then
-    return '✓ ', 'SeamSignAdd', 'accepted'
-  elseif mv == 'waiting' then
-    return '◐ ', 'SeamRange', 'waiting'
-  end
-  return '● ', 'SeamUnread', 'your turn'
+  local g, hl = M.move(mv)
+  return g .. ' ', hl, MOVE_WORD[mv]
 end
 
 --- Render one inline thread bubble (expanded or 1-line compact, sits BELOW its anchored line/range).
@@ -512,7 +584,7 @@ function M.thread_rows(t, width, indent, state)
     h:add(glyph, badge_hl)
     h:add('#' .. tostring(t.id), 'SeamLabel')
     if lbl ~= 'note' then
-      h:add(' [' .. lbl .. ']', lbl_hl)
+      h:add(' ' .. M.label(lbl), lbl_hl)
     end
     local preview = has_title and t.title or rdoc.thread_title(t)
     local room = math.max(16, (width or 80) - h.w - 22)
@@ -527,7 +599,7 @@ function M.thread_rows(t, width, indent, state)
   h:add('╰─ ', bar_hl)
   h:add(glyph, badge_hl)
   h:add('#' .. tostring(t.id), 'SeamLabel')
-  h:add(' [' .. lbl .. ']', lbl_hl)
+  h:add(' ' .. M.label(lbl), lbl_hl)
   if has_title then
     h:add ' '
     M.add_inline(h, t.title, open and 'SeamBold' or 'SeamText')
@@ -668,13 +740,14 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     if lnum and by_line[lnum] then
       local drawn_any = false
       local gutter_ids = {}
-      local gutter_open = false
+      local gutter_move = 'accepted' -- the move that asks most among them: yours, the agent's, none
       for _, c in ipairs(by_line[lnum]) do
         local st_mode = M.thread_state(c, opts)
         if st_mode == 'gutter' then
           gutter_ids[#gutter_ids + 1] = '#' .. tostring(c.id)
-          if (c.status or 'open') == 'open' then
-            gutter_open = true
+          local mv = rdoc.whose_move(c)
+          if mv == 'you' or (mv == 'waiting' and gutter_move == 'accepted') then
+            gutter_move = mv
           end
         else
           for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
@@ -685,11 +758,11 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
       end
       if #gutter_ids > 0 then
         r.virt = r.virt or {}
-        local g_hl = gutter_open and 'SeamUnread' or 'SeamSignAdd'
+        local g, g_hl = M.move(gutter_move)
         if not range_glyph[lnum] then
-          r.virt[#r.virt + 1] = { 0, gutter_open and '●' or '✓', g_hl, 'overlay', 215 }
+          r.virt[#r.virt + 1] = { 0, g, g_hl, 'overlay', 215 }
         end
-        r.virt[#r.virt + 1] = { 0, '  ' .. (gutter_open and '● ' or '✓ ') .. table.concat(gutter_ids, ', ') .. ' (za)', g_hl, 'eol', 170 }
+        r.virt[#r.virt + 1] = { 0, '  ' .. g .. ' ' .. table.concat(gutter_ids, ', ') .. ' (za)', g_hl, 'eol', 170 }
       end
       if drawn_any and i < #out then
         spliced[#spliced + 1] = row()

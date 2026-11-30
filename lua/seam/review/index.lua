@@ -100,10 +100,11 @@ function M.chunks(G, m, x)
   end
 end
 
---- Count open threads in `doc` per file, folder prefix, and graph function node (for Seam Tree badges).
+--- Count open threads in `doc` per file, folder prefix, and graph function node (for Seam Tree
+--- badges), each by whose move it is: `{ you = n, waiting = n }`.
 ---@param doc table|nil
 ---@param m table|nil
----@return { files: table<string, integer>, dirs: table<string, integer>, fns: table<string, integer> }
+---@return { files: table<string, table>, dirs: table<string, table>, fns: table<string, table> }
 function M.open_threads(doc, m)
   local res = { files = {}, dirs = {}, fns = {} }
   if not (doc and doc.threads) then
@@ -120,11 +121,16 @@ function M.open_threads(doc, m)
   end
   for _, t in ipairs(doc.threads) do
     if (t.status or 'open') == 'open' and t.file then
-      res.files[t.file] = (res.files[t.file] or 0) + 1
+      local mv = rdoc.whose_move(t)
+      local function count(of, k)
+        of[k] = of[k] or { you = 0, waiting = 0 }
+        of[k][mv] = (of[k][mv] or 0) + 1
+      end
+      count(res.files, t.file)
       -- Propagate to every ancestor directory
       local dir = t.file:match '^(.+)/[^/]+$'
       while dir and dir ~= '' do
-        res.dirs[dir] = (res.dirs[dir] or 0) + 1
+        count(res.dirs, dir)
         dir = dir:match '^(.+)/[^/]+$'
       end
       -- Match smallest enclosing function/component node if anchored to lines
@@ -141,7 +147,7 @@ function M.open_threads(doc, m)
           end
         end
         if best then
-          res.fns[best.id] = (res.fns[best.id] or 0) + 1
+          count(res.fns, best.id)
         end
       end
     end

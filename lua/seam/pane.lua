@@ -521,7 +521,7 @@ function M.keys(buf)
   end, o(buf))
   -- the digits stay counts in the pane
   arrange.keys(buf, { tabs = false })
-  vim.keymap.set('n', 'gt', function()
+  vim.keymap.set('n', 'gh', function()
     if st.screen ~= 'code' then
       return
     end

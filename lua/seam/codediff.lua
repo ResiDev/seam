@@ -97,8 +97,8 @@ end
 --- bytes changed on each, the lines removed before each line, and the
 --- lines a change starts on. With `name`, the function of that name only,
 --- its lines then against its lines now, as the pane's Code diffs it, so
---- code moved elsewhere in the file is not laid inside it; nothing when it
---- did not change.
+--- code moved elsewhere in the file is not laid inside it; the file's
+--- changes when no declaration of that name changed.
 ---@param path string
 ---@param name? string
 ---@return { add: table<integer, integer[][]|true>, del: table<integer, table[]>, start: table<integer, true> }|nil
@@ -112,11 +112,12 @@ function M.diff_of(path, name)
   if name then
     local ka
     items, ka, _, a0, b0 = changed.decl_items(C, path, name, false)
-    if not items then
-      return out
-    end
-    A = changes.lines(ka)
-  else
+    A = items and changes.lines(ka)
+  end
+  -- no declaration of that name changed (a file's own body, a method, one
+  -- the file's hunks reach into): the file's changes, so that every line
+  -- the range marks is lit
+  if not items then
     A, a0, b0 = changes.lines(changes.key(C, path, 'from')), 0, 0
     items = diff.items(A, changes.lines(path))
   end

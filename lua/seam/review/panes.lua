@@ -102,14 +102,7 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
     end
   end
   if not (extra_meta and extra_meta.thread_page) and doc then
-    local by_line = rdoc.threads_for_file(doc, ch.file, ch.lines)
-    local copen = 0
-    for _, list in pairs(by_line) do
-      copen = copen + rdoc.open_count(list)
-    end
-    if copen > 0 then
-      r:add('  ●' .. copen, 'SeamUnread')
-    end
+    rdraw.add_open(r, require('seam.review.lists').chunk_moves(doc, ch), '  ')
   end
   if hint and hint ~= '' then
     r:add('   ' .. hint, 'SeamDim')
@@ -248,10 +241,10 @@ function M.head()
   else
     h:add(('   %s'):format(plural(#doc.sections, 'section')), 'SeamLabel')
     if mc.you > 0 then
-      h:add('   ● ' .. mc.you .. ' your turn', 'SeamUnread')
+      h:add('   ' .. rdraw.move_count('you', mc.you) .. ' your turn', 'SeamUnread')
     end
     if mc.waiting > 0 then
-      h:add('   ◐ ' .. mc.waiting .. ' waiting', 'SeamRange')
+      h:add('   ' .. rdraw.move_count('waiting', mc.waiting) .. ' waiting', 'SeamRange')
     end
   end
   local base = rdoc.base_ref(doc)
@@ -304,7 +297,7 @@ function M.thread(th, keep_view)
 
   local h = row():add(' ' .. glyph, badge_hl)
   h:add('#' .. th.id .. ' ', 'SeamLabel')
-  h:add('[' .. lbl .. '] ', lbl_hl)
+  h:add(rdraw.label(lbl) .. ' ', lbl_hl)
   h:add(trunc(rdoc.thread_title(th), math.max(24, pw - h.w - 18)), 'SeamBold')
   h:add('   ' .. mv_word, badge_hl)
 
@@ -500,7 +493,7 @@ function M.overview(sec, keep_view)
       row(),
       row():add('  This review has no Changes tour sections — it is a threads-only review.', 'SeamLabel'),
       row(),
-      row():add('  Press L or 3 to view and manage its Threads, or gt to explore code in Seam Tree.', 'SeamPath'),
+      row():add('  Press L or 3 to view and manage its Threads, or gh to explore code in Seam Tree.', 'SeamPath'),
     })
     vim.wo[st.rwin.pane].wrap = true
     return
@@ -511,9 +504,7 @@ function M.overview(sec, keep_view)
 
   if stats.prose_only then
     local h = row():add(' ¶ ', 'SeamTitle'):add(sec.title, 'SeamBold')
-    if stats.open_threads > 0 then
-      h:add('   ● ' .. stats.open_threads, 'SeamUnread')
-    end
+    rdraw.add_open(h, stats.moves, '   ')
     local t = row():add(' '):add(' Prose ', 'SeamTab')
     if b.level == 'prose' then
       t:add('   j / k scroll   L / H section   K / <Esc> changes', 'SeamLabel')
@@ -550,7 +541,7 @@ function M.overview(sec, keep_view)
       local a, d = rdoc.chunk_stats(st.root, doc, en.chunk)
       fa, fd = fa + a, fd + d
     end
-    stats = { chunks = #chunks, files = { flt }, add = fa, del = fd, open_threads = 0 }
+    stats = { chunks = #chunks, files = { flt }, add = fa, del = fd, open_threads = 0, moves = { you = 0, waiting = 0 } }
   end
   local n_folded = 0
   for _, entry in ipairs(chunks) do
@@ -573,9 +564,7 @@ function M.overview(sec, keep_view)
   if stats.del > 0 then
     h:add(' -' .. stats.del, 'SeamSignDelete')
   end
-  if stats.open_threads > 0 then
-    h:add('   ● ' .. stats.open_threads, 'SeamUnread')
-  end
+  rdraw.add_open(h, stats.moves, '   ')
 
   local t = row():add ' '
   t:add(flt and ' File in goal ' or ' All Chunks ', 'SeamTab')

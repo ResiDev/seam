@@ -759,6 +759,7 @@ function M.section_stats(root, doc, sec)
     add = add,
     del = del,
     open_threads = M.open_count(ts),
+    moves = M.move_counts(ts),
     prose_only = chunks == 0,
   }
 end

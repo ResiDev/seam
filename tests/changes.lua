@@ -230,5 +230,40 @@ eq(gone[3].a, 3, 'an unchanged line after a removed one, its line at from')
 eq(shape(diff.layout(diff.hunks({ 'x', 'y' }, {}), 0)), { 'del 1 *', 'del 2' }, 'all of it gone')
 eq(shape(diff.layout(diff.hunks({}, { 'x' }), 1)), { 'add 1 *' }, 'all of it new')
 
+-- with the diff on, the lines of the code shown that are lit: a changed
+-- function's own; under a name no declaration of the file changed by (a
+-- file's own body, an unchanged function), the file's, so that every line
+-- the range marks is lit
+local st = require 'seam.state'
+code.virtual('problems.ts', 'problems.ts', lines(AFTER))
+st.diff = true
+st.changes = {
+  root = st.root,
+  range = { from = 'HEAD' },
+  key = 'HEAD',
+  files = { ['problems.ts'] = 'changed' },
+  list = { 'problems.ts' },
+  old = { ['problems.ts'] = lines(BEFORE) },
+  decls = {},
+}
+local cd = require 'seam.codediff'
+local function lit(name)
+  local out = vim.tbl_keys(cd.diff_of('problems.ts', name).add)
+  table.sort(out)
+  return out
+end
+local marked = {}
+for l, kind in pairs((cd.marks 'problems.ts')) do
+  if kind ~= 'delete' then
+    marked[#marked + 1] = l
+  end
+end
+table.sort(marked)
+eq(lit 'storageFailed', { 8, 9 }, 'the diff on a changed function: its own lines')
+eq(lit(nil), marked, 'the diff on a file: every line the range marks')
+eq(lit '', marked, "the diff under a name the file declares nothing by: the file's lines, not none")
+eq(lit 'same', marked, "the diff on a function that did not change: the file's lines")
+st.diff, st.changes = nil, nil
+
 io.stdout:write(('changes: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

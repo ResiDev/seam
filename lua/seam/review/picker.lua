@@ -70,7 +70,7 @@ local function preview_rows(entry, pw)
   local code_n = 0
   for _, sec in ipairs(doc.sections or {}) do
     local chunks = rdoc.section_chunks(sec)
-    local sc_open = rdoc.open_count(rdoc.section_threads(doc, sec))
+    local sc_open = rdoc.move_counts(rdoc.section_threads(doc, sec))
     local r = row()
     if #chunks == 0 then
       r:add('  ¶ ', 'SeamTitle'):add(sec.title, 'SeamText')
@@ -79,9 +79,7 @@ local function preview_rows(entry, pw)
       r:add(('  %d. '):format(code_n), 'SeamTitle'):add(sec.title, 'SeamText')
       r:add(('   (%s)'):format(plural(#chunks, 'chunk')), 'SeamLabel')
     end
-    if sc_open > 0 then
-      r:add('  ●' .. sc_open, 'SeamUnread')
-    end
+    rdraw.add_open(r, sc_open, '  ')
     out[#out + 1] = r
   end
 
@@ -100,7 +98,7 @@ local function preview_rows(entry, pw)
       local lbl = th.label or 'note'
       local r = row()
       r:add('  ' .. g, ghl):add('#' .. th.id, 'SeamLabel')
-      r:add(' [' .. lbl .. ']', rdraw.LABEL_HL[lbl] or 'SeamRange')
+      r:add(' ' .. rdraw.label(lbl), rdraw.LABEL_HL[lbl] or 'SeamRange')
       r:add(' ' .. trunc(rdoc.thread_title(th), math.max(20, pw - 32)), 'SeamText')
       r:add('   ' .. rdoc.thread_loc(th, false), 'SeamPath')
       out[#out + 1] = r
@@ -152,14 +150,16 @@ local function list_rows(entries, w)
       sub:add(' · ' .. age, 'SeamLabel')
     end
     -- the threads' counts at the right edge, the same column on every review
-    local cw = (mc.you > 0 and 1 + #tostring(mc.you) or 0) + (mc.waiting > 0 and 3 + #tostring(mc.waiting) or 0)
+    local yours = mc.you > 0 and rdraw.move_count('you', mc.you) or nil
+    local theirs = mc.waiting > 0 and rdraw.move_count('waiting', mc.waiting) or nil
+    local cw = (yours and vim.fn.strdisplaywidth(yours) or 0) + (theirs and 2 + vim.fn.strdisplaywidth(theirs) or 0)
     if cw > 0 then
       sub:to(math.max(sub.w + 2, w - cw))
-      if mc.you > 0 then
-        sub:add('●' .. mc.you, 'SeamUnread')
+      if yours then
+        sub:add(yours, 'SeamUnread')
       end
-      if mc.waiting > 0 then
-        sub:add(' ◐ ' .. mc.waiting, 'SeamRange')
+      if theirs then
+        sub:add('  ' .. theirs, 'SeamRange')
       end
     end
     if is_active then

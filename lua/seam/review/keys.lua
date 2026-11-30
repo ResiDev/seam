@@ -222,7 +222,7 @@ function M.left(buf)
   end
   vim.keymap.set('n', '<M-j>', scroll_pane '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', scroll_pane '<C-u>', o(buf))
-  vim.keymap.set('n', 'gt', function()
+  vim.keymap.set('n', 'gh', function()
     arrange.switch 'tree'
   end, o(buf))
   vim.keymap.set('n', '?', function()
@@ -378,7 +378,7 @@ function M.pane(buf)
     end
     inline.pick_label(c.id)
   end, o(buf))
-  vim.keymap.set('n', 'gt', function()
+  vim.keymap.set('n', 'gh', function()
     arrange.switch 'tree'
   end, o(buf))
   vim.keymap.set('n', '?', function()
@@ -464,7 +464,7 @@ function M.all_keys()
         'Pane & Seam',
         {
           { '<C-d> <C-u> <M-j> <M-k>', 'scroll the right pane' },
-          { 'H / 1 / gt', 'switch to seam Tree screen (gb returns here)' },
+          { 'H / 1 / gh', 'switch to seam Tree screen (gb returns here)' },
           { 'gf', 'open file in your code tab' },
           { 'q', 'close seam' },
         },
@@ -502,7 +502,7 @@ function M.status()
     local pref = refs.at(st.rwin.pane, st.rbuf.pane)
     if active.on_thread() then
       local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
-      local left = th and ('thread #%d [%s] · %s'):format(th.id, th.label or 'note', rdoc.thread_loc(th, false)) or 'thread'
+      local left = th and ('thread #%d %s · %s'):format(th.id, (rdraw.label(th.label)), rdoc.thread_loc(th, false)) or 'thread'
       local g2 = { { 'g', 'changes' }, { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' }, { '<S-Tab>', 'chunks' } }
       if b.level == 'thread' then
         g2[#g2 + 1] = { 'H/L', 'thread' }
@@ -583,7 +583,7 @@ function M.status()
   return hints.status(left, {
     { { 'l', 'pane' }, { 'J', 'code' }, { 'K', 'changes' }, { 'L H', 'section' } },
     { { '<Tab>', 'view' }, { '3', 'threads' }, { 'zm/zr', 'fold' } },
-    { { 'gt', 'tree' }, { '?', 'keys' }, 'q' },
+    { { 'gh', 'tree' }, { '?', 'keys' }, 'q' },
   }, 0)
 end
 

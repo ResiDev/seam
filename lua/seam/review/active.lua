@@ -147,11 +147,12 @@ function M.head_badge(r)
     r:add('   │   ', 'SeamSep')
     r:add('● ', 'SeamTitle')
     r:add(trunc(doc.title or 'Review', math.max(30, vim.o.columns - r.w - 22)), 'SeamText')
+    local rdraw = require 'seam.review.draw'
     if mc.you > 0 then
-      r:add('  ●' .. mc.you, 'SeamUnread')
+      r:add('  ' .. rdraw.move_count('you', mc.you), 'SeamUnread')
     end
     if mc.waiting > 0 then
-      r:add(' ◐ ' .. mc.waiting, 'SeamRange')
+      r:add('  ' .. rdraw.move_count('waiting', mc.waiting), 'SeamRange')
     end
     r:add('  (gr)', 'SeamDim')
     return

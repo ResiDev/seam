@@ -19,12 +19,6 @@ local M = {}
 local row, plural = draw.row, draw.plural
 
 M.DISPLAYS = { 'changes only', 'whole file' }
--- a folder's files shown before the rest is left to its rows
-local FILES_MAX = 30
--- a folder's changed files drawn, a page of rows at a time: the next page on `+`, so moving
--- over a folder does not draw, and clear again, thousands of lines
-local PAGE = 400
-
 -- the file and the declaration a row stands for: nil for a file's own name
 local function subject(m, x)
   if x.kind == 'fn' then
@@ -411,25 +405,8 @@ function M.draw(out, x, m, display, ctx)
   local fold = display ~= 'whole file'
   if x.kind == 'dir' then
     local list = files_under(m, C, outline.full(x.item))
-    local pages = 1
-    while ctx and ctx.open and ctx.open['more:changed:' .. pages] do
-      pages = pages + 1
-    end
-    local first, page = #out, 1
-    for i, p in ipairs(list) do
-      if i > FILES_MAX then
-        out[#out + 1] = row():add(' ⋯ ' .. plural(#list - FILES_MAX, 'more file') .. ', each on its row', 'SeamLabel')
-        break
-      end
-      -- a page full: the next one when it was opened, else what is left on `+`
-      if #out - first >= PAGE then
-        if page == pages then
-          out[#out + 1] = row()
-          out[#out + 1] = row({ more = 'more:changed:' .. pages }):add(' ⋯ ' .. plural(#list - i + 1, 'more file'), 'SeamLabel')
-          break
-        end
-        first, page = #out, page + 1
-      end
+    -- every changed file under it, each whole: nothing is left out or put behind a key
+    for _, p in ipairs(list) do
       if #out > 0 then
         out[#out + 1] = row()
       end
@@ -441,18 +418,35 @@ function M.draw(out, x, m, display, ctx)
     return
   end
   local path, name = subject(m, x)
-  if not name then
-    local start_idx = #out + 1
-    file_rows(out, C, path, fold)
-    if st.review and st.review.doc then
-      local fo = require('seam.review.folds').opts()
-      require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
-        width = ctx and ctx.width or 80,
+  -- a review's words on the lines shown, as Code without the diff has them:
+  -- its prose over the code, then its notes and threads among the lines
+  local doc = st.review and st.review.doc
+  local rdraw, fo = doc and require 'seam.review.draw', doc and require('seam.review.folds').opts()
+  local width = ctx and ctx.width or 80
+  local function prose(range)
+    for _, pr in ipairs(doc and rdraw.prose_banner_rows(doc, path, range, width, fo.notes_folded) or {}) do
+      out[#out + 1] = pr
+    end
+  end
+  local function words(start_idx, range)
+    if doc then
+      rdraw.splice_code_rows(out, start_idx, path, doc, {
+        width = width,
         indent = '       ',
+        range = range,
+        show_notes = true,
+        notes = require('seam.review.doc').notes_for_file(doc, path, range),
+        notes_folded = fo.notes_folded,
         fold_level = fo.fold_level,
         folded = fo.folded,
       })
     end
+  end
+  if not name then
+    prose(nil)
+    local start_idx = #out + 1
+    file_rows(out, C, path, fold)
+    words(start_idx, nil)
     return
   end
   local items, ka, kb, a0, b0 = M.decl_items(C, path, name, fold)
@@ -460,16 +454,16 @@ function M.draw(out, x, m, display, ctx)
     out[#out + 1] = row():add(' its own lines are the same at both ends', 'SeamLabel')
     return
   end
+  -- a declaration's own lines now; one gone has none for a review to speak of
+  local d = changes.decl(C, path, name)
+  local range = d and d.to and { d.to.s, d.to.e } or nil
+  if range then
+    prose(range)
+  end
   local start_idx = #out + 1
   M.lines(out, items, ka, kb, path, a0, b0)
-  if st.review and st.review.doc then
-    local fo = require('seam.review.folds').opts()
-    require('seam.review.draw').splice_code_rows(out, start_idx, path, st.review.doc, {
-      width = ctx and ctx.width or 80,
-      indent = '       ',
-      fold_level = fo.fold_level,
-      folded = fo.folded,
-    })
+  if range then
+    words(start_idx, range)
   end
 end
 

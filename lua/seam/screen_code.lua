@@ -122,16 +122,39 @@ end
 
 ---------------------------------------------------------------- drawing
 
---- What the code screen is on, as a place: the function or the file last on its trail.
+-- in the code, the function the cursor's line sits in, and that line
+local function fn_here(m, e)
+  if not (e and st.code.display == 'code' and M.valid()) then
+    return nil
+  end
+  local l = draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]).lnum
+  local node = l and m.graph and require('seam.here').enclosing(m.graph, e.path, l)
+  return node or nil, l
+end
+
+--- What the code screen is on, as a place: the function or the file last on its trail, a
+--- file with the line the cursor is on and the function that line sits in.
 ---@return seam.Place|nil
 function M.place()
-  return place.of(index.model(), top())
+  local m, e = index.model(), top()
+  local p = place.of(m, e)
+  local node, l = fn_here(m, e)
+  if p and l and e.kind == 'file' then
+    p.line, p.id = l, node and node.id or nil
+  end
+  return p
 end
 
 -- the code's rows for the display shown
 local function rows_of(m, e, display, width, include_threads)
   local path, s, l, nodes = code_view.span(entry_row(e), m)
-  st.code.s = s
+  -- a function or a type is a place in its file: the whole file is drawn, the cursor put on
+  -- it, so the code around it is there to read; `own` its own lines
+  local own = e.kind ~= 'file' and l >= s and { s, l } or nil
+  if own then
+    path, s, l, nodes = code_view.span({ kind = 'file', path = path }, m)
+  end
+  st.code.s, st.code.own, st.code.over = s, own, nil
   local out = {}
   if display == 'types' then
     require('seam.views.codetypes').draw(out, m, e, width)
@@ -139,10 +162,10 @@ local function rows_of(m, e, display, width, include_threads)
     local doc = include_threads and st.review and st.review.doc or nil
     local rdraw = doc and require 'seam.review.draw'
     local fo = doc and folds.opts() or nil
-    if doc then
-      for _, pr in ipairs(rdraw.prose_banner_rows(doc, path, { s, l }, width, fo.notes_folded)) do
-        out[#out + 1] = pr
-      end
+    -- what the review says of the lines: a file's over its top, a function's or a type's over its own first line
+    local prose = doc and rdraw.prose_banner_rows(doc, path, own or { s, l }, width, fo.notes_folded) or {}
+    if not own then
+      vim.list_extend(out, prose)
     end
     local code_start = #out + 1
     code_view.lines(out, m, path, s, l, nodes, true)
@@ -157,6 +180,19 @@ local function rows_of(m, e, display, width, include_threads)
         fold_level = fo.fold_level,
         folded = fo.folded,
       })
+    end
+    if own and #prose > 0 then
+      local at = #out + 1
+      for i = code_start, #out do
+        if (out[i].meta.lnum or 0) >= own[1] then
+          at = i
+          break
+        end
+      end
+      for k = #prose, 1, -1 do
+        table.insert(out, at, prose[k])
+      end
+      st.code.over = at
     end
   end
   return out
@@ -311,7 +347,20 @@ local function moved()
   local m = index.model()
   local n = answer()
   local rf = not n and ref_under() or nil
-  local x = n and name_row(m, e, n) or ref_row(m, rf) or entry_row(e)
+  local x = n and name_row(m, e, n) or ref_row(m, rf)
+  if not x then
+    -- a line with no name on it: the function it sits in; outside every function, the
+    -- type the code is while on its lines, else the file
+    local node, l = fn_here(m, e)
+    local own = st.code.own
+    if node then
+      x = { kind = 'fn', id = node.id, path = node.path, key = 'f:' .. node.path .. '\n' .. node.id }
+    elseif l and own and (l < own[1] or l > own[2]) then
+      x = { kind = 'file', path = e.path, key = 'f:' .. e.path }
+    else
+      x = entry_row(e)
+    end
+  end
   st.code.n = n
   st.code.ref = x.kind ~= 'name' and rf or nil
   light(n)
@@ -439,7 +488,16 @@ local function show()
     local meta = draw.meta(st.cbuf.code, l)
     local src = node and code.file(e.path).lines[node.line] or ''
     local at = (not e.line) and node and src:find('%f[%w_$]' .. vim.pesc(node.name) .. '%f[^%w_$]')
-    local top_line = (not e.line or l <= 20) and 1 or math.max(1, l - 5)
+    -- the place a few lines down the window, the review's words over it in sight
+    local first = st.code.over or (st.code.own and M.row_of(st.code.own[1]))
+    local top_line
+    if not first then
+      top_line = (not e.line or l <= 20) and 1 or math.max(1, l - 5)
+    elseif e.line and l - first > 20 then
+      top_line = math.max(1, l - 5)
+    else
+      top_line = math.max(1, first - (st.code.over and 1 or 3))
+    end
     c = { l, meta.start and (meta.start + (at and at - 1 or #src:match '^%s*')) or 0, top_line }
   end
   local n = api.nvim_buf_line_count(st.cbuf.code)
@@ -734,7 +792,7 @@ function M.all_keys()
     {
       'Seam',
       {
-        { 'gt', 'show this function or file in the tree' },
+        { 'gh', 'show this function or file in the tree' },
         { 'gr', 'the reviews: choose or clear the active one' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
         on and { 'L H', ('the next and previous %s; from the pane, L the lens'):format(on.one) }
@@ -801,7 +859,7 @@ function M.status()
   if pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
-  local sg = { { 'gt', 'tree' }, '/', 'L', 'q' }
+  local sg = { { 'gh', 'tree' }, '/', 'L', 'q' }
   local on = walk.current()
   if on then
     table.remove(sg, 3)
@@ -981,7 +1039,7 @@ local function code_keys(buf)
     S().close()
   end, o(buf))
   arrange.keys(buf)
-  vim.keymap.set('n', 'gt', function()
+  vim.keymap.set('n', 'gh', function()
     arrange.switch 'tree'
   end, o(buf))
   vim.keymap.set('n', 'gb', function()

@@ -242,18 +242,19 @@ function M.rows(buf, m, o, rows)
     r:add(string.rep('  ', x.depth))
     local stop = counted and USED_END - 6 or M.width(o) - 1
     local stat = x.sign and ((x.add or 0) > 0 or (x.del or 0) > 0)
-    local tc = nil
+    local open = nil
     if tcounts then
       if x.kind == 'fn' and x.id then
-        tc = tcounts.fns[x.id]
+        open = tcounts.fns[x.id]
       elseif x.kind == 'file' and x.path then
-        tc = tcounts.files[x.path]
+        open = tcounts.files[x.path]
       elseif x.kind == 'dir' and x.item then
-        tc = tcounts.dirs[outline.full(x.item)]
+        open = tcounts.dirs[outline.full(x.item)]
       end
-      tc = tc and tc > 0 and tc or nil
     end
-    local tmark = stat and tc and ('   ●' .. tc) or nil
+    -- its open threads as one mark: yours to answer, else those waiting on the agent
+    local tc, tc_hl = require('seam.review.draw').open_mark(open)
+    local tmark = stat and tc and ('   ' .. tc) or nil
     -- the name's room ends two columns before what this row has of them
     local own = 0
     if stat then
@@ -298,7 +299,7 @@ function M.rows(buf, m, o, rows)
     local gend = r.b
     if stat then
       if tmark then
-        r:add(tmark, 'SeamUnread', 180)
+        r:add(tmark, tc_hl, 180)
         stop = stop + api.nvim_strwidth(tmark)
       end
       local e = stop + own
@@ -321,7 +322,7 @@ function M.rows(buf, m, o, rows)
     -- when it has those, which end at the tree's edge
     if tc and not stat then
       r.virt = r.virt or {}
-      r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180, 'combine' }
+      r.virt[#r.virt + 1] = { 0, '  ' .. tc, tc_hl, 'eol', 180, 'combine' }
     end
     -- a goal selected: its rows lit, the folders over them as they were, the rest dim
     if sel and G then

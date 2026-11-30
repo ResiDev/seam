@@ -70,23 +70,31 @@ local function add_chunk_label(r, m, chunk, room)
   r:add(rest, rest:match '^[%(%)<>/ ]*$' and 'SeamPunct' or 'SeamText')
 end
 
-local function chunk_open(doc, chunk)
-  local n = 0
+--- The threads on a chunk's lines counted by whose move it is.
+---@param doc table
+---@param chunk table
+---@return { you: integer, waiting: integer }
+function M.chunk_moves(doc, chunk)
+  local all = {}
   for _, list in pairs(rdoc.threads_for_file(doc, chunk.file, chunk.lines)) do
-    n = n + rdoc.open_count(list)
+    vim.list_extend(all, list)
   end
-  return n
+  return rdoc.move_counts(all)
 end
 
 local function stat_text(a, d)
   return (a > 0 and ('+' .. a) or '') .. (d > 0 and ((a > 0 and ' ' or '') .. '-' .. d) or '')
 end
 
--- `+a -d` ending at one column and `●n` after it, the same columns on every row
-local function add_stats(r, w, a, d, open)
+-- the room a row's open threads take at its right edge, a shape and a number
+local MARK = 3
+
+-- `+a -d` ending at one column and the row's open threads after it (seam.review.draw's
+-- open_mark), the same columns on every row
+local function add_stats(r, w, a, d, mc)
   local s = stat_text(a, d)
   if s ~= '' then
-    r:to(math.max(r.w + 1, w - 4 - #s))
+    r:to(math.max(r.w + 1, w - MARK - 2 - #s))
     if a > 0 then
       r:add('+' .. a, 'SeamSignAdd')
     end
@@ -94,8 +102,9 @@ local function add_stats(r, w, a, d, open)
       r:add((a > 0 and ' ' or '') .. '-' .. d, 'SeamSignDelete')
     end
   end
-  if open > 0 then
-    r:to(math.max(r.w + 1, w - 2)):add('●' .. open, 'SeamUnread')
+  local mark, hl = rdraw.open_mark(mc)
+  if mark then
+    r:to(math.max(r.w + 1, w - MARK)):add(mark, hl)
   end
 end
 
@@ -114,9 +123,7 @@ function M.changes()
     local item = { kind = 'section', si = si, sec = sec, key = 'sec:' .. sec.id }
     if stats.prose_only then
       M.add_wrapped(out, rows, item, ' ¶ ', 'SeamTitle', sec.title, 'SeamBold', '   ', w - 4, function(r)
-        if stats.open_threads > 0 then
-          r:add('  ●' .. stats.open_threads, 'SeamUnread')
-        end
+        rdraw.add_open(r, stats.moves, '  ')
       end)
     else
       code_num = code_num + 1
@@ -126,14 +133,14 @@ function M.changes()
       local st_s = stat_text(stats.add, stats.del)
       local fits = false
       M.add_wrapped(out, rows, item, prefix, 'SeamTitle', sec.title, 'SeamGoalTitle', cont, w - 2, function(r)
-        if r.w + 2 + #st_s <= w - 4 and not folded then
+        if r.w + 2 + #st_s <= w - MARK - 2 and not folded then
           fits = true
-          add_stats(r, w, stats.add, stats.del, stats.open_threads)
+          add_stats(r, w, stats.add, stats.del, stats.moves)
         end
       end)
       if not fits then
         local r2 = row():add(cont .. (folded and '▸ ' or '') .. ('%s · %s'):format(plural(stats.chunks, 'chunk'), plural(#stats.files, 'file')), 'SeamLabel')
-        add_stats(r2, w, stats.add, stats.del, stats.open_threads)
+        add_stats(r2, w, stats.add, stats.del, stats.moves)
         out[#out + 1] = r2
         rows[#out] = item
       end
@@ -154,9 +161,9 @@ function M.changes()
       local function chunk_row(en, indent, title)
         local ch = en.chunk
         local ca, cd = rdoc.chunk_stats(st.root, doc, ch)
-        local open = chunk_open(doc, ch)
+        local open = M.chunk_moves(doc, ch)
         local s = stat_text(ca, cd)
-        local stop = w - 4 - #s - 2 -- where the names must end
+        local stop = w - MARK - 2 - #s - 2 -- where the names must end
         local cr = row({ at = { path = ch.file, line = ch.lines and ch.lines[1] or 1 } }):add(indent)
         add_chunk_label(cr, m, ch, math.max(12, stop - cr.w))
         -- its group's title, dim, on the group's first row
@@ -241,10 +248,10 @@ function M.bar(tab)
   local mc = rdoc.move_counts(doc and doc.threads or {})
   local s = arrange.strip(tab)
   if mc.you > 0 then
-    s = s .. '%#SeamUnread#●' .. mc.you
+    s = s .. '%#SeamUnread#' .. (rdraw.move_count('you', mc.you))
   end
   if mc.waiting > 0 then
-    s = s .. ' %#SeamRange#◐ ' .. mc.waiting
+    s = s .. (mc.you > 0 and '  ' or '') .. '%#SeamRange#' .. (rdraw.move_count('waiting', mc.waiting))
   end
   return s .. '%#SeamLabel#' .. (tab == 'threads' and '  n new' or '')
 end
@@ -303,7 +310,7 @@ function M.threads()
 
         local meta_r = row()
         meta_r:add '   '
-        meta_r:add('[' .. lbl .. ']', lbl_hl)
+        meta_r:add((rdraw.label(lbl)), lbl_hl)
         meta_r:add(' ' .. rdoc.thread_loc(th, false), 'SeamPath')
         local nmsg = #(th.messages or {})
         local nch = 0
@@ -347,12 +354,10 @@ function M.section()
   out[#out + 1] = row()
   rows[#out] = nil
 
-  local sec_open = rdoc.open_count(rdoc.section_threads(doc, sec))
+  local sec_open = rdoc.move_counts(rdoc.section_threads(doc, sec))
   local sec_item = { kind = 'sec_head', sec = sec, key = 'sechead:' .. sec.id }
   M.add_wrapped(out, rows, sec_item, ' § ', 'SeamTitle', sec.title, 'SeamBold', '   ', w - 4, function(r)
-    if sec_open > 0 then
-      r:add('  ●' .. sec_open, 'SeamUnread')
-    end
+    rdraw.add_open(r, sec_open, '  ')
   end)
 
   out[#out + 1] = row()
@@ -375,11 +380,7 @@ function M.section()
 
       for ci, chunk in ipairs(grp.chunks) do
         local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
-        local by_line = rdoc.threads_for_file(doc, chunk.file, chunk.lines)
-        local copen = 0
-        for _, list in pairs(by_line) do
-          copen = copen + rdoc.open_count(list)
-        end
+        local mark, mark_hl = rdraw.open_mark(M.chunk_moves(doc, chunk))
         local citem = {
           kind = 'chunk',
           gi = gi,
@@ -391,14 +392,15 @@ function M.section()
         }
 
         local stat_str = (ca > 0 and ('+' .. ca) or '') .. (cd > 0 and ((ca > 0 and ' ' or '') .. '-' .. cd) or '')
-        local badge = copen > 0 and (' ●' .. copen) or ''
+        local badge = mark and (' ' .. mark) or ''
         local lbl = chunk.label or rdoc.basename(chunk.file)
         local cr = row { at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 } }
         cr:add '      '
-        local room = math.max(12, w - 8 - #stat_str - #badge)
+        local bw = api.nvim_strwidth(badge)
+        local room = math.max(12, w - 8 - #stat_str - bw)
         cr:add(#lbl > room and trunc(lbl, room) or lbl, 'SeamName')
         if stat_str ~= '' then
-          cr:to(math.max(cr.w + 2, w - #stat_str - #badge))
+          cr:to(math.max(cr.w + 2, w - #stat_str - bw))
           if ca > 0 then
             cr:add('+' .. ca, 'SeamSignAdd')
           end
@@ -406,8 +408,8 @@ function M.section()
             cr:add((ca > 0 and ' ' or '') .. '-' .. cd, 'SeamSignDelete')
           end
         end
-        if copen > 0 then
-          cr:add(' ●' .. copen, 'SeamUnread')
+        if mark then
+          cr:add(badge, mark_hl)
         end
         out[#out + 1] = cr
         rows[#out] = citem

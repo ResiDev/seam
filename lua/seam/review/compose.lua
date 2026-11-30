@@ -148,7 +148,7 @@ function M.open(opts)
       local head = { { indent }, { head_prefix, 'SeamRange' } }
       if state.label_kind then
         local lhl = rdraw.LABEL_HL[state.label_kind] or 'SeamRange'
-        head[#head + 1] = { '[' .. state.label_kind .. '] ', lhl }
+        head[#head + 1] = { rdraw.label(state.label_kind) .. '  ', lhl }
       end
       head[#head + 1] = { 'you', 'SeamTitle' }
       if opts.label and opts.label ~= '' then

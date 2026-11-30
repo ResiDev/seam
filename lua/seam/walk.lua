@@ -90,7 +90,7 @@ function M.listed()
   return st.screen == 'code' and started.walk() or nil
 end
 
---- `L` `H`: `d` stops on, past either end said and no further. False on no walk.
+--- `L` `H`: `d` stops on, round the ends, said when it goes round. False on no walk.
 ---@param d integer
 ---@return boolean
 function M.step(d)
@@ -104,7 +104,14 @@ function M.step(d)
   end
   local i = w.at and (w.at + d) or (d > 0 and 1 or n)
   if i < 1 or i > n then
-    say((d > 0 and 'the last ' or 'the first ') .. w.one)
+    if n == 1 and w.at then
+      say('the only ' .. w.one)
+      return true
+    end
+    -- past the last, the first again; before the first, the last
+    i = (i - 1) % n + 1
+    s.show(w, i)
+    say((d > 0 and 'past the last ' or 'before the first ') .. w.one .. (d > 0 and ', the first again' or ', the last'))
     return true
   end
   s.show(w, i)

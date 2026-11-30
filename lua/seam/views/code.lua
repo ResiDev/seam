@@ -125,7 +125,8 @@ function M.span(row, m)
   local g = m.graph
   if row.kind == 'fn' then
     local node = g.nodes[row.id]
-    return node.path, code.doc_start(node.path, node.line), math.max(node.end_line or node.line, node.line), { node }
+    -- a file's own body is a node at line 0: from its first line
+    return node.path, math.max(1, code.doc_start(node.path, node.line)), math.max(node.end_line or node.line, node.line), { node }
   elseif row.kind == 'type' then
     return row.path, code.doc_start(row.path, row.line), math.max(row.end_line or row.line, row.line), {}
   end
@@ -242,7 +243,8 @@ function M.draw(out, row, m, _, ctx)
     end
   end
   local start_idx = #out + 1
-  M.lines(out, m, path, s, e, nodes)
+  -- with the diff on, the file's changes that reach these lines, inline
+  M.lines(out, m, path, s, e, nodes, require('seam.views.changed').on())
   if doc then
     rdraw.splice_code_rows(out, start_idx, path, doc, {
       width = w,
