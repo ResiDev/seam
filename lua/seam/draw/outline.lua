@@ -22,6 +22,9 @@ local row, trunc, shape = draw.row, draw.trunc, draw.shape
 -- sorted list wider again, its names with their files
 M.LW = 46
 local COUNTS, WIDER = 5, 18
+-- and with the counts on a tree that has changes, room for the lines added
+-- and removed before them
+local STATS = 11
 local WORDS = { used = 'most used first', calls = 'built from most first' }
 local LIT = { f = '%#SeamShowF#', t = '%#SeamShowT#', v = '%#SeamShowV#' }
 
@@ -29,7 +32,7 @@ local LIT = { f = '%#SeamShowF#', t = '%#SeamShowT#', v = '%#SeamShowV#' }
 ---@param o seam.Outline
 ---@return integer
 function M.width(o)
-  return M.LW + (M.counted(o) and COUNTS or 0) + (WORDS[o.order] and WIDER or 0)
+  return M.LW + (M.counted(o) and COUNTS or 0) + (WORDS[o.order] and WIDER or (o.counts and changes.any()) and STATS or 0)
 end
 
 -- where the two counts end, under the ends of `used by` and `built from`
@@ -220,6 +223,13 @@ function M.rows(buf, m, o, rows)
   if G and #G.goals == 0 then
     G = nil
   end
+  -- the lines the range added and removed, two columns at the names' right
+  -- edge, as wide as the longest of each
+  local wa, wd = 0, 0
+  for _, x in ipairs(rows) do
+    wa = math.max(wa, (x.add or 0) > 0 and #tostring(x.add) + 1 or 0)
+    wd = math.max(wd, (x.del or 0) > 0 and #tostring(x.del) + 1 or 0)
+  end
   for _, x in ipairs(rows) do
     local r = tree_row(m, x)
     -- the range's sign in the left column
@@ -231,6 +241,25 @@ function M.rows(buf, m, o, rows)
     local gstart = r.b
     r:add(string.rep('  ', x.depth))
     local stop = counted and USED_END - 6 or M.width(o) - 1
+    local stat = x.sign and ((x.add or 0) > 0 or (x.del or 0) > 0)
+    local tc = nil
+    if tcounts then
+      if x.kind == 'fn' and x.id then
+        tc = tcounts.fns[x.id]
+      elseif x.kind == 'file' and x.path then
+        tc = tcounts.files[x.path]
+      elseif x.kind == 'dir' and x.item then
+        tc = tcounts.dirs[outline.full(x.item)]
+      end
+      tc = tc and tc > 0 and tc or nil
+    end
+    local tmark = stat and tc and ('   ●' .. tc) or nil
+    -- the name's room ends two columns before what this row has of them
+    local own = 0
+    if stat then
+      own = 2 + (x.add > 0 and #tostring(x.add) + 1 + (wd > 0 and wd + 1 or 0) or #tostring(x.del) + 1)
+      stop = stop - own - (tmark and api.nvim_strwidth(tmark) or 0)
+    end
     local room = stop - r.w
     -- in the sorted list a declaration's file, dim after its name: what of
     -- it the name leaves, at least 12 columns of it
@@ -266,33 +295,41 @@ function M.rows(buf, m, o, rows)
     if file and stop - r.w > 3 then
       r:add('  '):add(trunc(file, stop - r.w - 2), 'SeamDim')
     end
+    local gend = r.b
+    if stat then
+      if tmark then
+        r:add(tmark, 'SeamUnread', 180)
+        stop = stop + api.nvim_strwidth(tmark)
+      end
+      local e = stop + own
+      if x.add > 0 then
+        local t = '+' .. x.add
+        r:to(e - (wd > 0 and wd + 1 or 0) - #t):add(t, 'SeamSignAdd')
+      end
+      if x.del > 0 then
+        local t = '-' .. x.del
+        r:to(e - #t):add(t, 'SeamSignDelete')
+      end
+    end
     if counted and x.used then
       r:to(USED_END - #tostring(x.used)):add(tostring(x.used), used_hl)
       if x.calls then
         r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), calls_hl)
       end
     end
-    if tcounts then
-      local tc = nil
-      if x.kind == 'fn' and x.id then
-        tc = tcounts.fns[x.id]
-      elseif x.kind == 'file' and x.path then
-        tc = tcounts.files[x.path]
-      elseif x.kind == 'dir' and x.item then
-        tc = tcounts.dirs[outline.full(x.item)]
-      end
-      if tc and tc > 0 then
-        r.virt = r.virt or {}
-        r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180, 'combine' }
-      end
+    -- its open threads after the row; before the lines added and removed
+    -- when it has those, which end at the tree's edge
+    if tc and not stat then
+      r.virt = r.virt or {}
+      r.virt[#r.virt + 1] = { 0, '  ●' .. tc, 'SeamUnread', 'eol', 180, 'combine' }
     end
     -- a goal selected: its rows lit, the folders over them as they were, the rest dim
     if sel and G then
       if glit and (x.kind ~= 'dir' or not x.open) then
         r.line_hl = 'SeamGoalLit'
-        r.h[#r.h + 1] = { gstart, r.b, 'SeamGoalBold', 340 }
+        r.h[#r.h + 1] = { gstart, stat and gend or r.b, 'SeamGoalBold', 340 }
       elseif not gin then
-        r.h[#r.h + 1] = { gstart, r.b, 'SeamGoalDim', 335 }
+        r.h[#r.h + 1] = { gstart, stat and gend or r.b, 'SeamGoalDim', 335 }
       end
     end
     out[#out + 1] = r

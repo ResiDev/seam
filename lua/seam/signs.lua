@@ -2,7 +2,9 @@
 -- changed, `_` gone; a folder or file `~` when anything under it changed,
 -- `+` when it is new. A declaration gone keeps its row, struck through,
 -- where it was, and so does a file gone in a folder that is open. `gc`
--- keeps the rows with a sign; `]c` `[c` go from one to the next.
+-- keeps the rows with a sign, every folder and file of them open; `]c`
+-- `[c` go from one to the next. A row with a sign has the lines the range
+-- added to it and took from it, `x.add` `x.del`.
 local changes = require 'seam.changes'
 local outline = require 'seam.outline'
 local M = {}
@@ -67,6 +69,45 @@ function M.of(m, x, C)
   local n = id and m.graph.nodes[id]
   local d = n and changes.decl(C, n.path, n.name)
   return d and SIGN[d.state]
+end
+
+--- The lines the range added to row `x` and took from it, a row with a sign.
+---@param m table
+---@param x seam.ORow
+---@param C seam.Changes
+---@return integer|nil add, integer|nil del
+function M.stat(m, x, C)
+  if x.kind == 'gone' then
+    if x.file then
+      return changes.stat(C, x.path)
+    end
+    return 0, #vim.split(x.decl.text, '\n', { plain = true })
+  elseif x.kind == 'file' then
+    return changes.stat(C, x.path)
+  elseif x.kind == 'dir' then
+    return changes.dir_stat(C, outline.full(x.item))
+  end
+  local n = x.kind == 'type' and x or m.graph.nodes[M.top_id(x)]
+  local d = n and changes.decl(C, n.path, n.name)
+  if d then
+    return changes.decl_stat(d)
+  end
+end
+
+--- Is this folder or file of the tree one the range changed? What `gc`
+--- opens.
+---@param m table
+---@param it table a tree.walk item
+---@return boolean
+function M.touched(m, it)
+  local C = changes.get()
+  if not C then
+    return false
+  end
+  if it.kind == 'dir' then
+    return dir_sign(m, C, outline.full(it)) ~= nil
+  end
+  return C.files[it.path] ~= nil
 end
 
 -- the end of row i's block: the last row under it
@@ -179,6 +220,9 @@ function M.decorate(m, rows, only, shows)
   local out = {}
   local function keep(x)
     x.sign = M.of(m, x, C)
+    if x.sign then
+      x.add, x.del = M.stat(m, x, C)
+    end
     if x.sign or not only then
       out[#out + 1] = x
     end

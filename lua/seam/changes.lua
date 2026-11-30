@@ -25,6 +25,8 @@ M.env = nil
 ---@field list string[] the same, sorted
 ---@field old table<string, string[]> a file's lines at `from`
 ---@field decls table<string, seam.FileDecls> what changed in each file, as asked
+---@field stats table<string, integer[]>|nil a file's lines added and removed, as asked
+---@field dirstats table<string, integer[]>|nil a folder's, summed
 
 --- The range shown, from HEAD to the working tree until one is picked.
 ---@return seam.Range
@@ -293,6 +295,7 @@ end
 ---@field state 'new'|'gone'|'signature'|'body'|'changed'|nil nil when the same
 ---@field from seam.Decl|nil
 ---@field to seam.Decl|nil
+---@field stat integer[]|nil its lines added and removed, as asked
 
 ---@class seam.FileDecls
 ---@field list seam.DeclChange[] in the order at `to`, then the gone in the order at `from`
@@ -376,6 +379,75 @@ function M.count(C, path)
     n = n + (d.state and 1 or 0)
   end
   return n
+end
+
+---------------------------------------------------------------- lines added and removed
+
+-- how many lines it takes to get text `b` from text `a`: added, removed
+local function counted(a, b)
+  if a == b then
+    return 0, 0
+  end
+  local add, del = 0, 0
+  local function text(t)
+    return t == '' and '' or t .. '\n'
+  end
+  for _, h in ipairs(vim.text.diff(text(a), text(b), { result_type = 'indices', algorithm = 'histogram' })) do
+    del, add = del + h[2], add + h[4]
+  end
+  return add, del
+end
+
+--- The lines the range added to `path` and took from it; nil when the file
+--- did not change.
+---@param C seam.Changes
+---@param path string
+---@return integer|nil add, integer|nil del
+function M.stat(C, path)
+  if not C.files[path] then
+    return nil
+  end
+  C.stats = C.stats or {}
+  local s = C.stats[path]
+  if not s then
+    local a = table.concat(M.lines(M.key(C, path, 'from')), '\n')
+    local b = table.concat(M.lines(M.key(C, path, 'to')), '\n')
+    s = { counted(a, b) }
+    C.stats[path] = s
+  end
+  return s[1], s[2]
+end
+
+--- The same for every changed file under the folder `dir`, summed.
+---@param C seam.Changes
+---@param dir string
+---@return integer add, integer del
+function M.dir_stat(C, dir)
+  C.dirstats = C.dirstats or {}
+  local s = C.dirstats[dir]
+  if not s then
+    s = { 0, 0 }
+    local pre = dir .. '/'
+    for _, p in ipairs(C.list) do
+      if p:sub(1, #pre) == pre then
+        local a, d = M.stat(C, p)
+        s[1], s[2] = s[1] + a, s[2] + d
+      end
+    end
+    C.dirstats[dir] = s
+  end
+  return s[1], s[2]
+end
+
+--- The same for one declaration that changed: its own lines, its doc
+--- comment with them.
+---@param d seam.DeclChange
+---@return integer add, integer del
+function M.decl_stat(d)
+  if not d.stat then
+    d.stat = { counted(d.from and d.from.text or '', d.to and d.to.text or '') }
+  end
+  return d.stat[1], d.stat[2]
 end
 
 ---------------------------------------------------------------- uses at `from`

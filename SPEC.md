@@ -479,9 +479,22 @@ seam in its worktree, and pick its start with `f`. Then:
   when anything under it changed, `+` when it's new. No words after the
   rows. The signs follow the range: an empty range, no signs, so they need
   no key to hide them (`design/mocks/changed-signs.png`).
+- **A row with a sign ends with its lines added and removed,** `+12` `-3`,
+  in two columns at the tree's right edge, in the signs' green and red, each
+  as wide as its longest: a function's, type's or value's own lines with its
+  doc comment, a file's, a folder's the sum of its files that the tree can
+  hold. None where there are none, so a new row has only `+`. A row's open
+  threads, `●n`, come before them. With the tree's counts on (`#`) they sit
+  before those, the tree that much wider
+  (`design/mocks/changed-lines.png`, added 2026-11-30).
 - **`gc` keeps only what changed** in the tree: the changed rows and the
-  folders and files above them (`design/mocks/changed-signs-only.png`). It works
-  on the tree whatever view is shown, and `gc` again shows everything.
+  folders and files above them, every one of those open whatever the tree
+  had open, so each changed function is a row at once (a changed type or
+  value when `t` `v` list them); one closed there stays closed. The tree
+  keeps its own folds for when `gc` is off again, the cursor then on the row
+  it was on, its folders opened (`design/mocks/changed-lines-only.png`; it
+  was `changed-signs-only.png`, the rows as the tree had them open). It works
+  on the tree whatever view is shown.
 - **`]c` and `[c`** go to the next and previous change: in the tree, the
   next changed row; in the pane and on the code screen, the next change in
   the diff shown. Your gitsigns keys.

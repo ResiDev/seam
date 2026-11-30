@@ -19,6 +19,9 @@ end
 ---@class seam.Outline
 ---@field order 'tree'|'used'|'calls'
 ---@field open table<string, boolean> a row's key -> opened (true) or closed (false); nil is its default
+---@field only_changed boolean|nil `gc`: only the rows the range changed, their folders and files open until closed
+---@field open_tree table<string, boolean>|nil while `gc` is on, the tree's own `open`, put back when it is off
+---@field opened (fun(it: table): boolean|nil)|nil while `gc` is on: is a folder or file (a tree.walk item) open until closed? nil, as the tree has it
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
 ---@field counts boolean|nil the tree's rows with their two counts, used by and calls (`#`); the sorted orders always have them
@@ -514,6 +517,9 @@ function M.rows(m, o)
       end
       if row.can_open then
         local want = o.open[key]
+        if want == nil and o.opened then
+          want = o.opened(it)
+        end
         if want == nil then
           want = it.kind == 'dir' and open_first(m, it)
         end

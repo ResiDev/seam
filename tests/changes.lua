@@ -114,6 +114,33 @@ eq(states, {
 }, 'each declaration new, gone, its signature or body changed, or the same')
 eq(f.before[5].name, 'saveTo', 'the declarations at from kept in their order')
 
+-- the lines added and removed: a declaration's own, a file's, a folder's summed
+local function stat_of(name)
+  return { changes.decl_stat(f.by[name]) }
+end
+eq(stat_of 'entryDropped', { 3, 0 }, 'a new declaration: its lines, all added')
+eq(stat_of 'saveTo', { 0, 3 }, 'a gone one: its lines, all removed')
+eq(stat_of 'storageFailed', { 2, 2 }, 'a changed one: the lines of it that changed')
+eq(stat_of 'DropReason', { 2, 2 }, 'a type with its doc comment')
+eq(stat_of 'Kept', { 0, 0 }, 'one the same: none')
+do
+  code.virtual('src/problems.ts', 'src/problems.ts', lines(AFTER))
+  code.virtual('src/new.ts', 'src/new.ts', { 'export const a = 1;', '', 'export const b = 2;' })
+  local C = {
+    range = { from = 'x' },
+    files = { ['src/problems.ts'] = 'changed', ['src/new.ts'] = 'new', ['src/sub/gone.ts'] = 'gone', ['lib/other.ts'] = 'gone' },
+    list = { 'lib/other.ts', 'src/new.ts', 'src/problems.ts', 'src/sub/gone.ts' },
+    old = { ['src/problems.ts'] = lines(BEFORE), ['src/sub/gone.ts'] = { 'a', 'b' }, ['lib/other.ts'] = { 'x' } },
+    decls = {},
+  }
+  eq({ changes.stat(C, 'src/problems.ts') }, { 8, 8 }, 'a changed file: every line added and removed')
+  eq({ changes.stat(C, 'src/new.ts') }, { 3, 0 }, 'a new file: its lines')
+  eq({ changes.stat(C, 'src/sub/gone.ts') }, { 0, 2 }, 'a gone file: the lines it had')
+  eq({ changes.stat(C, 'src/same.ts') }, {}, 'a file the range left alone: nothing')
+  eq({ changes.dir_stat(C, 'src') }, { 11, 10 }, 'a folder: its files summed, the folders under it too')
+  eq({ changes.dir_stat(C, 'src/sub') }, { 0, 2 }, 'a folder under it: its own alone')
+end
+
 -- a file only at one end: everything new, or everything gone
 eq(
   vim.tbl_map(function(d)

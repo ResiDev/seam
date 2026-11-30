@@ -283,10 +283,28 @@ function M.back()
   return true
 end
 
---- `gc`: only the rows that changed in the range, and the folders and
---- files above them; again, every row.
+--- `gc`: only the rows that changed in the range, the folders and files
+--- above them all open, whatever the tree had open; again, every row, the
+--- tree opened as it was.
 function M.only_changed()
-  st.outline.only_changed = not st.outline.only_changed or nil
+  local o, x = st.outline, M.at()
+  o.only_changed = not o.only_changed or nil
+  if o.only_changed then
+    o.open_tree, o.open = o.open, {}
+    o.opened = function(it)
+      return signs.touched(index.model(), it) or nil
+    end
+  else
+    o.open, o.open_tree, o.opened = o.open_tree or o.open, nil, nil
+    -- the row the cursor was on, where it lives in the tree
+    local file = x and o.order == 'tree' and x.key:match '^f:([^\n]*)'
+    local target = file or x and x.kind == 'dir' and outline.full(x.item)
+    if target and outline.reveal(index.model(), o, target) and x.key ~= o.cursor then
+      -- a call under a function, the function: what it had open is gc's
+      o.open['f:' .. file] = true
+      o.cursor = x.key:match '^[^\n]*\n[^\n]*'
+    end
+  end
   M.redraw(false)
 end
 

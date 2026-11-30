@@ -75,6 +75,23 @@ eq(row(rows, 'd:pa').item.segs, { 'pa', 'src' }, 'a lone folder joins its packag
 eq({ row(rows, 'd:pa').open, row(rows, 'd:pa/src/sub').open, row(rows, 'd:pa/src/sub').can_open }, { true, false, true }, 'open and closed folders')
 eq({ row(rows, 'f:pa/src/main.ts').can_open, row(rows, 'f:pa/src/types.ts').can_open }, { false, false }, 'a file of no function does not open')
 
+-- opened until closed by a rule of the screen's (gc): the folders and files it names, the rest as the tree has them
+do
+  local go = outline.new()
+  go.opened = function(it)
+    return (it.path == 'pa/src/sub' or it.path == 'pa/src/a.ts') or nil
+  end
+  local grows = outline.rows(m, go)
+  eq(
+    { row(grows, 'd:pa/src/sub').open, row(grows, 'f:pa/src/a.ts').open, row(grows, 'f:pa/src/b.ts').open, row(grows, 'd:pa').open },
+    { true, true, false, true },
+    'a rule opens what it names'
+  )
+  local _, si = row(grows, 'd:pa/src/sub')
+  outline.key(m, go, grows, si, 'h')
+  eq(row(outline.rows(m, go), 'd:pa/src/sub').open, false, 'and one closed stays closed')
+end
+
 -- l on a file: its functions in the file's order, all alike
 local _, fi = row(rows, 'f:pa/src/a.ts')
 eq(outline.key(m, o, rows, fi, 'l'), 'redraw', 'l opens a file')
