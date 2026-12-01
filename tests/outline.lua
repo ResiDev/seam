@@ -479,5 +479,53 @@ do
   package.loaded['seam.written'] = nil
 end
 
+-- the index made again: a2 three lines down, c1 gone, a second a2 in a.ts, a new file
+local A2b, A2c, N1 = 'pa/src/a.ts:13:a2', 'pa/src/a.ts:50:a2', 'pa/src/new.ts:1:n1'
+local m2 = { graph = index.graph { node(A1), node(A2b), node(A2c), node(B1), node(D1), node(N1) } }
+local same = index.same(m, m2)
+eq(same(A2), A2b, 'the same function in the index made again: by file and name, its line moved')
+eq(same(A1), A1, 'one that did not move: itself')
+eq(same(C1), nil, 'one the new index has not: nothing')
+eq(index.same(m2, m)(A2c), nil, 'two of a name in a file: in the order of their lines, the second none where there is one')
+local oc = {
+  order = 'tree',
+  shows = { f = true },
+  cursor = 'f:pa/src/a.ts\n' .. A1 .. '\n' .. A2,
+  open = {
+    ['d:pa'] = true,
+    ['f:pa/src/a.ts'] = true,
+    ['f:pa/src/a.ts\n' .. A2] = true,
+    ['f:pb/c.ts\n' .. C1] = true,
+  },
+}
+outline.carry(oc, same, m)
+eq(oc.cursor, 'f:pa/src/a.ts\n' .. A1 .. '\n' .. A2b, "the cursor's row carried: each id in its key as the new index has it")
+eq(oc.open, { ['d:pa'] = true, ['f:pa/src/a.ts'] = true, ['f:pa/src/a.ts\n' .. A2b] = true }, 'the rows open carried, one of a function now gone let go')
+
+-- files written since the index was started
+do
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. '/repo', 'p')
+  local real = index.dir
+  index.dir = function()
+    return dir
+  end
+  eq(index.newer(dir .. '/repo', { 'a.ts' }), 0, 'no index: nothing is newer than it')
+  vim.fn.writefile({ '{}' }, dir .. '/treesitter.json')
+  vim.fn.writefile({ 'x' }, dir .. '/repo/old.ts')
+  vim.fn.writefile({ 'x' }, dir .. '/repo/new.ts')
+  local now = os.time()
+  vim.uv.fs_utime(dir .. '/treesitter.json', now - 60, now - 60)
+  vim.uv.fs_utime(dir .. '/repo/old.ts', now - 120, now - 120)
+  vim.uv.fs_utime(dir .. '/repo/new.ts', now - 10, now - 10)
+  eq(
+    index.newer(dir .. '/repo', { 'old.ts', 'new.ts', 'gone.ts' }),
+    1,
+    'a file written since the index was started is newer; one before, and one not there, are not'
+  )
+  index.dir = real
+  vim.fn.delete(dir, 'rf')
+end
+
 io.stdout:write(('outline: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

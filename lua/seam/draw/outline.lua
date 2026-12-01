@@ -362,8 +362,11 @@ function M.rows(buf, m, o, rows)
     out[#out + 1] = r
   end
   if #out == 0 then
+    local wait = o.only_changed and changes.waiting()
     out[1] = row():add(
-      o.only_changed and '  nothing changed from ' .. changes.range().from .. ' to the working tree' or '  nothing the lens lets through',
+      wait and '  ' .. wait
+        or o.only_changed and '  nothing changed from ' .. changes.range().from .. ' to the working tree'
+        or '  nothing the lens lets through',
       'SeamLabel'
     )
   end

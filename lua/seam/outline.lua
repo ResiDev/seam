@@ -558,6 +558,38 @@ function M.parent(rows, i)
   end
 end
 
+--- The index was made again: the cursor's row and the rows open, said by
+--- what they are in the new one. A row's key holds node ids, each with its
+--- line; `same` says an id's id in the new index (index.same). A row of
+--- something the new index has not is let go.
+---@param o seam.Outline
+---@param same fun(id: string): string|nil
+---@param m table the old model, whose ids the keys hold
+function M.carry(o, same, m)
+  local nodes = m.graph and m.graph.nodes or {}
+  local function key_of(key)
+    local parts = vim.split(key, '\n', { plain = true })
+    for i, p in ipairs(parts) do
+      if nodes[p] then
+        parts[i] = same(p)
+        if not parts[i] then
+          return nil
+        end
+      end
+    end
+    return table.concat(parts, '\n')
+  end
+  local open = {}
+  for key, v in pairs(o.open) do
+    local k = key_of(key)
+    if k then
+      open[k] = v
+    end
+  end
+  o.open = open
+  o.cursor = o.cursor and key_of(o.cursor) or nil
+end
+
 --- The row with `key`, by index.
 ---@param rows seam.ORow[]
 ---@param key string|nil

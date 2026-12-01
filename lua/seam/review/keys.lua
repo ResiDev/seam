@@ -451,7 +451,7 @@ function M.all_keys()
           { 'j k', 'move between threads (full conversation + chunks show live on right)' },
           { 'J', 'open highlighted thread full-screen' },
           { 'gp', 'open it full-screen with the pane beside it, on the name under the cursor' },
-          { 'L H', 'the first thread of the next / previous turn, round the ends' },
+          { 'L H', 'next / previous thread by its number, #1 #2 #3, round the ends' },
           { 'l / <CR>', 'enter the thread pane to read chunks, reply, edit or jump to code' },
           { 'n / c', 'start a new general (unanchored) thread (<C-l> picks label)' },
           { 'r', 'reply inline to highlighted thread' },

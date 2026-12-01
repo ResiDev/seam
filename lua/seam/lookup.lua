@@ -27,7 +27,7 @@ local WRAP = { export_statement = true, ambient_declaration = true }
 local STARTS = 3
 
 -- the session: its client, what it was asked and what it said, the files read
-local S = { got = {}, vals = {}, shapes = {}, asking = {}, opened = {}, starts = 0 }
+local S = { got = {}, vals = {}, shapes = {}, told = {}, asking = {}, opened = {}, starts = 0 }
 
 ---------------------------------------------------------------- pure
 
@@ -234,7 +234,7 @@ function M.stop()
     -- asked to shut down, not killed: killed, Neovim reports it quit
     c:stop()
   end
-  S = { got = {}, vals = {}, shapes = {}, asking = {}, opened = {}, starts = 0 }
+  S = { got = {}, vals = {}, shapes = {}, told = {}, asking = {}, opened = {}, starts = 0 }
 end
 
 --- Is there a server to ask, or one to start? Its command looked for once
@@ -280,6 +280,8 @@ local function client()
     name = 'seam-lookup',
     cmd = cmd,
     root_dir = st.root,
+    -- so it says whether a hover has a level further in (M.told)
+    capabilities = vim.tbl_deep_extend('force', vim.lsp.protocol.make_client_capabilities(), { experimental = { hoverVerbosityLevel = true } }),
     -- a hover whole, as the types pass asks: cut, a type says `... 10 more ...`
     init_options = { maximumHoverLength = 100000 },
     settings = { typescript = { unstable = { maximumHoverLength = 100000 } } },
@@ -619,6 +621,91 @@ function M.value(path, at, done)
           land()
         end)
       end)
+    end
+  end
+  if S.ready then
+    ask()
+  else
+    S.queue[#S.queue + 1] = ask
+  end
+  return nil, true
+end
+
+--- What the server says of the name at `at` in `path` (`line` 1-based, `col`
+--- a byte, 0-based) `level` levels in: its hover at that verbosity, each
+--- level spelling out the types the one before names. `{ key, lines, pre,
+--- more }`, the hover's code read as `key` is (seam.code) from byte `pre` of
+--- its first line, and whether a level further in says more: the server's
+--- own word when it gives one, else whether the next level's code differs,
+--- so both are asked. Cached for the session per place and level; the first
+--- time nil and true, the server asked, and `done` called once it has
+--- answered; false when it says nothing there; nil alone with no server.
+--- `done` nil: only what was said before, never asking.
+---@param path string
+---@param at { line: integer, col: integer }
+---@param level integer 0 the hover as it is
+---@param done fun()|nil
+---@return { key: string, lines: string[], pre: integer, more: boolean }|false|nil, boolean|nil asking
+function M.told(path, at, level, done)
+  local k = ('told\0%s:%d:%d'):format(path, at.line, at.col)
+  local function made(T)
+    local text = T[level]
+    if not text then
+      return false
+    end
+    local key = ('lookup-told:%s:%d'):format(k, level)
+    local lines = vim.split(text, '\n')
+    -- a parameter's or a property's `x: T` read as a declaration
+    local pre = LEADS[lines[1]:match '^%a+' or ''] and '' or 'let '
+    lines[1] = pre .. lines[1]
+    if not code.has(key) then
+      code.virtual(key, 'hover.ts', lines)
+    end
+    local more = T.can[level]
+    if more == nil then
+      more = T[level + 1] and T[level + 1] ~= text or false
+    end
+    return { key = key, lines = lines, pre = #pre, more = more }
+  end
+  local T = S.root == st.root and S.told[k] or nil
+  if T and T[level] ~= nil and T[level + 1] ~= nil then
+    return made(T)
+  end
+  local ak = k .. '\0' .. level
+  if S.root == st.root and S.asking[ak] then
+    return nil, true
+  end
+  local c = done and client()
+  if not c then
+    return nil
+  end
+  T = S.told[k] or { can = {} }
+  S.told[k] = T
+  S.asking[ak] = true
+  local session = S
+  local function ask()
+    local doc, pos = { uri = open(c, path) }, position(path, at)
+    local left = 0
+    for lv = level, level + 1 do
+      if T[lv] == nil then
+        left = left + 1
+        c:request('textDocument/hover', { textDocument = doc, position = pos, verbosityLevel = lv }, function(err, result)
+          vim.schedule(function()
+            if S ~= session then
+              return
+            end
+            T[lv] = not err and result and M.hover_code(result.contents) or false
+            if not err and result and result.canIncreaseVerbosity ~= nil then
+              T.can[lv] = result.canIncreaseVerbosity == true
+            end
+            left = left - 1
+            if left == 0 then
+              S.asking[ak] = nil
+              done()
+            end
+          end)
+        end)
+      end
     end
   end
   if S.ready then

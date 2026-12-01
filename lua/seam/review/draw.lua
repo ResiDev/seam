@@ -716,7 +716,16 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     local lnum = m.kind == 'code' and m.lnum or nil
 
     if lnum and note_by_line[lnum] then
-      if opts.notes_folded then
+      if opts.side then
+        -- the words beside the code: a note its first line, unless opened
+        push_blank()
+        for _, n in ipairs(note_by_line[lnum]) do
+          for _, nr in ipairs(require('seam.review.explain').note_short(n, path, width, indent)) do
+            spliced[#spliced + 1] = nr
+          end
+        end
+        placed_note[lnum] = true
+      elseif opts.notes_folded then
         r.virt = r.virt or {}
         r.virt[#r.virt + 1] = { 0, '  ┌─ note (zn)', 'SeamDim', 'eol', 160 }
         placed_note[lnum] = true
@@ -766,7 +775,9 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
         if not range_glyph[lnum] then
           r.virt[#r.virt + 1] = { 0, g, g_hl, 'overlay', 215 }
         end
-        r.virt[#r.virt + 1] = { 0, '  ' .. g .. ' ' .. table.concat(gutter_ids, ', ') .. ' (za)', g_hl, 'eol', 170 }
+        -- the words beside the code (gn): zf opens it there, as it does a note
+        local key = opts.side and 'zf' or 'za'
+        r.virt[#r.virt + 1] = { 0, ('  %s %s (%s)'):format(g, table.concat(gutter_ids, ', '), key), g_hl, 'eol', 170 }
       end
       if drawn_any and i < #out then
         spliced[#spliced + 1] = row()
@@ -775,11 +786,12 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     end
   end
 
-  if opts.show_notes and not opts.notes_folded and opts.notes then
+  if opts.show_notes and (opts.side or not opts.notes_folded) and opts.notes then
     local leftover = {}
     for _, n in ipairs(opts.notes) do
       if n.line and not placed_note[n.line] and n.text and n.text ~= '' then
-        for _, nr in ipairs(M.note_rows(n, path, width, indent)) do
+        local nrows = opts.side and require('seam.review.explain').note_short(n, path, width, indent) or M.note_rows(n, path, width, indent)
+        for _, nr in ipairs(nrows) do
           leftover[#leftover + 1] = nr
         end
       end

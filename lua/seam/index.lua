@@ -263,8 +263,44 @@ function M.id_line(id)
   return id and tonumber(id:match ':(%d+):[^:]*$')
 end
 
+--- Where what model `a` knows is in `b`, a later index of the same repo: a
+--- node's id holds its line, so a function a few lines down has another.
+--- The same by file and name; several of one name in a file, in the order of
+--- their lines. The function given says the id in `b` of an id of `a`, nil
+--- when `b` has nothing for it.
+---@param a table
+---@param b table
+---@return fun(id: string): string|nil
+function M.same(a, b)
+  local function by(m)
+    local t = {}
+    for id, n in pairs(m.graph and m.graph.nodes or {}) do
+      local k = n.path .. '\0' .. n.name
+      t[k] = t[k] or {}
+      table.insert(t[k], id)
+    end
+    for _, ids in pairs(t) do
+      table.sort(ids, function(x, y)
+        return (M.id_line(x) or 0) < (M.id_line(y) or 0)
+      end)
+    end
+    return t
+  end
+  local to, map = by(b), {}
+  for k, ids in pairs(by(a)) do
+    for i, id in ipairs(ids) do
+      map[id] = to[k] and to[k][i] or nil
+    end
+  end
+  return function(id)
+    return map[id]
+  end
+end
+
 -- the repos whose types are being asked for, and those whose server would not answer
 local asking, refused = {}, {}
+-- the repos whose index is being made again behind the screens, each with who waits on it
+local refreshing = {}
 
 --- Is the TypeScript server being asked for the repo's types?
 ---@param root string
@@ -293,7 +329,7 @@ function M.types(root, again)
   if again then
     refused[root] = nil
   end
-  if asking[root] or not vim.uv.fs_stat(out .. '/treesitter.json') then
+  if asking[root] or refreshing[root] or not vim.uv.fs_stat(out .. '/treesitter.json') then
     return
   end
   if not again and vim.uv.fs_stat(out .. '/types.json') then
@@ -338,6 +374,28 @@ function M.types(root, again)
   end)
 end
 
+-- treesitter's index of `root` written to `to` in a headless Neovim of its own, then stamped
+-- with when it was started: a file written after that is newer than the index, whatever
+-- the index read of it
+local function extract(root, to, cb)
+  local sec, usec = vim.uv.gettimeofday()
+  local started = sec + usec / 1e6
+  local script = ROOT .. '/scripts/extract.lua'
+  vim.system({ vim.v.progpath, '--headless', '--clean', '-l', script, root, to }, { text = true }, function(res)
+    vim.schedule(function()
+      if res.code == 0 then
+        vim.uv.fs_utime(to, started, started)
+      end
+      cb(res)
+    end)
+  end)
+end
+
+-- a file beside `name` to write it in, this editor's own: put in place whole, by a rename
+local function part(root, name)
+  return ('%s/%s.%d.part'):format(M.dir(root), name, vim.uv.os_getpid())
+end
+
 --- Index a repo with treesitter in a headless Neovim of its own, so the
 --- editor stays free; `done` runs once the JSON is written.
 ---@param root string
@@ -345,21 +403,102 @@ end
 function M.index(root, done)
   local out = M.dir(root)
   vim.fn.mkdir(out, 'p')
-  local script = ROOT .. '/scripts/extract.lua'
   local t = vim.uv.hrtime()
   vim.notify('seam: indexing ' .. vim.fn.fnamemodify(root, ':~') .. ' with treesitter…')
-  vim.system({ vim.v.progpath, '--headless', '--clean', '-l', script, root, out .. '/treesitter.json' }, { text = true }, function(res)
-    vim.schedule(function()
-      if res.code ~= 0 then
-        vim.notify('seam: indexing failed\n' .. (res.stderr or ''), vim.log.levels.ERROR)
-        return
+  local tmp = part(root, 'treesitter.json')
+  extract(root, tmp, function(res)
+    if res.code ~= 0 then
+      os.remove(tmp)
+      vim.notify('seam: indexing failed\n' .. (res.stderr or ''), vim.log.levels.ERROR)
+      return
+    end
+    os.rename(tmp, out .. '/treesitter.json')
+    local line = vim.trim((res.stderr or ''):match '[^\n]*$' or '')
+    vim.notify(('seam: indexed in %.1f s. %s'):format((vim.uv.hrtime() - t) / 1e9, line))
+    if done then
+      done()
+    end
+    M.types(root, true)
+  end)
+end
+
+--- How many of `paths`, files of the repo, were written since its index was
+--- started: the index does not hold them as they are. 0 with no index.
+---@param root string
+---@param paths string[]
+---@return integer
+function M.newer(root, paths)
+  local s = vim.uv.fs_stat(M.dir(root) .. '/treesitter.json')
+  if not s then
+    return 0
+  end
+  local at, n = s.mtime.sec + s.mtime.nsec / 1e9, 0
+  for _, p in ipairs(paths) do
+    local f = vim.uv.fs_stat(root .. '/' .. p)
+    if f and f.mtime.sec + f.mtime.nsec / 1e9 > at then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+--- Make a repo's index again behind the screens: treesitter's, then the
+--- TypeScript server's types of it, each in a file of its own, and both put in
+--- place together once both are whole. Until then the index on disk and the
+--- models loaded are the ones there were. `done(true)` once they are in
+--- place, `done(false)` when treesitter would not, the index as it was;
+--- types that would not come leave the ones there were. Asked again while
+--- it runs, the one run answers both.
+---@param root string
+---@param done fun(ok: boolean)
+function M.refresh(root, done)
+  if refreshing[root] then
+    table.insert(refreshing[root], done)
+    return
+  end
+  local waiting = { done }
+  refreshing[root] = waiting
+  local out = M.dir(root)
+  local t = vim.uv.hrtime()
+  local ti, tt = part(root, 'treesitter.json'), part(root, 'types.json')
+  local function finish(ok)
+    refreshing[root] = nil
+    for _, f in ipairs(waiting) do
+      f(ok)
+    end
+  end
+  extract(root, ti, function(res)
+    if res.code ~= 0 then
+      os.remove(ti)
+      vim.notify('seam: indexing failed, the index is as it was\n' .. (res.stderr or ''), vim.log.levels.ERROR)
+      return finish(false)
+    end
+    local function place(types)
+      os.rename(ti, out .. '/treesitter.json')
+      if types then
+        os.rename(tt, out .. '/types.json')
       end
-      local line = vim.trim((res.stderr or ''):match '[^\n]*$' or '')
-      vim.notify(('seam: indexed in %.1f s. %s'):format((vim.uv.hrtime() - t) / 1e9, line))
-      if done then
-        done()
-      end
-      M.types(root, true)
+      -- one short line: it comes unasked, and a long one would stop the editor for <CR>
+      vim.notify(('seam: indexed again in %.1f s'):format((vim.uv.hrtime() - t) / 1e9))
+      finish(true)
+    end
+    -- a server that would not answer this session is not asked again; one being asked for
+    -- the index there was answers for that one
+    if refused[root] or asking[root] then
+      return place(false)
+    end
+    local script = ROOT .. '/scripts/types.lua'
+    vim.system({ vim.v.progpath, '--headless', '--clean', '-l', script, root, ti, tt }, { text = true }, function(r)
+      vim.schedule(function()
+        local ok = r.code == 0 and vim.uv.fs_stat(tt) ~= nil
+        if not ok then
+          os.remove(tt)
+          refused[root] = true
+          local why = vim.trim(r.stderr or ''):match '[^\n]*$' or ''
+          vim.notify('seam: no types of the new index, the ones there were stay. ' .. why, vim.log.levels.WARN)
+        end
+        place(ok)
+      end)
     end)
   end)
 end

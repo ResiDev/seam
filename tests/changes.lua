@@ -265,5 +265,53 @@ eq(lit '', marked, "the diff under a name the file declares nothing by: the file
 eq(lit 'same', marked, "the diff on a function that did not change: the file's lines")
 st.diff, st.changes = nil, nil
 
+-- git asked, the answer kept from the screens until its gate lets it land
+do
+  local repo = vim.fn.tempname()
+  vim.fn.mkdir(repo, 'p')
+  local function git(...)
+    vim.system({ 'git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ... }, { text = true }):wait()
+  end
+  git('init', '-q')
+  vim.fn.writefile({ 'export const a = 1;' }, repo .. '/a.ts')
+  git('add', '.')
+  git('commit', '-q', '-m', 'a')
+  vim.fn.writefile({ 'export const b = 1;' }, repo .. '/b.ts')
+  st.root, st.range, st.changes = repo, nil, nil
+  local landed, held, go = 0, nil, nil
+  local function ask()
+    held, go = nil, nil
+    changes.ask(repo, function()
+      landed = landed + 1
+    end, function(C, land)
+      held, go = C, land
+    end)
+    vim.wait(10000, function()
+      return held ~= nil
+    end, 10)
+  end
+  eq(changes.waiting(), nil, 'nothing asked: nothing waited on')
+  ask()
+  eq(held and held.files['b.ts'], 'new', 'git said, whole, to the gate: a file it does not track is new')
+  eq(changes.get(), nil, 'and the answer is not shown until the gate lets it')
+  eq(changes.waiting(), 'git is being asked', 'what is waited on meanwhile')
+  held.held = 'indexing again'
+  eq(changes.waiting(), 'indexing again', 'or what the gate holds it for')
+  go()
+  eq({ changes.get() == held, landed, changes.waiting() }, { true, 1, nil }, 'let through, it is the one shown')
+  local first = held
+  vim.fn.writefile({ 'export const c = 1;' }, repo .. '/c.ts')
+  ask()
+  eq({ changes.get() == first, changes.waiting() }, { true, nil }, 'asked again: what git said before stands until the new answer lands')
+  local stale = go
+  ask()
+  stale()
+  eq({ changes.get() == first, landed }, { true, 1 }, 'an answer asked again over never lands')
+  go()
+  eq({ changes.get() == held, held.files['c.ts'], landed }, { true, 'new', 2 }, 'the last one asked does')
+  st.root, st.range, st.changes = nil, nil, nil
+  vim.fn.delete(repo, 'rf')
+end
+
 io.stdout:write(('changes: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

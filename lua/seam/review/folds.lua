@@ -17,8 +17,13 @@ function M.opts()
   if b and b.level == 'thread' and b.thread_id and st.screen == 'review' and st.rwin and st.rwin.mode == 'side' then
     folded = setmetatable({ [b.thread_id] = true }, { __index = folded })
   end
+  -- the words beside the code (seam.review.explain): a thread its mark on its line there unless opened
+  local lv = b and b.fold_level or 0
+  if require('seam.review.explain').beside() then
+    lv = 3
+  end
   return {
-    fold_level = b and b.fold_level or 0,
+    fold_level = lv,
     folded = folded,
     notes_folded = b and b.notes_folded or false,
   }
@@ -108,6 +113,9 @@ function M.set_at(win, buf, want_folded, fallback_file)
     active.refresh()
     return true
   end
+  if (m.kind == 'annotation' or m.kind == 'review_prose') and require('seam.review.explain').beside() then
+    return require('seam.review.explain').toggle_item(m, want_folded)
+  end
   if m.kind == 'annotation' or m.kind == 'review_prose' then
     if want_folded == nil or want_folded ~= (b.notes_folded or false) then
       M.toggle_notes()
@@ -138,12 +146,29 @@ function M.set_at(win, buf, want_folded, fallback_file)
   end
   b.folded = b.folded or {}
   local cur_state = rdraw.thread_state(c, M.opts())
-  if want_folded == nil then
-    b.folded[c.id] = cur_state == 'expanded'
+  local fold = want_folded
+  if fold == nil then
+    fold = cur_state == 'expanded'
+  end
+  local hide = fold and require('seam.review.explain').beside()
+  if hide then
+    -- beside the code a thread folded is its mark on its line again, not a line of its own
+    b.folded[c.id] = nil
   else
-    b.folded[c.id] = want_folded
+    b.folded[c.id] = fold
   end
   active.refresh()
+  -- folded from one of its own rows, those are gone: the cursor on the line it is marked on
+  if hide and m.kind == 'thread' and api.nvim_win_is_valid(win) then
+    local _, last = rdoc.thread_range(c)
+    for i = 1, api.nvim_buf_line_count(buf) do
+      local rm = draw.meta(buf, i)
+      if rm.kind == 'code' and rm.lnum == last then
+        api.nvim_win_set_cursor(win, { i, api.nvim_win_get_cursor(win)[2] })
+        break
+      end
+    end
+  end
   return true
 end
 

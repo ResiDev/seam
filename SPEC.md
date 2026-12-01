@@ -1418,7 +1418,7 @@ lua/seam/
   here.lua          the word under the cursor in a file to the contract or function it names
   target.lua        a link's target: the string parsed, then resolved in a model to a row, its view and display, or why not
   state.lua         the one table every screen reads: repo, models, tab, windows, what is shown
-  index.lua         the model from a source's JSON, the lens applied, its types hung on, where indexes live, indexing
+  index.lua         the model from a source's JSON, the lens applied, its types hung on, where indexes live, indexing; the index made again behind the screens when files are newer than it, put in place whole with its types, and where an id of the old one is in the new
   theme.lua         highlight groups, hues
   lens.lua          the lens: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar
@@ -1435,6 +1435,7 @@ lua/seam/
   hints.lua         the keys that act where the cursor is: the status line's three groups and the ? float
   screen_tree.lua   the tree's tab layout, its keys and the pane beside it
   opening.lua       + and - in the pane: the type or function line under the cursor opened or closed in place
+  told.lua          + and - on a name in the code: the TypeScript server's hover of it a level further in or back, the level kept by name, the rows the pane's Types leads with
   graph.lua         the call graph read through the lens: what each way shows, a function's calls one level on
   scope.lua         a file's bindings from treesitter: what each name resolves to in its function, the uses of a binding
   names.lua         what a name in the code is: a repo function, a type, an import's file, a value, a parameter, a field or method, its type and later uses
@@ -1450,10 +1451,10 @@ lua/seam/
   lens_panel.lua    the lens float and its keys
   picker.lua        the / float on every screen: a prompt, a list of picks, fuzzy matching
   tsserver.lua      which TypeScript server seam asks: $SEAM_TS, the repo's, Mason's or the PATH's
-  lookup.lua        package types on demand: the session's server, a name's definition asked where it is written, the declaration read out of its .d.ts, the package it is in; a value's hover and type definition where it is made; a repo type's hover flat and in full, asked in a copy of its file never written to disk
+  lookup.lua        package types on demand: the session's server, a name's definition asked where it is written, the declaration read out of its .d.ts, the package it is in; a value's hover and type definition where it is made; a repo type's hover flat and in full, asked in a copy of its file never written to disk; a name's hover at a verbosity level, and whether the next says more
   health.lua        :checkhealth seam: this copy, Neovim, the colours, the parsers and highlight queries, the keys and terminal, the server
   screen.lua        the tab page, its windows, keys, status line, cursor to redraw
-  changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from
+  changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from; an answer stands until the next is whole, and a gate can hold that one until what it is drawn with is ready
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
   refs.lua          the refs a range can start from and the picker over them, f x in the lens
@@ -1592,6 +1593,7 @@ lua/seam/
   review/keys.lua     the review screen's keys: those of its list and of its pane, every one listed for ?, and the status line's hints
   review/folds.lua    what is folded in a review: a chunk, a thread under its line, the inline notes, on every screen that shows them
   review/side.lua     seam's own pane beside a thread read full-screen (gp): what it is on for the thread's cursor, the line it is scrolled to
+  review/explain.lua  a review's words beside the code (gn): the prose and each note folded to a line in the code, a thread to its mark on its line, zf opening one, and the pane's Explanation tab, all of it by line, lit where the cursor is
   review/inline.lua   threads written from code, on any screen that shows it: which thread and which lines the cursor is on, and a thread started, replied to, edited, deleted, labelled and accepted there
   review/compose.lua  the composer: a markdown buffer under the anchored line, or over a message being edited, growing as you type, its label, a dropped draft kept in register "
   review/refs.lua     a backticked reference in a review's prose: the one under the cursor, followed to the code it names (a float to choose when it names several), the cursor moved from one to the next

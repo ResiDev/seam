@@ -278,15 +278,54 @@ end
 ---------------------------------------------------------------- changes
 
 --- Ask git what changed in the range, the screen shown drawn again once it
---- has said: the signs, the diff.
+--- has said: the signs, the diff. Files written since the index was made are
+--- not in it as they are, a new one not at all: the index is made again
+--- first, behind the screens, and git's answer, the index and its types are
+--- shown together, in one drawing; until then the screens are as they were.
+--- `vim.g.seam_reindex = false` leaves the index to `:Seam!`.
 function M.ask_changes()
   local root = st.root
-  require('seam.changes').ask(root, function()
+  local changes = require 'seam.changes'
+  changes.ask(root, function()
     if st.root == root then
       M.types_landed()
       -- the diffs made ahead while you are idle
-      require('seam.warm').changes(require('seam.changes').get())
+      require('seam.warm').changes(changes.get())
     end
+  end, function(C, land)
+    local here = {}
+    for path, s in pairs(C.files) do
+      if s ~= 'gone' then
+        here[#here + 1] = path
+      end
+    end
+    local n = vim.g.seam_reindex ~= false and index.newer(root, here) or 0
+    if n == 0 then
+      return land()
+    end
+    C.held = ('indexing again, %d file%s newer than the index'):format(n, n == 1 and '' or 's')
+    vim.notify('seam: ' .. C.held .. '…')
+    index.refresh(root, function(ok)
+      if ok and st.root == root then
+        -- the pane as the cursor left it, drawn with the index it was asked of
+        require('seam.pane').flush()
+        -- the files the TypeScript server was shown are older than the index now
+        require('seam.lookup').stop()
+        local was = index.model()
+        index.load()
+        code.reset()
+        local now = index.model()
+        if was and now and was ~= now then
+          -- where you are, in the new index's words
+          local same = index.same(was, now)
+          if st.outline then
+            require('seam.outline').carry(st.outline, same, was)
+          end
+          require('seam.screen_code').carry(same)
+        end
+      end
+      land()
+    end)
   end)
 end
 

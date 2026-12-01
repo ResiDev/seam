@@ -243,5 +243,61 @@ else
   eq(vim.lsp.get_clients { name = 'seam-lookup' }, {}, 'stopped, no client left')
 end
 
+-- more or less of a name's type on the code screen (seam.told): + a level
+-- further in while the server says there is more, - a level back
+do
+  local told = require 'seam.told'
+  local pane = require 'seam.pane'
+  local was = { st.screen, st.code, st.view, st.root, lookup.told, lookup.available, pane.redraw, st.pane_off }
+  local asked, drawn = {}, 0
+  -- a server with two levels to tell of the name at 3:4
+  lookup.available = function()
+    return true
+  end
+  lookup.told = function(path, at, level, done)
+    asked[#asked + 1] = ('%s:%d:%d@%d%s'):format(path, at.line, at.col, level, done and '!' or '')
+    local key, lines = 'told-spec:' .. level, { 'let x: L' .. level }
+    require('seam.code').virtual(key, 'hover.ts', lines)
+    return { key = key, lines = lines, pre = 4, more = level < 2 }
+  end
+  pane.redraw = function()
+    drawn = drawn + 1
+  end
+  local x = { kind = 'name', key = 'name:a.ts:3:4:x' }
+  st.root, st.screen, st.pane_off = '/told', 'code', nil
+  st.view = { display = {}, at = 'Code' }
+  st.code = { display = 'code', trail = { { kind = 'file', path = 'a.ts' } }, n = { kind = 'value', name = 'x', line = 7, col = 2 }, subject = x }
+  eq({ told.keys() }, { true, false }, 'on a name with no level opened, + alone acts')
+  eq(told.level(x), 0, 'none opened')
+  eq(#told.rows(x), 0, 'and the pane leads with nothing')
+  told.step(-1)
+  eq({ told.level(x), drawn }, { 0, 0 }, '- with none opened does nothing')
+  told.step(1)
+  eq({ told.level(x), st.view.at, drawn }, { 1, 'Types', 1 }, '+ opens a level, the pane on its Types')
+  eq({ told.keys() }, { true, true }, 'then both act')
+  local rows = told.rows(x)
+  eq(rows[1]:text(), ' the TypeScript server says, 1 level in', 'the pane leads with what the server said, and how far in')
+  eq(#rows, 3, 'its code, and an empty row')
+  eq(asked[#asked], 'a.ts:7:2@1!', 'asked where the name is written, at that level')
+  told.step(1)
+  eq(told.level(x), 2, '+ again, a level further in')
+  eq(told.rows(x)[1]:text(), ' the TypeScript server says, 2 levels in, all of it', 'the last level says it is')
+  eq({ told.keys() }, { false, true }, 'and + no longer acts')
+  told.step(1)
+  eq(told.level(x), 2, 'nor does it go further')
+  -- the name's other places share its level, asked where it was first
+  st.code.n = { kind = 'value', name = 'x', line = 12, col = 9 }
+  told.rows(x)
+  eq(asked[#asked], 'a.ts:7:2@2!', 'another use of the name is told at its level, from the place first asked')
+  told.step(-1)
+  told.step(-1)
+  eq({ told.level(x), st.view.at }, { 0, 'Code' }, '- back to none, the pane on the tab it was on')
+  st.code.display = 'types'
+  eq({ told.keys() }, { false, false }, 'in the code’s types, + and - are the types’ own')
+  st.code.display, st.screen = 'code', 'tree'
+  eq({ told.keys() }, { false, false }, 'and beside the tree neither acts')
+  st.screen, st.code, st.view, st.root, lookup.told, lookup.available, pane.redraw, st.pane_off = was[1], was[2], was[3], was[4], was[5], was[6], was[7], was[8]
+end
+
 io.stdout:write(('lookup: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

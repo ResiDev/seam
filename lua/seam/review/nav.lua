@@ -421,6 +421,15 @@ function M.up()
   end
 end
 
+-- threads in the order of their numbers, `#1` `#2` `#3`, as `L` `H` step them
+local function by_number(a, b)
+  local x, y = tonumber(a.id), tonumber(b.id)
+  if x and y then
+    return x < y
+  end
+  return tostring(a.id) < tostring(b.id)
+end
+
 --- `L` `H`: the next or previous thread or section, for the level the review is at; on a
 --- tab's list, the tab beside it.
 ---@param d integer
@@ -430,10 +439,12 @@ function M.step_section(d)
     return
   end
   if b.level == 'thread' then
+    -- the next or previous thread by its number, of those the list's filter keeps
     local list = active.threads()
     if #list == 0 then
       return
     end
+    table.sort(list, by_number)
     local idx = 1
     for i, th in ipairs(list) do
       if th.id == b.thread_id then
@@ -467,13 +478,45 @@ function M.step_section(d)
     screen.redraw(true, false)
     return
   end
+  if b.level == 'overview' and b.tab == 'threads' then
+    -- the next or previous thread by its number, wherever the list has it, round the ends
+    local rows, heads, last = b.rows or {}, {}, nil
+    for i = 1, api.nvim_buf_line_count(st.rbuf.left) do
+      local it = rows[i]
+      local id = it and it.kind == 'thread_item' and it.thread and it.thread.id or nil
+      if id and id ~= last then
+        heads[#heads + 1] = { id = id, row = i }
+      end
+      last = id or last
+    end
+    if #heads == 0 then
+      return
+    end
+    -- the thread the cursor is in: the last head at or above it, none above the first
+    local cur, on = api.nvim_win_get_cursor(st.rwin.left)[1], nil
+    for _, h in ipairs(heads) do
+      if h.row <= cur then
+        on = h.id
+      end
+    end
+    table.sort(heads, by_number)
+    local at = 0
+    for n, h in ipairs(heads) do
+      if h.id == on then
+        at = n
+      end
+    end
+    local to = at == 0 and (d > 0 and 1 or #heads) or ((at - 1 + d) % #heads) + 1
+    api.nvim_win_set_cursor(st.rwin.left, { heads[to].row, 0 })
+    screen.update_pane(false)
+    return
+  end
   if b.level == 'overview' then
-    -- the list's next or previous section; in Threads, the first thread of the next or
-    -- previous turn (yours, the agent's, accepted); round the ends
+    -- the list's next or previous section, round the ends
     local rows, starts, last = b.rows or {}, {}, nil
     for i = 1, api.nvim_buf_line_count(st.rbuf.left) do
       local it = rows[i]
-      local k = it and (b.tab == 'threads' and (it.kind == 'thread_item' and rdoc.whose_move(it.thread)) or (it.kind == 'section' and it.key)) or nil
+      local k = it and it.kind == 'section' and it.key or nil
       if k and k ~= last then
         starts[#starts + 1] = i
       end

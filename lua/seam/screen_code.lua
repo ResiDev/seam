@@ -41,6 +41,7 @@ end
 ---@field line integer|nil the source line the cursor goes to, when it has not been there
 ---@field col integer|nil a walk's stop: the byte on that line of the name it is a use of, 0-based
 ---@field used string|nil a walk's stop: that name, lit on its line
+---@field shift integer|nil the lines its function moved by when the index was made again, until it is drawn
 
 --- Are the code screen's five windows there?
 ---@return boolean
@@ -156,7 +157,7 @@ local function rows_of(m, e, display, width, include_threads)
   if own then
     path, s, l, nodes = code_view.span({ kind = 'file', path = path }, m)
   end
-  st.code.s, st.code.own, st.code.over = s, own, nil
+  st.code.s, st.code.l, st.code.own, st.code.over = s, l, own, nil
   local out = {}
   if display == 'types' then
     require('seam.views.codetypes').draw(out, m, e, width)
@@ -165,7 +166,12 @@ local function rows_of(m, e, display, width, include_threads)
     local rdraw = doc and require 'seam.review.draw'
     local fo = doc and folds.opts() or nil
     -- what the review says of the lines: a file's over its top, a function's or a type's over its own first line
-    local prose = doc and rdraw.prose_banner_rows(doc, path, own or { s, l }, width, fo.notes_folded) or {}
+    -- beside the code (gn), each a line here and whole in the pane's Explanation
+    local explain = doc and require 'seam.review.explain'
+    local beside = explain and explain.beside() or false
+    local prose = not doc and {}
+      or beside and explain.banner(doc, path, own or { s, l }, width)
+      or rdraw.prose_banner_rows(doc, path, own or { s, l }, width, fo.notes_folded)
     if not own then
       vim.list_extend(out, prose)
     end
@@ -181,6 +187,7 @@ local function rows_of(m, e, display, width, include_threads)
         notes_folded = fo.notes_folded,
         fold_level = fo.fold_level,
         folded = fo.folded,
+        side = beside,
       })
     end
     if own and #prose > 0 then
@@ -368,8 +375,10 @@ local function moved()
   st.code.n = n
   st.code.ref = x.kind ~= 'name' and rf or nil
   light(n)
-  local key = x.key .. (x.note or '')
-  if st.code.shown ~= key then
+  -- a review's words beside the code: the pane's Explanation follows the cursor
+  local explained = require('seam.review.explain').moved(draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]))
+  local key = x.key .. (x.note or '') .. (st.view.aside == 'Explanation' and '\0explained' or '')
+  if st.code.shown ~= key or explained then
     st.code.shown = key
     st.code.subject = x
     pane.follow(x)
@@ -526,6 +535,32 @@ local function here()
   end) }
 end
 
+--- The index was made again: each place on the trail said by its id in the
+--- new one (index.same); a function the new index has not, its file. A
+--- function that moved takes the cursor left in it along, by as many lines:
+--- the one shown at the next drawing (`shift`), the others where they were left.
+---@param same fun(id: string): string|nil
+function M.carry(same)
+  local t = st.code and st.code.trail or {}
+  for i, e in ipairs(t) do
+    if e.id then
+      local id = same(e.id)
+      if id then
+        local by = (index.id_line(id) or 0) - (index.id_line(e.id) or 0)
+        e.id = id
+        e.line = e.line and e.line + by or nil
+        if i == #t then
+          e.shift = by
+        elseif e.cursor then
+          e.cursor = { math.max(1, e.cursor[1] + by), e.cursor[2], math.max(1, e.cursor[3] + by) }
+        end
+      else
+        e.kind, e.id = 'file', nil
+      end
+    end
+  end
+end
+
 --- The code screen on `e` (a function `{ kind = 'fn', id }` or a file
 --- `{ kind = 'file', path }`), from the tree (or `opts.from == 'review'`): a trail of one, `K` back.
 ---@param e seam.CodeAt
@@ -629,12 +664,13 @@ function M.redraw()
     local cur = api.nvim_win_get_cursor(st.cwin.code)
     local meta = draw.meta(st.cbuf.code, cur[1])
     if meta.kind == 'code' and meta.lnum then
-      keep_lnum, keep_col = meta.lnum, cur[2]
+      keep_lnum, keep_col = meta.lnum + (e.shift or 0), cur[2]
       e.cursor = nil
     else
       e.cursor = here()
     end
   end
+  e.shift = nil
   show()
   if keep_lnum and valid() then
     local r = M.row_of(keep_lnum)
@@ -790,7 +826,7 @@ function M.all_keys()
         { 'J', 'the code screen on the function or file the name under the cursor is' },
         { 'K <BS>', 'back to the very name you left from; 3K three back; from the first, the tree' },
         { 'gu', 'walk the uses of the name under the cursor, else of what the code is' },
-        { '+ -', 'in its types, open and close the type under the cursor' },
+        { '+ -', 'on a name in the code, more and less of its type as the TypeScript server tells it; in its types, open and close the type under the cursor' },
         { 'gs', 'the code, or its types' },
         { 'D', 'the diff on or off, here and in the pane, for the session' },
       },
@@ -813,6 +849,11 @@ function M.all_keys()
         { 'L H', on and ('the next and previous %s'):format(on.one) or "on a walk, its next and previous stop; else Vim's own" },
         { 'gl', 'the lens: what seam shows, and the range of changes' },
         { 'gp', 'the pane hidden, the code across the screen; again, back' },
+        {
+          'gn',
+          "with a review chosen: its words beside the code, a line each in it, a thread its mark on its line, and whole in the pane's Explanation; again, in the code",
+        },
+        { 'zf', 'beside the code, the prose or note under the cursor, or the thread marked on its line, open in it, or folded' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -852,6 +893,13 @@ function M.status()
   if c then
     rg[#rg + 1] = '-'
   end
+  local more, less = require('seam.told').keys()
+  if more and not o then
+    rg[#rg + 1] = { '+', less and 'more' or 'its type' }
+  end
+  if less and not c then
+    rg[#rg + 1] = { '-', 'less' }
+  end
   if #require('seam.codediff').line_stops(st.cwin.code, e.path) > 0 then
     rg[#rg + 1] = ']c [c'
   end
@@ -859,11 +907,25 @@ function M.status()
     rg[#rg + 1] = 'D'
   end
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
+  local explain = require 'seam.review.explain'
+  local beside = explain.beside()
   if cur_meta.kind == 'thread' and cur_meta.thread_id then
     return hints.status(left, {
-      { { 'J / <CR>', 'open thread' }, { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' }, { '<Tab>/za', 'fold' } },
+      {
+        { 'J / <CR>', 'open thread' },
+        { 'r', 'reply' },
+        { 'e/d', 'edit/del' },
+        { 'a', 'accept' },
+        { 't', 'label' },
+        { beside and 'zf' or '<Tab>/za', 'fold' },
+      },
       { { ']t [t', 'next thread' }, 'K', 'q' },
     }, rules)
+  end
+  if beside and (cur_meta.kind == 'review_prose' or cur_meta.kind == 'annotation') then
+    rg[#rg + 1] = { 'zf', 'fold' }
+  elseif cur_meta.kind == 'code' and explain.hidden_on(cur_meta.lnum) then
+    rg[#rg + 1] = { 'zf', 'its thread' }
   end
   if j_target() or st.code.ref then
     rg[#rg + 1] = 'J'
@@ -884,6 +946,9 @@ function M.status()
   end
   if active.doc() then
     table.insert(sg, 1, { 'gr', 'review' })
+    if beside or explain.any() then
+      table.insert(rg, { 'gn', beside and 'review in code' or 'review beside' })
+    end
   elseif active.open_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
   end
@@ -1004,7 +1069,8 @@ local function code_keys(buf)
   end, o(buf))
   vim.keymap.set('n', '<Tab>', function()
     local e = top()
-    if active.doc() and folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
+    -- the review's words beside the code: <Tab> is the pane's alone, zf folds there
+    if active.doc() and not require('seam.review.explain').beside() and folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
       return
     end
     pane.step(1)()
@@ -1013,11 +1079,22 @@ local function code_keys(buf)
   pane.view_keys(buf)
   vim.keymap.set('n', '<M-j>', pane.scroll '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', pane.scroll '<C-u>', o(buf))
+  -- in its types, a type opened or closed; in the code, more or less of
+  -- the name's type as the server tells it (seam.told)
   vim.keymap.set('n', '+', function()
-    opening.plus(M.redraw)
+    if opening.keys() then
+      opening.plus(M.redraw)
+    else
+      require('seam.told').step(1)
+    end
   end, o(buf))
   vim.keymap.set('n', '-', function()
-    opening.minus(M.redraw)
+    local _, c = opening.keys()
+    if c then
+      opening.minus(M.redraw)
+    else
+      require('seam.told').step(-1)
+    end
   end, o(buf))
   vim.keymap.set('n', '/', function()
     require('seam.screen_tree').search(nil, {
@@ -1182,12 +1259,21 @@ local function code_keys(buf)
     end
     inline.pick_label(c.id)
   end, o(buf))
-  vim.keymap.set('n', 'za', function()
-    if not active_doc() then
-      return
+  -- za, and zf: the thread, note or prose under the cursor open in the code, or folded
+  for _, k in ipairs { 'za', 'zf' } do
+    vim.keymap.set('n', k, function()
+      if not active_doc() then
+        return
+      end
+      local e = top()
+      folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
+    end, o(buf))
+  end
+  -- gn: the review's words beside the code, in the pane's Explanation, or in it again
+  vim.keymap.set('n', 'gn', function()
+    if active_doc() then
+      require('seam.review.explain').toggle()
     end
-    local e = top()
-    folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
     if active_doc() then

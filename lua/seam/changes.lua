@@ -20,6 +20,7 @@ M.env = nil
 ---@field range seam.Range
 ---@field key string
 ---@field pending boolean git has not answered yet
+---@field held string|nil what the answer, whole, is kept from the screens for
 ---@field err string|nil what git said when it would not
 ---@field files table<string, 'new'|'changed'|'gone'> the TypeScript files that changed
 ---@field list string[] the same, sorted
@@ -45,6 +46,9 @@ local function key_of(r)
   return r.from
 end
 
+-- the answer being gathered: what git said before is the one shown until this one is whole
+local asking
+
 --- What git said of the range shown, once it has.
 ---@return seam.Changes|nil
 function M.get()
@@ -52,6 +56,17 @@ function M.get()
   if C and C.root == st.root and C.key == key_of(M.range()) and not C.pending then
     return C
   end
+end
+
+--- While git's answer for the range shown is not there to draw: what is
+--- being waited on, `git is being asked`, or what the answer is held for
+--- (`C.held`); nil once there is an answer to show.
+---@return string|nil
+function M.waiting()
+  if M.get() or not (asking and asking.root == st.root) then
+    return nil
+  end
+  return asking.held or 'git is being asked'
 end
 
 --- Did anything change in the range shown?
@@ -106,20 +121,39 @@ local function git(root, args, stdin, cb)
 end
 
 --- Ask git what changed in the range shown, in the background; `done`
---- once it has said, unless the range changed meanwhile.
+--- once it has said, unless it was asked again meanwhile. Until then what
+--- it said before stands. With `gate`, the answer is shown only once
+--- `gate` calls the function it is given, so whatever the answer has to be
+--- drawn with can be made ready first and the two land together.
 ---@param root string
 ---@param done? fun()
-function M.ask(root, done)
+---@param gate? fun(C: seam.Changes, land: fun())
+function M.ask(root, done, gate)
   local r = vim.deepcopy(M.range())
   ---@type seam.Changes
   local C = { root = root, range = r, key = key_of(r), pending = true, files = {}, list = {}, old = {}, decls = {} }
-  st.changes = C
+  asking = C
+  local function land()
+    if asking ~= C then
+      return
+    end
+    asking = nil
+    st.changes = C
+    if done then
+      done()
+    end
+  end
   local function finish(err)
     C.pending, C.err = false, err
     C.list = vim.tbl_keys(C.files)
     table.sort(C.list)
-    if st.changes == C and done then
-      done()
+    if asking ~= C then
+      return
+    end
+    if gate then
+      gate(C, land)
+    else
+      land()
     end
   end
   local function said(res)
@@ -137,7 +171,7 @@ function M.ask(root, done)
       return finish()
     end
     git(root, { 'cat-file', '--batch' }, table.concat(specs, '\n') .. '\n', function(res)
-      if st.changes ~= C then
+      if asking ~= C then
         return
       end
       for k, text in pairs(blobs(res.stdout or '', #specs)) do
@@ -150,7 +184,7 @@ function M.ask(root, done)
   end
   local args = { 'diff', '--name-status', '--no-renames', '-z', r.from, '--' }
   git(root, args, nil, function(res)
-    if st.changes ~= C then
+    if asking ~= C then
       return
     end
     if res.code ~= 0 then
@@ -164,7 +198,7 @@ function M.ask(root, done)
       end
     end
     git(root, { 'ls-files', '--others', '--exclude-standard', '-z' }, nil, function(u)
-      if st.changes ~= C then
+      if asking ~= C then
         return
       end
       for _, path in ipairs(vim.split(u.stdout or '', '\0', { plain = true, trimempty = true })) do
