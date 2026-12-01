@@ -496,37 +496,24 @@ function M.pick_label(thread_id)
   })
 end
 
--- On the Threads tab, the thread the cursor moves on to when `thread_id`
--- is accepted: the open one below it in the list, else the open one above.
+-- On the Threads tab or in a thread read full-screen, the thread the cursor moves on to when
+-- `thread_id` is accepted: the top of the pile, the first open one the list has, those yours to
+-- answer before those waiting on the agent.
 local function next_open(thread_id)
   local b = st.review
   if not (st.screen == 'review' and active.on_thread() and b.thread_id == thread_id) then
     return nil
   end
-  local list, at = active.threads(), nil
-  for i, t in ipairs(list) do
-    if t.id == thread_id then
-      at = i
-    end
-  end
-  local function open(i)
-    return list[i] and rdoc.whose_move(list[i]) ~= 'accepted' and list[i].id or nil
-  end
-  for i = (at or #list) + 1, #list do
-    if open(i) then
-      return open(i)
-    end
-  end
-  for i = (at or 0) - 1, 1, -1 do
-    if open(i) then
-      return open(i)
+  for _, t in ipairs(active.threads()) do
+    if t.id ~= thread_id and rdoc.whose_move(t) ~= 'accepted' then
+      return t.id
     end
   end
   return nil
 end
 
 --- Toggle accept (resolved) / reopen on `thread_id` and refresh whichever screen is active. On the
---- Threads tab an accepted thread joins the accepted and the cursor moves on to the next open one.
+--- Threads tab an accepted thread joins the accepted and the cursor moves on to the top of the pile.
 function M.resolve(thread_id)
   local b = st.review
   if not (b and b.doc and thread_id) then
@@ -536,10 +523,20 @@ function M.resolve(thread_id)
   local status = rdoc.toggle_resolve(b.doc, thread_id)
   if status then
     vim.notify(('seam: thread #%d %s'):format(thread_id, status == 'resolved' and 'accepted' or 'reopened'), vim.log.levels.INFO)
-    if status == 'resolved' and nxt then
+    local moved = status == 'resolved' and nxt ~= nil
+    if moved then
       b.thread_id = nxt
     end
     active.refresh()
+    -- the thread moved on to is read from its top, not where the accepted one was scrolled
+    local rs = require 'seam.review.screen'
+    if moved and st.screen == 'review' and rs.valid() then
+      api.nvim_win_call(st.rwin.pane, function()
+        api.nvim_win_set_cursor(0, { 1, 0 })
+        vim.fn.winrestview { topline = 1 }
+      end)
+      require('seam.screen').paint()
+    end
   end
 end
 

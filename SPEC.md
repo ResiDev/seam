@@ -1591,6 +1591,7 @@ lua/seam/
   review/nav.lua      moving through a review: into a section, a chunk's code, a thread or a prose section read full-screen, and back up; between the list and the pane; from a thread to its lines in Changes and back (gb)
   review/keys.lua     the review screen's keys: those of its list and of its pane, every one listed for ?, and the status line's hints
   review/folds.lua    what is folded in a review: a chunk, a thread under its line, the inline notes, on every screen that shows them
+  review/side.lua     seam's own pane beside a thread read full-screen (gp): what it is on for the thread's cursor, the line it is scrolled to
   review/inline.lua   threads written from code, on any screen that shows it: which thread and which lines the cursor is on, and a thread started, replied to, edited, deleted, labelled and accepted there
   review/compose.lua  the composer: a markdown buffer under the anchored line, or over a message being edited, growing as you type, its label, a dropped draft kept in register "
   review/refs.lua     a backticked reference in a review's prose: the one under the cursor, followed to the code it names (a float to choose when it names several), the cursor moved from one to the next

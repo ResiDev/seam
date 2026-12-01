@@ -157,6 +157,7 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the code |
 | `/` | search the names, as in the tree: a function or a file goes on to its code screen, a type shows in the pane |
 | `gl` | the lens, as from the tree; closed, the code and the pane drawn again under it |
+| `gp` | the pane hidden, the code across the whole screen (`design/mocks/code-pane-hidden.png`); again, the pane back. For as long as seam is open; in the pane itself too |
 | `L` `H` | on a walk, its next or previous stop, a count more (`3L`), in place of what is on the trail from the walk's stop on; round the ends: past the last the first again, before the first the last, said as it goes round, `past the last use of save(), the first again`. The head says where: what the walk is of, the stop, which of how many. A walk of uses (`gu`): `uses of save()  ›  run()   2/5`, `K` from a use back to where `gu` was pressed. Opened from a review that is still active, the review's parts, each chunk in the order the review reads: `● review  ›  §2 section  ›  1. group  ›  chunk   3/17`, `K` back to the review on that chunk; a walk of uses started on one steps until `K` ends it. |
 | `gf` `gd` | in your own code: the line under the cursor; on the head, what the code is |
 | `gb` | with a review active, back to the review's screen as you left it, as from the tree |
@@ -295,9 +296,10 @@ The list is the review's threads by whose move it is (`design/mocks/review-threa
 | `j` `k` | the next or previous thread; the pane follows |
 | `l` `<CR>` | into the pane |
 | `J` | the thread full-screen, the pane alone |
+| `gp` | the thread full-screen with seam's own pane beside it (below); every thread opened after has it, until `gp` there takes it away |
 | `n` `c` | a new general thread, anchored on nothing: the composer at the top of the pane |
 | `r` | reply to the thread under the cursor |
-| `a` | accept it, or open it again. Accepted, it joins `Accepted` and the cursor moves on to the next open thread below, else the one above |
+| `a` | accept it, or open it again. Accepted, it joins `Accepted` and the cursor moves on to the top of the pile: the first open thread the list has, those yours to answer before those waiting on the agent |
 | `t` | pick its label |
 | `g` | its lines in Changes, in the pane, its chunk opened; `gb` comes back. A thread on lines no section has, the code screen on them; a general one says so |
 | `f` | the filter: all, your turn, waiting, open, accepted, round; named over the list when it is not all |
@@ -307,15 +309,22 @@ The list is the review's threads by whose move it is (`design/mocks/review-threa
 | `zr` `zR` `zO` | the thread's chunks all open |
 | `H` | Changes |
 
+A message's chunks are its tour (`design/mocks/thread-tour.png`): each a step, numbered `1/3`, its file and lines, its label, the words written for it (its `summary`) under its head, then its lines with their notes. `}` `{` step through them. The words are the review's own, as everywhere: a thread with one chunk, or none but its anchor, was written that way.
+
+`gp` puts seam's own pane beside a thread read full-screen (`design/mocks/thread-pane.png`), off until asked for and then kept for every thread while seam is open. It is the pane the code screen has, with its tabs and keys: on the name under the cursor in the thread's code, else the nearest on the line; on a reference in the prose, the code it names; on a line of code with no name, the function the line sits in; anywhere else the function the thread is anchored in, its file where it sits in none, scrolled to the thread's line, the thread itself there as one line. A general thread with the cursor on no code leaves it empty. `<C-w>l` goes into it, `<Esc>` back to the thread.
+
 A thread full-screen, and the pane beside the list:
 
 | Key | Does |
 |---|---|
 | `K` `<Esc>` `<BS>` | full-screen, back to where it was opened from: the list, the line in Changes, the code screen, the tree's pane. In the pane beside the list, the list |
 | `L` `H` | full-screen, the next or previous thread, in the list's order and filter, round the ends |
+| `}` `{` | the next or previous step of the tour: a chunk's head, open or folded |
+| `gp` | full-screen, seam's pane beside the thread, or gone again; in the pane itself too. Beside the list, the thread full-screen with it |
+| `<M-j>` `<M-k>` | scroll seam's pane beside the thread half a screen, the cursor staying in the thread; with no pane beside it, the thread itself |
 | `g` | its lines in Changes; `gb` comes back |
 | `J` `<CR>` | on a folded chunk, open it; on a message, the reference on the line followed; else the code screen on the thread's lines, or on the line of code under the cursor |
-| `r` `a` `t` | reply to it, accept or reopen it, pick its label, wherever the cursor is. Accepted, the pane moves on to the next open thread, as the list does |
+| `r` `a` `t` | reply to it, accept or reopen it, pick its label, wherever the cursor is. Accepted, the pane moves on to the top of the pile, as the list does, shown from its first line |
 | `e` `d` | your own message under the cursor, else your last in the thread |
 | `c` | on a line of code a message brings, a new thread on that line; anywhere else a new general thread |
 | `za` `zc` `zo` `<Tab>` | fold or open the chunk the cursor is in |

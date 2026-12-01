@@ -17,15 +17,19 @@ M.LABEL_HL = {
   note = 'SeamPath',
 }
 
--- A label as a shape, thread.nvim's for the same kinds of thread (its
--- draw/labels.lua), a note its comment's: Nerd Font, plain.
+-- A label as a shape: Nerd Font, plain. A terminal draws a Nerd Font shape at
+-- its own width, over the cell that follows, so every shape here is about a
+-- cell and a half wide: with the one space after it, each stands half a cell
+-- off its word. Font Awesome's scales and broken link are two cells wide and
+-- touch the word, its bulb is one and stands a whole cell off, so those three
+-- are Material Design's.
 M.LABEL_ICON = {
   bug = { '', 'ж' },
-  flaw = { '', '≠' },
-  decision = { '', '⚖' },
+  flaw = { '󰌸', '≠' },
+  decision = { '󰗑', '⚖' },
   question = { '', '?' },
   explanation = { '', '¶' },
-  suggestion = { '', '✦' },
+  suggestion = { '󰛩', '✦' },
   note = { '', '❝' },
 }
 

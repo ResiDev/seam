@@ -12,9 +12,14 @@ local M = {}
 --- Current fold options for `rdraw.splice_code_rows` (shared by the review's pane, screen_code, and tree views).
 function M.opts()
   local b = st.review
+  local folded = b and b.folded or {}
+  -- with seam's pane beside a thread, the thread read on the left is one line in the pane's code
+  if b and b.level == 'thread' and b.thread_id and st.screen == 'review' and st.rwin and st.rwin.mode == 'side' then
+    folded = setmetatable({ [b.thread_id] = true }, { __index = folded })
+  end
   return {
     fold_level = b and b.fold_level or 0,
-    folded = b and b.folded or {},
+    folded = folded,
     notes_folded = b and b.notes_folded or false,
   }
 end

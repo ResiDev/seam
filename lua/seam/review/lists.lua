@@ -246,7 +246,8 @@ end
 function M.bar(tab)
   local doc = st.review and st.review.doc
   local mc = rdoc.move_counts(doc and doc.threads or {})
-  local s = arrange.strip(tab)
+  -- a column clear of the tabs: the lit tab's box stops short of the first count's shape
+  local s = arrange.strip(tab) .. ' '
   if mc.you > 0 then
     s = s .. '%#SeamUnread#' .. (rdraw.move_count('you', mc.you))
   end
@@ -317,9 +318,17 @@ function M.threads()
         for _, m in ipairs(th.messages or {}) do
           nch = nch + #(m.chunks or {})
         end
-        meta_r:add((' · %s'):format(plural(nmsg, 'msg')), 'SeamLabel')
+        -- its messages and chunks counted, as far as the row has room: a count is never cut
+        local counts = { plural(nmsg, 'msg') }
         if nch > 0 then
-          meta_r:add((' · %s'):format(plural(nch, 'chunk')), 'SeamLabel')
+          counts[2] = plural(nch, 'chunk')
+        end
+        for _, c in ipairs(counts) do
+          local part = ' · ' .. c
+          if meta_r.w + api.nvim_strwidth(part) > M.W then
+            break
+          end
+          meta_r:add(part, 'SeamLabel')
         end
         out[#out + 1] = meta_r
         rows[#out] = item

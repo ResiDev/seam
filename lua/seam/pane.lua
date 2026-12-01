@@ -18,13 +18,22 @@ local views = require 'seam.views'
 local M = {}
 
 local function screen()
+  if st.screen == 'review' then
+    return require 'seam.review.side'
+  end
   return st.screen == 'code' and require 'seam.screen_code' or require 'seam.screen_tree'
 end
 
---- The windows of the screen shown: its head, its pane's head and its pane.
+--- The windows of the screen shown: its head, its pane's head and its pane. On a review, the
+--- pane beside a thread while it is there (seam.review.side).
 ---@return table|nil
 function M.wins()
-  local w = st.screen == 'code' and st.cwin or st.owin
+  local w
+  if st.screen == 'review' then
+    w = st.rwin and st.rwin.info
+  else
+    w = st.screen == 'code' and st.cwin or st.owin
+  end
   if w and w.pane and api.nvim_win_is_valid(w.pane) and api.nvim_win_is_valid(w.phead) then
     return w
   end
@@ -68,6 +77,13 @@ function M.show(x, keep)
   if not w then
     return
   end
+  if M.quiet(x) then
+    held.hide(w.pane)
+    draw.put(st.obuf.phead, {})
+    draw.put(st.obuf.pane, {})
+    require('seam.foot').update()
+    return
+  end
   local m = index.model()
   odraw.pane_head(st.obuf.phead, m, st.outline, x, st.view)
   local v = views.shown(x, st.view)
@@ -76,8 +92,22 @@ function M.show(x, keep)
   else
     held.hide(w.pane)
     odraw.pane(st.obuf.pane, w.pane, m, x, st.view, ctx(x, w), keep)
+    if st.screen == 'review' and not keep then
+      require('seam.review.side').placed(w.pane)
+    end
   end
   require('seam.foot').update()
+end
+
+--- Is the pane left empty: hidden on the code screen (`gp`), where the code has the screen;
+--- beside a thread, with no code to be on.
+---@param x seam.ORow|nil
+---@return boolean
+function M.quiet(x)
+  if st.screen == 'review' then
+    return x == nil
+  end
+  return st.screen == 'code' and st.pane_off == true
 end
 
 -- The pane following the cursor, drawn once it rests: moving over rows draws
@@ -693,6 +723,14 @@ function M.keys(buf)
   end
   vim.keymap.set('n', 'gl', function()
     require('seam.screen').open_lens()
+  end, o(buf))
+  -- the pane gone: beside a thread, and on the code screen; beside the tree it stays
+  vim.keymap.set('n', 'gp', function()
+    if st.screen == 'review' then
+      require('seam.review.side').toggle()
+    elseif st.screen == 'code' then
+      require('seam.screen_code').toggle_pane()
+    end
   end, o(buf))
   vim.keymap.set('n', '?', function()
     require('seam.hints').open(screen().all_keys())

@@ -112,6 +112,8 @@ local function name_row(m, e, n)
   }
 end
 
+M.name_row = name_row
+
 --- What the pane shows: the name under the cursor in the code, else the
 --- function or file shown.
 ---@return seam.ORow|nil
@@ -338,6 +340,8 @@ local function ref_row(m, rf)
   end
 end
 
+M.ref_row = ref_row
+
 local function moved()
   if st.screen ~= 'code' or st.drawing or not valid() or api.nvim_get_current_win() ~= st.cwin.code then
     return
@@ -460,12 +464,14 @@ local function show()
   local m = index.model()
   local e = top()
   layout()
-  local base_rows = rows_of(m, e, 'code', M.W, false)
-  local width = width_of(base_rows)
+  -- the pane hidden (`gp`): the code has the screen, but for a column
+  local full = st.pane_off and math.max(M.MIN, vim.o.columns - 2) or nil
+  local base_rows = rows_of(m, e, 'code', full or M.W, false)
+  local width = full or width_of(base_rows)
   local rows
   if st.code.display == 'code' then
     rows = rows_of(m, e, 'code', width, true)
-    if #rows > #base_rows then
+    if not full and #rows > #base_rows then
       local wide = math.max(width, math.min(M.W, math.floor(vim.o.columns * M.SHARE)))
       if wide > width then
         width = wide
@@ -746,6 +752,15 @@ function M.uses()
   walk.uses(x, n and { path = e.path, line = n.line, col = n.col } or nil)
 end
 
+--- `gp`: the pane hidden, the code across the screen; again, back.
+function M.toggle_pane()
+  st.pane_off = not st.pane_off or nil
+  if st.pane_off and pane.inside() then
+    M.to_code()
+  end
+  M.redraw()
+end
+
 --- `<Esc>` in the pane: back to the code.
 function M.leave_pane()
   M.to_code()
@@ -797,6 +812,7 @@ function M.all_keys()
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
         { 'L H', on and ('the next and previous %s'):format(on.one) or "on a walk, its next and previous stop; else Vim's own" },
         { 'gl', 'the lens: what seam shows, and the range of changes' },
+        { 'gp', 'the pane hidden, the code across the screen; again, back' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -855,8 +871,9 @@ function M.status()
   rg[#rg + 1] = { 'c', 'thread' }
   rg[#rg + 1] = 'K'
   rg[#rg + 1] = 'gs'
-  local pg = pane.view_hints(M.subject())
-  if pane.can_scroll() then
+  -- the pane hidden: the key that brings it back, in place of its own
+  local pg = st.pane_off and { { 'gp', 'pane' } } or pane.view_hints(M.subject())
+  if not st.pane_off and pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
   local sg = { { 'gh', 'tree' }, '/', 'gl', 'q' }
@@ -1030,6 +1047,7 @@ local function code_keys(buf)
   vim.keymap.set('n', 'gl', function()
     S().open_lens()
   end, o(buf))
+  vim.keymap.set('n', 'gp', M.toggle_pane, o(buf))
   vim.keymap.set('n', 'H', function()
     local n = vim.v.count1
     if not walk.step(-n) then

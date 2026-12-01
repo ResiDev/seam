@@ -101,6 +101,23 @@ eq(#doc.threads[1].messages, 2, 'and seam then holds what the agent wrote')
 rdoc.reply_thread(doc, 1, 'ok')
 expect(rdoc.sync(doc) == false, "seam's own write is not taken for someone else's")
 
+-- seam's pane beside a thread read full-screen: the thread read on the left is one line in it
+do
+  local st = require 'seam.state'
+  local folds = require 'seam.review.folds'
+  local was = { st.review, st.screen, st.rwin }
+  st.review = { level = 'thread', thread_id = 7, folded = { [3] = true } }
+  st.screen, st.rwin = 'review', { mode = 'full' }
+  eq(folds.opts().folded[7], nil, 'a thread read full-screen is not folded for that')
+  st.rwin = { mode = 'side' }
+  eq(folds.opts().folded[7], true, 'with the pane beside it, the thread read is folded in the pane')
+  eq(folds.opts().folded[3], true, 'and a thread folded by hand stays folded')
+  eq(st.review.folded[7], nil, 'without the fold being kept')
+  st.review.level = 'overview'
+  eq(folds.opts().folded[7], nil, 'and only while a thread is read')
+  st.review, st.screen, st.rwin = was[1], was[2], was[3]
+end
+
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('review: %d checks, %d failures\n'):format(checks, #failures))
 os.exit(#failures == 0 and 0 or 1)

@@ -14,6 +14,9 @@ local rdoc = require 'seam.review.doc'
 local st = require 'seam.state'
 local M = {}
 
+-- the thread's share of the screen with seam's pane beside it, the pane keeping the rest
+M.SHARE = 0.6
+
 local function S()
   return require 'seam.screen'
 end
@@ -28,10 +31,22 @@ function M.valid()
   if not (api.nvim_win_is_valid(w.head) and api.nvim_win_is_valid(w.phead) and api.nvim_win_is_valid(w.pane)) then
     return false
   end
-  if w.mode == 'full' then
+  if w.mode == 'side' then
+    return w.info ~= nil and api.nvim_win_is_valid(w.info.phead) and api.nvim_win_is_valid(w.info.pane)
+  elseif w.mode == 'full' then
     return true
   end
   return w.left ~= nil and api.nvim_win_is_valid(w.left)
+end
+
+-- the windows the review is in: the list beside the pane, the pane alone for a thread or
+-- prose read full-screen, and seam's own pane beside a thread once `gp` asked for it
+local function mode_wanted()
+  local b = st.review
+  if b and b.level == 'thread' then
+    return st.thread_pane and st.obuf and 'side' or 'full'
+  end
+  return b and b.level == 'prose' and 'full' or 'split'
 end
 
 --- Is the cursor in the pane?
@@ -214,7 +229,7 @@ end
 --- The review's windows: the list beside the pane, or the pane alone for a thread or prose read
 --- full-screen. Nothing when they are there already.
 function M.layout()
-  local want_mode = (st.review and (st.review.level == 'thread' or st.review.level == 'prose')) and 'full' or 'split'
+  local want_mode = mode_wanted()
   if st.screen == 'review' and M.valid() and st.rwin.mode == want_mode then
     return
   end
@@ -222,6 +237,36 @@ function M.layout()
   st.screen, st.rwin = 'review', nil
   local head = s.reset_tab()
   api.nvim_win_set_buf(head, st.rbuf.head)
+  if want_mode == 'side' then
+    -- the thread on the left, seam's pane with its head on the right, as beside the code
+    local pane = s.split(st.rbuf.pane, head, 'below', true)
+    local ipane = s.split(st.obuf.pane, pane, 'right')
+    local phead = s.split(st.rbuf.phead, pane, 'above')
+    local iphead = s.split(st.obuf.phead, ipane, 'above')
+    for _, w in ipairs { head, phead, iphead, ipane } do
+      s.winopts(w)
+    end
+    s.winopts(pane, true)
+    s.wrap(pane)
+    s.wrap(ipane)
+    for _, w in ipairs { phead, pane, iphead, ipane } do
+      vim.wo[w].winfixwidth = false
+    end
+    for _, w in ipairs { head, phead, iphead } do
+      vim.wo[w].winfixheight = true
+    end
+    for _, w in ipairs { head, phead, pane, iphead, ipane } do
+      vim.wo[w].fillchars = vim.wo[w].fillchars:gsub('horizdown:│', 'horizdown:─')
+    end
+    vim.wo[head].fillchars = vim.wo[head].fillchars:gsub('horiz: ', 'horiz:─')
+    api.nvim_win_set_height(head, 1)
+    api.nvim_win_set_height(phead, 3)
+    api.nvim_win_set_height(iphead, 3)
+    api.nvim_win_set_width(pane, math.floor(vim.o.columns * M.SHARE))
+    st.rwin = { mode = 'side', head = head, phead = phead, pane = pane, info = { phead = iphead, pane = ipane } }
+    api.nvim_set_current_win(pane)
+    return
+  end
   if want_mode == 'full' then
     local phead = s.split(st.rbuf.phead, head, 'below')
     local pane = s.split(st.rbuf.pane, phead, 'below', true)
@@ -276,8 +321,7 @@ function M.redraw(force_pane, keep_pane_view)
   if not b then
     return
   end
-  local want_mode = (b.level == 'thread' or b.level == 'prose') and 'full' or 'split'
-  if not M.valid() or st.rwin.mode ~= want_mode then
+  if not M.valid() or st.rwin.mode ~= mode_wanted() then
     M.layout()
   end
   if not M.valid() then
@@ -292,6 +336,7 @@ function M.redraw(force_pane, keep_pane_view)
     end
     panes.head()
     panes.thread(th, keep_pane_view)
+    require('seam.review.side').again()
     vim.cmd 'redrawstatus'
     return
   end
@@ -400,6 +445,7 @@ function M.init()
     buffer = st.rbuf.pane,
     callback = function()
       if st.screen == 'review' and not st.drawing then
+        require('seam.review.side').moved()
         vim.cmd 'redrawstatus'
       end
     end,

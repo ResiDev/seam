@@ -178,6 +178,9 @@ function M.left(buf)
       nav.thread_in_changes(it.thread)
     end
   end, o(buf))
+  vim.keymap.set('n', 'gp', function()
+    require('seam.review.side').toggle()
+  end, o(buf))
   vim.keymap.set('n', '}', function()
     screen.jump_left(1, function(it)
       return it.kind == 'group' or it.kind == 'section'
@@ -239,6 +242,16 @@ end
 function M.pane(buf)
   arrange.keys(buf)
   vim.keymap.set('n', '<Esc>', nav.leave_pane, o(buf))
+  -- the right side from inside it: seam's pane beside the thread when it is up, else this one
+  for k, to in pairs { ['<M-j>'] = '<C-d>', ['<M-k>'] = '<C-u>' } do
+    vim.keymap.set('n', k, function()
+      if require('seam.review.side').on() then
+        require('seam.pane').scroll(to)()
+      else
+        vim.cmd('normal! ' .. (vim.v.count > 0 and vim.v.count or '') .. vim.keycode(to))
+      end
+    end, o(buf))
+  end
   vim.keymap.set('n', '<BS>', nav.up, o(buf))
   vim.keymap.set('n', 'K', nav.up, o(buf))
   vim.keymap.set('n', 'J', nav.enter_from_pane, o(buf))
@@ -265,6 +278,9 @@ function M.pane(buf)
     nav.threads_tab(th and th.id or nil)
   end, o(buf))
   vim.keymap.set('n', 'gb', nav.back, o(buf))
+  vim.keymap.set('n', 'gp', function()
+    require('seam.review.side').toggle()
+  end, o(buf))
   vim.keymap.set('n', '}', function()
     screen.jump_pane(1, function(m)
       return m.kind == 'chunk_head' or m.kind == 'msg_chunk_fold' or m.kind == 'prose_head' or m.kind == 'group_head'
@@ -417,6 +433,8 @@ function M.all_keys()
           { ']t [t', 'jump to next / previous inline thread' },
           { 'g', 'in Threads: jump to this thread in Changes; in Changes: open thread in Threads' },
           { 'gb', 'jump back to where you came from (e.g. Changes -> Thread)' },
+          { 'gp', 'a thread with the pane beside it, on the name under the cursor; again, gone' },
+          { '<M-j> <M-k>', 'scroll the pane beside the thread, the cursor staying in it' },
           { 'J / <CR>', 'expand folded chunk, open thread full-screen, or open seam Code on this line' },
           { '2 / 3 / gc', 'switch to Changes / Threads tab' },
           { 'E / W', 'toggle AI notes inline vs top / chunk vs whole file' },
@@ -432,6 +450,7 @@ function M.all_keys()
         {
           { 'j k', 'move between threads (full conversation + chunks show live on right)' },
           { 'J', 'open highlighted thread full-screen' },
+          { 'gp', 'open it full-screen with the pane beside it, on the name under the cursor' },
           { 'L H', 'the first thread of the next / previous turn, round the ends' },
           { 'l / <CR>', 'enter the thread pane to read chunks, reply, edit or jump to code' },
           { 'n / c', 'start a new general (unanchored) thread (<C-l> picks label)' },
@@ -500,15 +519,26 @@ function M.status()
     return ''
   end
   local has_back = #(b.nav_stack or {}) > 0
+  -- in seam's pane beside a thread: its own keys, as beside the code
+  local side = require 'seam.pane'
+  if side.inside() then
+    local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
+    return hints.status(side.said(th and ('thread #%d'):format(th.id) or 'thread'), { side.hints 'thread' }, 0)
+  end
   if screen.in_pane() then
     local pref = refs.at(st.rwin.pane, st.rbuf.pane)
     if active.on_thread() then
       local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
       local left = th and ('thread #%d %s · %s'):format(th.id, (rdraw.label(th.label)), rdoc.thread_loc(th, false)) or 'thread'
-      local g2 = { { 'g', 'changes' }, { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' }, { '<S-Tab>', 'chunks' } }
+      local g2 = { { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' } }
+      -- a tour: more than one chunk to step through
+      if th and #folds.thread_keys(th) > 1 then
+        g2[#g2 + 1] = { '} {', 'step' }
+      end
       if b.level == 'thread' then
         g2[#g2 + 1] = { 'H/L', 'thread' }
       end
+      g2[#g2 + 1] = { 'gp', 'pane' }
       if has_back then
         g2[#g2 + 1] = { 'gb', 'back' }
       end
@@ -516,6 +546,7 @@ function M.status()
         { { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' } },
         g2,
         { { b.level == 'thread' and 'K / <Esc>' or '<Esc>', 'threads' }, { '?', 'keys' }, 'q' },
+        { { 'g', 'changes' }, { '<S-Tab>', 'chunks' } },
       }, 0)
     end
     if b.level == 'prose' then
