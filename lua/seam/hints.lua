@@ -75,7 +75,11 @@ function M.status(left, groups, rules)
       gs[#gs + 1] = keep
     end
   end
-  local room = vim.o.columns - 12 - api.nvim_strwidth(left) - (mark and #mark + 3 or 0)
+  -- git's answer for the range not there to draw yet: said first, so that a screen with no
+  -- changes on it is not read as a range with none
+  local wait = require('seam.changes').waiting()
+  wait = wait and ('no changes shown yet · ' .. wait .. '…') or nil
+  local room = vim.o.columns - 12 - api.nvim_strwidth(left) - (mark and #mark + 3 or 0) - (wait and api.nvim_strwidth(wait) + 3 or 0)
   while #gs > 1 and api.nvim_strwidth(plain(gs)) > room do
     table.remove(gs)
   end
@@ -95,7 +99,8 @@ function M.status(left, groups, rules)
   if mark then
     right = right .. '%#SeamStatus#   %#SeamStatusFilter#' .. mark
   end
-  return '%#SeamMode# NORMAL %#SeamStatus# ' .. left:gsub('%%', '%%%%') .. '%=' .. right .. '%#SeamStatus# '
+  local waiting = wait and ('%#SeamStatusWait#' .. wait:gsub('%%', '%%%%') .. '%#SeamStatus#   ') or ''
+  return '%#SeamMode# NORMAL %#SeamStatus# ' .. waiting .. left:gsub('%%', '%%%%') .. '%=' .. right .. '%#SeamStatus# '
 end
 
 local H -- the float open: { win, buf, back }

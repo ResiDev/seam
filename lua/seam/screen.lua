@@ -305,6 +305,8 @@ function M.ask_changes()
     end
     C.held = ('indexing again, %d file%s newer than the index'):format(n, n == 1 and '' or 's')
     vim.notify('seam: ' .. C.held .. '…')
+    -- the status line says it for as long as it lasts
+    vim.cmd 'redrawstatus'
     index.refresh(root, function(ok)
       if ok and st.root == root then
         -- the pane as the cursor left it, drawn with the index it was asked of
@@ -327,6 +329,7 @@ function M.ask_changes()
       land()
     end)
   end)
+  vim.cmd 'redrawstatus'
 end
 
 ---------------------------------------------------------------- filter

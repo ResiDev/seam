@@ -61,6 +61,8 @@ function M.setup()
   -- the filter: what it hides in a muted red, apart from the pink package hue
   s('SeamFilterHidden', { fg = '#c45c5c' })
   s('SeamStatusFilter', { fg = '#c45c5c', bg = '#16161e' })
+  -- the status line while git's answer is waited on
+  s('SeamStatusWait', { fg = '#e0af68', bg = '#16161e', bold = true })
   -- what changed: gitsigns' colours for the signs when it has them, a ref of the range in the head,
   -- a declaration gone struck through, the diff's lines and the words changed on them lit stronger
   local function sign(n, from, fg)
