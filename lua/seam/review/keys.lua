@@ -3,6 +3,7 @@
 local api = vim.api
 local active = require 'seam.review.active'
 local arrange = require 'seam.arrange'
+local beside = require 'seam.review.beside'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
@@ -15,6 +16,7 @@ local rdoc = require 'seam.review.doc'
 local rdraw = require 'seam.review.draw'
 local refs = require 'seam.review.refs'
 local rindex = require 'seam.review.index'
+local said = require 'seam.review.said'
 local screen = require 'seam.review.screen'
 local st = require 'seam.state'
 local tabs = require 'seam.review.tabs'
@@ -24,17 +26,6 @@ local trunc = draw.trunc
 
 local function S()
   return require 'seam.screen'
-end
-
-local function toggle_explain_mode()
-  local b = st.review
-  if not b then
-    return
-  end
-  b.explain_mode = b.explain_mode == 'inline' and 'top' or 'inline'
-  b.shown_key = nil
-  screen.update_pane(true)
-  vim.notify('seam: notes ' .. (b.explain_mode == 'inline' and 'inline in code' or 'pinned at top'), vim.log.levels.INFO)
 end
 
 local function toggle_whole_file()
@@ -242,7 +233,6 @@ function M.left(buf)
   vim.keymap.set('n', 's', function()
     tell(false)
   end, o(buf))
-  vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
   vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
@@ -259,12 +249,12 @@ function M.left(buf)
     folds.set_level(0)
   end, o(buf))
   vim.keymap.set('n', 'zC', function()
-    folds.all_chunks(true, false)
+    folds.all_chunks(true)
   end, o(buf))
   vim.keymap.set('n', 'zO', function()
-    folds.all_chunks(false, false)
+    folds.all_chunks(false)
   end, o(buf))
-  vim.keymap.set('n', 'zn', folds.toggle_notes, o(buf))
+  vim.keymap.set('n', 'zn', said.toggle, o(buf))
   for _, k in ipairs { '<C-d>', '<C-u>', '<C-e>', '<C-y>' } do
     vim.keymap.set('n', k, scroll_pane(k), o(buf))
   end
@@ -361,7 +351,6 @@ function M.pane(buf)
   vim.keymap.set('n', 's', function()
     tell(true)
   end, o(buf))
-  vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', function()
     if not folds.toggle_at(st.rwin.pane, st.rbuf.pane) then
       step_pane_mode()
@@ -391,12 +380,18 @@ function M.pane(buf)
     folds.set_level(0)
   end, o(buf))
   vim.keymap.set('n', 'zC', function()
-    folds.all_chunks(true, false)
+    folds.all_chunks(true)
   end, o(buf))
   vim.keymap.set('n', 'zO', function()
-    folds.all_chunks(false, false)
+    folds.all_chunks(false)
   end, o(buf))
-  vim.keymap.set('n', 'zn', folds.toggle_notes, o(buf))
+  vim.keymap.set('n', 'zn', said.toggle, o(buf))
+  vim.keymap.set('n', ']n', function()
+    beside.step(1)
+  end, o(buf))
+  vim.keymap.set('n', '[n', function()
+    beside.step(-1)
+  end, o(buf))
   vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
     local b = st.review
@@ -466,10 +461,11 @@ function M.all_keys()
           { 'e / d', 'inline edit / delete your own message (deleted text -> " register)' },
           { 'a', 'accept (resolve) or reopen thread' },
           { 't', 'pick thread label (b/f/d/q/e/s/n)' },
-          { 'za / zc / zo / <Tab>', 'toggle / collapse / expand chunk, thread, or note under cursor' },
+          { 'za / zc / zo / <Tab>', 'toggle / collapse / expand the chunk or thread under the cursor' },
           { '<S-Tab>', 'toggle fold all / expand all chunks in current thread or section' },
           { 'zR / zM / zC / zO', 'expand / collapse all chunks or inline threads' },
-          { 'zm / zr / zn', 'step inline thread fold level · toggle inline AI notes' },
+          { 'zm / zr', 'step inline thread fold level' },
+          { 'zn', "the review's marks by the line numbers hidden, or shown again" },
         },
       },
       {
@@ -477,13 +473,14 @@ function M.all_keys()
         {
           { '} {', 'jump to next / previous chunk, group, or prose block' },
           { ']t [t', 'jump to next / previous inline thread' },
+          { ']n [n', 'the next / previous line the review says something of, its note beside it' },
           { 'g', 'in Threads: jump to this thread in Changes; in Changes: open thread in Threads' },
           { 'gb', 'jump back to where you came from (e.g. Changes -> Thread)' },
           { 'gp', 'a thread with the pane beside it, on the name under the cursor; again, gone' },
           { '<M-j> <M-k>', 'scroll the pane beside the thread, the cursor staying in it' },
           { 'J / <CR>', 'expand folded chunk, open thread full-screen, or open seam Code on this line' },
           { '2 / 3 / gc', 'switch to Changes / Threads tab' },
-          { 'E / W', 'toggle AI notes inline vs top / chunk vs whole file' },
+          { 'W', 'chunk vs whole file' },
           { '<Esc> / K', 'back to left pane / previous view' },
         },
       },
@@ -523,8 +520,8 @@ function M.all_keys()
           { '3 / gc', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
           { 'gr', 'the reviews: choose or clear the active one' },
-          { 's / zn', 'the explanation of this group · of everything, shown or hidden' },
-          { 'E / zm / zr', 'notes inline/top · fold threads' },
+          { 's', "this group's explanation over its chunks, shown or hidden" },
+          { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
           { ']t [t', 'jump to next / previous section with open threads' },
         },
       },
@@ -543,7 +540,7 @@ function M.all_keys()
     {
       'Groups & Chunks (Level 2)',
       {
-        { 'j k', 'move across groups, prose notes & chunks' },
+        { 'j k', 'move across groups & chunks' },
         { '} {', 'jump to next / previous group' },
         { 'l', 'enter right pane to start/reply to inline threads on any line or range' },
         { 'J / <CR>', 'open seam Code screen on this chunk (K returns here)' },
@@ -551,8 +548,8 @@ function M.all_keys()
         { 'L H', 'next / previous section' },
         { '<Tab>', 'cycle right pane: Explain · Types · Map' },
         { 'gc / 3', 'switch to Threads tab' },
-        { 's / zn', 'the explanation of this group · of everything, shown or hidden' },
-        { 'E / zm / zr', 'notes inline/top · fold threads' },
+        { 's', "this group's explanation over its chunks, shown or hidden" },
+        { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
         { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
     },
@@ -621,11 +618,14 @@ function M.status()
     local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
     local loc = anchor and anchor.file and (rdoc.basename(anchor.file) .. (anchor.lines and (':' .. anchor.lines[1]) or '')) or 'prose'
     local fl = rdraw.FOLD_LABELS[b.fold_level or 0] or ''
-    local left = ('pane · %s  [%s]'):format(loc, b.fold_level and b.fold_level > 0 and fl or b.explain_mode)
+    local left = ('pane · %s'):format(loc) .. (b.fold_level and b.fold_level > 0 and ('  [%s]'):format(fl) or '')
     local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
-    if folds.hidden() and not active.on_thread() then
-      table.insert(g2, 1, { 's', 'explain' })
+    if #said.stops(st.rbuf.pane) > 0 then
+      table.insert(g2, 1, { ']n [n', 'note' })
+    elseif b.marks_off then
+      table.insert(g2, 1, { 'zn', 'notes' })
     end
+    table.insert(g2, 1, { 's', 'explain' })
     if has_back then
       g2[#g2 + 1] = { 'gb', 'back' }
     else
@@ -658,7 +658,7 @@ function M.status()
     return hints.status(left, {
       g1,
       { { '1 2 3', 'tabs' }, { 'gr', 'reviews' } },
-      { folds.hidden() and { 's', 'explain' } or { 'E', b.explain_mode == 'inline' and 'top' or 'inline' }, { '?', 'keys' }, 'q' },
+      { { 's', 'explain' }, { '?', 'keys' }, 'q' },
     }, 0)
   end
   local item = screen.item()

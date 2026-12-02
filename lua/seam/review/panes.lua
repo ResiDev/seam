@@ -1,6 +1,6 @@
 -- What the review draws right of its list: the head over the screen, and the pane with its own
 -- head for a section of the Changes tab, a group or a chunk of a section, and a thread; the block
--- a chunk is drawn as, its diff with the notes and threads on its lines.
+-- a chunk is drawn as, its diff with its threads on their lines and its notes marked by the numbers.
 local api = vim.api
 local active = require 'seam.review.active'
 local changed = require 'seam.views.changed'
@@ -35,15 +35,9 @@ function M.restore_view(saved_view)
   end)
 end
 
-local function keep_lines_for(doc, chunk, show_notes, skip_threads, highlight_range)
+local function keep_lines_for(doc, chunk, said, skip_threads, highlight_range)
   local keep = {}
-  if show_notes and chunk.notes then
-    for _, n in ipairs(chunk.notes) do
-      if n.line then
-        keep[n.line] = true
-      end
-    end
-  end
+  require('seam.review.said').keep(said, keep)
   if highlight_range then
     for l = highlight_range[1], highlight_range[2] do
       keep[l] = true
@@ -61,13 +55,6 @@ local function keep_lines_for(doc, chunk, show_notes, skip_threads, highlight_ra
     end
   end
   return keep
-end
-
-local function notes_for(chunk)
-  if chunk.notes and #chunk.notes > 0 then
-    return chunk.notes
-  end
-  return nil
 end
 
 local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded, extra_meta, hint)
@@ -125,10 +112,12 @@ end
 local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   opts = opts or {}
   local pw = opts.pane_w or 80
-  local inline_mode = opts.explain_mode ~= 'top'
   local fo = folds.opts()
-  -- the review's words on this chunk hidden, its code alone: `s` shows its group's
+  local said = require 'seam.review.said'
+  -- the group's words and the chunk's summary over its code hidden: `s` shows its group's
   local quiet = folds.quiet(grp and grp.id)
+  local body = opts.show_group_body and grp and grp.body and grp.body ~= '' and grp.body or nil
+  local summary = chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) and chunk.summary or nil
   local add, del = rdoc.chunk_stats(st.root, doc, chunk)
   local range_str = chunk.lines and (':' .. chunk.lines[1] .. (chunk.lines[2] and ('-' .. chunk.lines[2]) or '')) or ''
   local h = row {
@@ -161,37 +150,26 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     end
   end
   out[#out + 1] = h
-  local said = #(chunk.notes or {}) + ((chunk.summary and chunk.summary ~= '') and 1 or 0)
-  if quiet and grp and said > 0 then
-    h:add(('  %s (s)'):format(plural(said, 'note')), 'SeamDim')
+  -- the head tells only what is not on the screen: the words `s` shows, the notes `zn` hid
+  local list = said.on() and said.of_chunk(chunk) or {}
+  if quiet and (body or summary) then
+    h:add('  explained (s)', 'SeamDim')
+  end
+  if not said.on() and #(chunk.notes or {}) > 0 then
+    h:add(('  %s (zn)'):format(plural(#chunk.notes, 'note')), 'SeamDim')
   end
 
-  local has_top_prose = false
-  if not quiet and opts.show_group_body and grp and grp.body and grp.body ~= '' then
-    rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
-    has_top_prose = true
-  end
-  if not quiet and chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) then
-    rdraw.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
-    has_top_prose = true
-  end
-  if has_top_prose then
+  if not quiet and (body or summary) then
+    if body then
+      rdraw.add_prose(out, body, pw, 'SeamTitle', 'SeamText')
+    end
+    if summary then
+      rdraw.add_prose(out, summary, pw, 'SeamRange', 'SeamText')
+    end
     out[#out + 1] = row()
   end
 
-  local ns = inline_mode and notes_for(chunk) or nil
-  if quiet and grp then
-    -- no mark a noted line: the chunk's head counts them
-    ns = nil
-  end
-  local keep = keep_lines_for(doc, chunk, inline_mode and not quiet, opts.skip_threads, opts.highlight_range)
-  if ns and not quiet then
-    for _, n in ipairs(ns) do
-      if n.line then
-        keep[n.line] = true
-      end
-    end
-  end
+  local keep = keep_lines_for(doc, chunk, list, opts.skip_threads, opts.highlight_range)
   local items, ka, kb = rdoc.chunk_items(st.root, doc, chunk, opts.whole_file, keep)
   local start_idx = #out + 1
   if #items == 0 then
@@ -207,9 +185,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
       end
     end
     rdraw.splice_code_rows(out, start_idx, chunk.file, doc, {
-      notes = ns,
-      show_notes = inline_mode,
-      notes_folded = quiet,
+      said = list,
       fold_level = fo.fold_level,
       folded = fo.folded,
       skip_threads = opts.skip_threads,
@@ -370,7 +346,6 @@ function M.thread(th, keep_view)
       local head_idx = #out + 1
       add_chunk_block(out, doc, nil, nil, anchor_chunk, nil, nil, {
         pane_w = pw,
-        explain_mode = b.explain_mode,
         whole_file = false,
         skip_threads = true,
         highlight_range = { s, e or s },
@@ -451,7 +426,6 @@ function M.thread(th, keep_view)
           local hl_range = (ch.file == th.file and s) and { s, e or s } or nil
           add_chunk_block(out, doc, nil, nil, ch, ci, #msg.chunks, {
             pane_w = pw,
-            explain_mode = b.explain_mode,
             whole_file = b.whole_file,
             skip_threads = true,
             highlight_range = hl_range,
@@ -485,8 +459,8 @@ local function add_fold_hints(t)
   if fo.fold_level > 0 then
     t:add('   ·   threads: ', 'SeamLabel'):add(rdraw.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
   end
-  if fo.notes_folded then
-    t:add('   ·   explanations hidden (s this group, zn all)', 'SeamRange')
+  if st.review and st.review.marks_off then
+    t:add('   ·   notes hidden (zn)', 'SeamRange')
   end
   if st.review and #(st.review.nav_stack or {}) > 0 then
     t:add('   ·   gb back', 'SeamTitle')
@@ -582,7 +556,6 @@ function M.overview(sec, keep_view)
 
   local t = row():add ' '
   t:add(flt and ' File in goal ' or ' All Chunks ', 'SeamTab')
-  t:add('   notes: ', 'SeamLabel'):add(b.explain_mode, 'SeamTitle'):add(' (E)', 'SeamDim')
   if n_folded > 0 then
     t:add(('   ·   %d/%d folded (<S-Tab> expand)'):format(n_folded, #chunks), 'SeamRange')
   else
@@ -634,6 +607,10 @@ function M.overview(sec, keep_view)
       if multi_group and grp.title and grp.title ~= '' then
         local gh = row({ kind = 'group_head', sec_id = sec.id, group_id = grp.id }):add(('  %d. '):format(code_group_n), 'SeamTitle')
         rdraw.add_inline(gh, grp.title, 'SeamSection')
+        -- its words hidden: `s` shows them under it
+        if grp.body and grp.body ~= '' and folds.quiet(grp.id) then
+          gh:add('  explained (s)', 'SeamDim')
+        end
         out[#out + 1] = gh
         out[#out + 1] = row()
       end
@@ -661,7 +638,6 @@ function M.overview(sec, keep_view)
           else
             add_chunk_block(out, doc, sec, grp, chunk, chunk_idx, #chunks, {
               pane_w = pw,
-              explain_mode = b.explain_mode,
               whole_file = b.whole_file,
               show_group_body = false,
               chunk_key = ckey,
@@ -740,8 +716,10 @@ function M.section(item, keep_view)
 
     local h = row():add((' %d. %s'):format(item.code_gi or item.gi, grp.title), 'SeamBold')
     h:add('   ' .. plural(#grp.chunks, 'chunk'), 'SeamLabel')
+    if grp.body and grp.body ~= '' and folds.quiet(grp.id) then
+      h:add('   explained (s)', 'SeamDim')
+    end
     local t = row():add(' '):add(' Group ', 'SeamTab')
-    t:add('   notes: ', 'SeamLabel'):add(b.explain_mode, 'SeamTitle'):add(' (E)', 'SeamDim')
     add_fold_hints(t)
     draw.put(st.rbuf.phead, { h, row(), t })
 
@@ -763,7 +741,6 @@ function M.section(item, keep_view)
       else
         add_chunk_block(out, doc, sec, grp, chunk, ci, #grp.chunks, {
           pane_w = pw,
-          explain_mode = b.explain_mode,
           whole_file = b.whole_file,
           show_group_body = false,
           chunk_key = ckey,
@@ -812,7 +789,6 @@ function M.section(item, keep_view)
     end
   end
   if b.pane_mode == 'Explain' then
-    t:add('   notes: ', 'SeamLabel'):add(b.explain_mode, 'SeamTitle'):add(' (E)', 'SeamDim')
     add_fold_hints(t)
     t:add('   ·   ' .. (b.whole_file and 'whole file' or 'chunk only') .. ' (W)', 'SeamLabel')
   else
@@ -825,7 +801,6 @@ function M.section(item, keep_view)
     out[#out + 1] = row()
     add_chunk_block(out, doc, sec, grp, chunk, nil, nil, {
       pane_w = pw,
-      explain_mode = b.explain_mode,
       whole_file = b.whole_file,
       show_group_body = true,
     })

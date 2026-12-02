@@ -38,6 +38,12 @@ function M.setup()
   s('SeamUseName', { bg = '#33406a' })
   s('SeamUse', { underline = true, sp = '#c0caf5' })
   s('SeamProseRef', { fg = '#89ddff', underline = true, sp = '#7aa2f7' })
+  -- what a review says of the code: its mark by the line number, the note beside on a float of
+  -- its own colour, the lines it is said of lit faintly while it shows
+  s('SeamNoteMark', { fg = '#bb9af7', bold = true })
+  s('SeamNote', { fg = '#c0caf5', bg = '#1f2335' })
+  s('SeamNoteBorder', { fg = '#565f89', bg = '#1f2335' })
+  s('SeamNoteRange', { bg = '#2a2540' })
   s('SeamTab', { fg = '#c0caf5', bg = '#3b4261', bold = true })
   -- the keys: lit, their word dim, a dim bar between groups; the status line's own on its background
   s('SeamKey', { fg = '#7aa2f7', bold = true })

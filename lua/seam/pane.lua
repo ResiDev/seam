@@ -401,6 +401,9 @@ function M.hints(back)
   if #M.stops 'change' > 0 then
     row[#row + 1] = ']c [c'
   end
+  if w and api.nvim_win_is_valid(w.pane) and #require('seam.review.said').stops(api.nvim_win_get_buf(w.pane)) > 0 then
+    row[#row + 1] = { ']n [n', 'note' }
+  end
   local pane = M.view_hints(x)
   if M.can_diff() then
     pane[#pane + 1] = 'D'
@@ -436,6 +439,10 @@ function M.all_keys(back)
   }
   if require('seam.walk').listed() then
     own[#own + 1] = { 'J <CR>', 'in Uses, the code on the use under the cursor' }
+  end
+  if active.doc() then
+    own[#own + 1] = { ']n [n', 'the next / previous line the review says something of, its note beside it' }
+    own[#own + 1] = { 'zn', "the review's marks by the line numbers hidden, or shown again" }
   end
   return {
     { 'The pane', own },
@@ -680,11 +687,12 @@ function M.keys(buf)
       folds.set_level(0)
     end
   end, o(buf))
-  vim.keymap.set('n', 'zn', function()
-    if active.doc() then
-      folds.toggle_notes()
-    end
-  end, o(buf))
+  vim.keymap.set('n', 'zn', require('seam.review.said').toggle, o(buf))
+  for _, k in ipairs { { ']n', 1 }, { '[n', -1 } } do
+    vim.keymap.set('n', k[1], function()
+      require('seam.review.beside').step(k[2])
+    end, o(buf))
+  end
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
     vim.keymap.set('n', k[1], function()
       local w = M.wins()

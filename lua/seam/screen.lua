@@ -431,6 +431,8 @@ function M.open(root)
   local blank = api.nvim_get_current_buf()
   vim.bo[blank].bufhidden = 'wipe'
   tree_screen.init()
+  -- what the review says of a line, beside the code as the cursor rests on its mark
+  require('seam.review.beside').setup()
   api.nvim_create_autocmd('WinScrolled', {
     group = aug,
     callback = function()

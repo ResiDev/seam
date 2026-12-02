@@ -38,7 +38,6 @@ function M.new_state(doc)
     sec_idx = 1,
     sec_cursors = {},
     pane_mode = 'Explain',
-    explain_mode = 'inline',
     whole_file = false,
     fold_level = 0,
     folded = {},
@@ -103,6 +102,8 @@ function M.refresh()
     require('seam.screen_tree').redraw(true)
     require('seam.pane').redraw()
   end
+  -- the note beside the code: on what the cursor rests on now, or gone
+  require('seam.review.beside').recheck()
 end
 
 --- The review read again when its file changed under seam (an agent answering), and the screen

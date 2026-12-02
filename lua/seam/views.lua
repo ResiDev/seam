@@ -75,20 +75,6 @@ end
 
 ---@type seam.View[]
 M.list = {
-  -- on the code screen with a review chosen: all it says of the code shown
-  -- (seam.review.explain); never the tab a row opens on
-  {
-    name = 'Explanation',
-    tab = true,
-    only_chosen = true,
-    displays = { 'review' },
-    has = function()
-      return require('seam.review.explain').any()
-    end,
-    draw = function(out, _, _, _, ctx)
-      require('seam.review.explain').draw(out, ctx)
-    end,
-  },
   {
     name = 'Code',
     tab = true,
@@ -249,10 +235,10 @@ function M.shown(row, sv)
     local at = find(list, sv.at)
     v = at and M.is_tab(at) and at or nil
   end
-  -- the first tab, one shown only when chosen passed over
+  -- the first tab
   if not v then
     for _, x in ipairs(list) do
-      if M.is_tab(x) and not x.only_chosen then
+      if M.is_tab(x) then
         v = x
         break
       end

@@ -1501,7 +1501,8 @@ repository, written by an agent or started in seam (`n` in the `gr` float,
 with no sections, for threads only). It has a title, a status, the ref its
 diff starts from, sections and threads. A section is prose alone, or
 groups; a group is a title, its prose and its chunks; a chunk is some lines
-of a file with a label, a summary and notes, each on a line of it. A thread is
+of a file with a label, a summary and notes, each on a line of it or on a range
+of lines (`lines`). A thread is
 a conversation with a label, anchored on a line, on a range of lines or on
 nothing, its messages by `agent` or by `you`, a message bringing chunks of
 its own. The format is `schema.md` in the `seam-review` skill, which the
@@ -1524,6 +1525,23 @@ it, and the left column, which held the tree alone, has two arrangements
 more beside Tree: Changes, the review's sections over the folders, files
 and chunks they touch, and Threads, its threads by whose move it is. They
 are the tabs `1` `2` `3` at the head of the column.
+
+**What it says of the code is marked, never drawn among it** (decided
+2026-12-02, `design/mocks/review-marks.png`, `review-note-*.png`). Notes
+written between the lines of code broke it up until it was hard to read, and
+the review's words gathered in the other pane were far from the lines they
+are about; both ways are gone, with `E`, `gn` and its Explanation tab. What a
+review says of the lines is a `seam.Said` (`review/said.lua`): a note on
+lines `s`..`e`, or the prose of a function, its groups' words and its chunks'
+summaries, on the function's first line, which the index finds from the
+chunk's lines, said of its head from its doc comment to where its body
+opens. Every code row drawn carries the ones covering its line (its
+`meta.said`), and a mark right of its number: `•`, `╭ │ ╰`, `¶`. What the
+cursor rests on is read off the row and shown beside the code in a window
+of its own (`review/beside.lua`): over the pane where one is right of the
+code, else at the code window's right edge clear of the text. On the
+review's pane `s` still shows a group's prose and its chunks' summaries over
+the chunk; the notes are marks either way, `zn` hides them all.
 
 **A place, and the arrangements.** A `seam.Place` (`place.lua`) is what the
 cursor is on, whichever screen shows it: a file or a folder, lines, the
@@ -1584,16 +1602,17 @@ lua/seam/
   review/active.lua   the active review: the one chosen for this session (gr), made the active one, cleared and made anew, said in the head of the other screens, every screen drawn again when it changes
   review/index.lua    what the tree asks of a review: its goals, its chunks by file, by folder and by the lines of a function, its open threads counted the same ways
   review/lit.lua      the goal lit on the tree: one goal of the active review (and one claim of it) chosen with ]g ]G, its rows lit and the rest dim, and why a row changed, said in the pane's head
-  review/draw.lua     what turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with its backticked references, the notes and threads spliced into code, the colours of each
+  review/draw.lua     what turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with its backticked references, the threads spliced into code and the notes marked on it, the colours of each
   review/lists.lua    the rows of the review's left column: the Changes tab, the Threads tab and a section's groups and chunks, and by line the item a row stands for
   review/tabs.lua     the two arrangements a review adds to the left column, Changes and Threads: what the cursor is on in either as a place, and each shown on its best row for one
   review/screen.lua   the review's screen: its buffers and windows, what is drawn in them for where the review is (its level, tab, section, thread), the cursor moved in them
   review/panes.lua    what the review draws right of its list: the head over the screen, the pane with its own head for a section, a group, a chunk and a thread, the block a chunk is drawn as
   review/nav.lua      moving through a review: into a section, a chunk's code, a thread or a prose section read full-screen, and back up; between the list and the pane; from a thread to its lines in Changes and back (gb)
   review/keys.lua     the review screen's keys: those of its list and of its pane, every one listed for ?, and the status line's hints
-  review/folds.lua    what is folded in a review: a chunk, a thread under its line, the inline notes, on every screen that shows them
+  review/folds.lua    what is folded in a review: a chunk, a thread under its line, on every screen that shows them; and the words s shows over a group's chunks
   review/side.lua     seam's own pane beside a thread read full-screen (gp): what it is on for the thread's cursor, the line it is scrolled to
-  review/explain.lua  a review's words beside the code (gn): the prose and each note folded to a line in the code, a thread to its mark on its line, zf opening one, and the pane's Explanation tab, all of it by line, lit where the cursor is
+  review/said.lua     what a review says of lines of code (seam.Said): each note and each function's prose, where, as marks by the line numbers on the rows drawn; ]n's stops; zn
+  review/beside.lua   what is said of the line the cursor rests on, beside the code: when it shows, where (over the pane right of the code, else the window's right edge), lit, put away; ]n [n
   review/inline.lua   threads written from code, on any screen that shows it: which thread and which lines the cursor is on, and a thread started, replied to, edited, deleted, labelled and accepted there
   review/compose.lua  the composer: a markdown buffer under the anchored line, or over a message being edited, growing as you type, its label, a dropped draft kept in register "
   review/refs.lua     a backticked reference in a review's prose: the one under the cursor, followed to the code it names (a float to choose when it names several), the cursor moved from one to the next

@@ -1,6 +1,6 @@
 -- What is folded in a review: a chunk (in a section, or attached to a thread's message), a thread
--- under its line, the inline notes, on every screen that shows them. The state is st.review's
--- (`chunk_folds` by key, `folded` by thread, `fold_level`, `notes_folded`).
+-- under its line, on every screen that shows them; and the words `s` shows over a group's chunks.
+-- The state is st.review's (`chunk_folds` by key, `folded` by thread, `fold_level`, `told`).
 local api = vim.api
 local active = require 'seam.review.active'
 local draw = require 'seam.draw'
@@ -17,40 +17,21 @@ function M.opts()
   if b and b.level == 'thread' and b.thread_id and st.screen == 'review' and st.rwin and st.rwin.mode == 'side' then
     folded = setmetatable({ [b.thread_id] = true }, { __index = folded })
   end
-  -- the words beside the code (seam.review.explain): a thread its mark on its line there unless opened
-  local lv = b and b.fold_level or 0
-  if require('seam.review.explain').beside() then
-    lv = 3
-  end
   return {
-    fold_level = lv,
+    fold_level = b and b.fold_level or 0,
     folded = folded,
-    notes_folded = M.hidden(),
   }
 end
 
---- Are the review's own words hidden, its prose and its notes: as `zn` last set them, else
---- hidden everywhere but in a thread, whose words were asked for.
----@return boolean
-function M.hidden()
-  local b = st.review
-  if not b then
-    return false
-  end
-  if b.notes_folded ~= nil then
-    return b.notes_folded
-  end
-  return not (st.screen == 'review' and active.on_thread())
-end
-
---- Are the words on the group or section `id` hidden: `s` shows one's while the rest stay hidden.
+--- Are the words over the chunks of the group or section `id` hidden, its prose and each chunk's
+--- summary: until `s` shows them; on a thread never, its words being asked for.
 ---@param id string|nil
 ---@return boolean
 function M.quiet(id)
-  if not M.hidden() then
+  local b = st.review
+  if not b or (st.screen == 'review' and active.on_thread()) then
     return false
   end
-  local b = st.review
   return not (id and b.told and b.told[id])
 end
 
@@ -60,10 +41,6 @@ end
 function M.tell(id, also)
   local b = st.review
   if not b then
-    return
-  end
-  if not M.hidden() then
-    vim.notify('seam: every explanation is shown; zn hides them', vim.log.levels.INFO)
     return
   end
   b.told = b.told or {}
@@ -136,7 +113,7 @@ function M.thread_keys(th)
   return keys
 end
 
---- Fold or unfold the chunk, thread, or inline AI note under cursor (`want_folded`: true=close, false=open, nil=toggle).
+--- Fold or unfold the chunk or thread under the cursor (`want_folded`: true=close, false=open, nil=toggle).
 function M.set_at(win, buf, want_folded, fallback_file)
   local b = st.review
   if not (b and b.doc) then
@@ -160,15 +137,6 @@ function M.set_at(win, buf, want_folded, fallback_file)
     active.refresh()
     return true
   end
-  if (m.kind == 'annotation' or m.kind == 'review_prose') and require('seam.review.explain').beside() then
-    return require('seam.review.explain').toggle_item(m, want_folded)
-  end
-  if m.kind == 'annotation' or m.kind == 'review_prose' then
-    if want_folded == nil or want_folded ~= M.hidden() then
-      M.toggle_notes()
-    end
-    return true
-  end
   if m.thread_page then
     return false
   end
@@ -178,14 +146,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
   elseif m.kind == 'code' and m.lnum then
     local p = (m.at and m.at.path) or fallback_file
     if p then
-      local list = rdoc.threads_at_line(b.doc, p, m.lnum)
-      c = list[1]
-      if not c and M.hidden() and #rdoc.notes_for_file(b.doc, p, { m.lnum, m.lnum }) > 0 then
-        if want_folded == nil or want_folded == false then
-          M.toggle_notes()
-        end
-        return true
-      end
+      c = rdoc.threads_at_line(b.doc, p, m.lnum)[1]
     end
   end
   if not c then
@@ -197,35 +158,18 @@ function M.set_at(win, buf, want_folded, fallback_file)
   if fold == nil then
     fold = cur_state == 'expanded'
   end
-  local hide = fold and require('seam.review.explain').beside()
-  if hide then
-    -- beside the code a thread folded is its mark on its line again, not a line of its own
-    b.folded[c.id] = nil
-  else
-    b.folded[c.id] = fold
-  end
+  b.folded[c.id] = fold
   active.refresh()
-  -- folded from one of its own rows, those are gone: the cursor on the line it is marked on
-  if hide and m.kind == 'thread' and api.nvim_win_is_valid(win) then
-    local _, last = rdoc.thread_range(c)
-    for i = 1, api.nvim_buf_line_count(buf) do
-      local rm = draw.meta(buf, i)
-      if rm.kind == 'code' and rm.lnum == last then
-        api.nvim_win_set_cursor(win, { i, api.nvim_win_get_cursor(win)[2] })
-        break
-      end
-    end
-  end
   return true
 end
 
---- Toggle fold on the thread, message chunk, or inline AI note under cursor in `win` / `buf`.
+--- Toggle fold on the thread or message chunk under the cursor in `win` / `buf`.
 function M.toggle_at(win, buf, fallback_file)
   return M.set_at(win, buf, nil, fallback_file)
 end
 
 --- Expand or collapse all chunks in the current thread OR current Changes section.
-function M.all_chunks(folded, also_notes)
+function M.all_chunks(folded)
   local b = st.review
   if not (b and b.doc) then
     return false
@@ -237,9 +181,6 @@ function M.all_chunks(folded, also_notes)
     for _, tk in ipairs(keys) do
       b.chunk_folds[tk.key] = folded
     end
-    if also_notes and not folded then
-      b.notes_folded = false
-    end
     active.refresh()
     return true
   end
@@ -247,13 +188,8 @@ function M.all_chunks(folded, also_notes)
   if not sec then
     return false
   end
-  local n = 0
   for _, entry in ipairs(rdoc.section_chunks(sec)) do
     b.chunk_folds[M.sec_key(sec, entry.group, entry.ci)] = folded
-    n = n + 1
-  end
-  if also_notes and not folded then
-    b.notes_folded = false
   end
   active.refresh()
   return true
@@ -279,7 +215,7 @@ function M.toggle_chunks()
         break
       end
     end
-    return M.all_chunks(not any_folded, false)
+    return M.all_chunks(not any_folded)
   end
   local sec = active.section()
   if not sec then
@@ -296,7 +232,7 @@ function M.toggle_chunks()
       break
     end
   end
-  return M.all_chunks(not any_folded, false)
+  return M.all_chunks(not any_folded)
 end
 
 --- `zm` `zr`: every thread folded a level more or less; on a thread, its chunks all folded or open.
@@ -307,7 +243,7 @@ function M.step_level(delta)
     return
   end
   if st.screen == 'review' and active.on_thread() then
-    M.all_chunks(delta > 0, false)
+    M.all_chunks(delta > 0)
     return
   end
   local cur = b.fold_level or 0
@@ -318,7 +254,7 @@ function M.step_level(delta)
   active.refresh()
 end
 
---- `zM` `zR`: every thread at `level` (0 open); at 0 the notes and the section's chunks open too.
+--- `zM` `zR`: every thread at `level` (0 open); at 0 the section's chunks open too.
 ---@param level integer
 function M.set_level(level)
   local b = st.review
@@ -326,13 +262,12 @@ function M.set_level(level)
     return
   end
   if st.screen == 'review' and active.on_thread() then
-    M.all_chunks(level > 0, level == 0)
+    M.all_chunks(level > 0)
     return
   end
   b.fold_level = math.max(0, math.min(3, level))
   b.folded = {}
   if level == 0 then
-    b.notes_folded = false
     local sec = active.section()
     if sec and b.chunk_folds then
       for _, entry in ipairs(rdoc.section_chunks(sec)) do
@@ -341,19 +276,6 @@ function M.set_level(level)
     end
   end
   vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[b.fold_level] or tostring(b.fold_level)), vim.log.levels.INFO)
-  active.refresh()
-end
-
---- `zn`: the inline notes hidden, or shown again.
-function M.toggle_notes()
-  local b = st.review
-  if not b then
-    return
-  end
-  b.notes_folded = not M.hidden()
-  b.told = {}
-  b.told_n = (b.told_n or 0) + 1
-  vim.notify('seam: explanations ' .. (b.notes_folded and 'hidden' or 'shown'), vim.log.levels.INFO)
   active.refresh()
 end
 

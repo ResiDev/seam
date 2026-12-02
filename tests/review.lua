@@ -118,105 +118,160 @@ do
   st.review, st.screen, st.rwin = was[1], was[2], was[3]
 end
 
--- the review's words beside the code (gn): a line each in the code, whole in the pane's Explanation
+-- what a review says of the code: a mark by each line number, the note beside the code once
+-- the cursor rests on its line, none of its words among the code's rows
 do
+  local api = vim.api
   local st = require 'seam.state'
   local code = require 'seam.code'
-  local explain = require 'seam.review.explain'
-  local folds = require 'seam.review.folds'
-  local views = require 'seam.views'
-  local was = { st.review, st.screen, st.code, st.view, st.root, code.root }
-  local long = 'a note that goes on for long enough that it has to be wrapped over more than one line in a code window of eighty columns'
-  local rdoc2 = {
-    sections = {
-      {
-        id = 's1',
-        groups = {
-          {
-            id = 'g1',
-            title = 'Why it changed',
-            body = 'The body of the group.',
-            chunks = { { file = 'a.ts', lines = { 1, 9 }, notes = { { line = 6, text = 'short' }, { line = 2, text = long } } } },
-          },
-        },
-      },
-    },
-    threads = { { id = 4, file = 'a.ts', lines = { 4, 5 }, status = 'open', messages = { { author = 'you', text = 'why?' } } } },
-  }
-  vim.fn.writefile(vim.split(('line\n'):rep(9), '\n'), dir .. '/a.ts')
+  local draw = require 'seam.draw'
+  local rdraw = require 'seam.review.draw'
+  local said = require 'seam.review.said'
+  local beside = require 'seam.review.beside'
+  local was = { st.review, st.screen, st.root, code.root, st.models, st.cur, beside.PAUSE }
+  local src = { 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine' }
+  vim.fn.writefile(src, dir .. '/a.ts')
   st.root, code.root = dir, dir
   code.reset()
-  st.review = { doc = rdoc2, folded = {}, fold_level = 0 }
-  st.view = { display = {} }
-  st.screen, st.code = 'tree', { trail = { { kind = 'file', path = 'a.ts' } }, s = 1, l = 9, display = 'code' }
-  expect(not explain.on(), 'beside the tree there is no Explanation')
-  expect(not explain.any(), 'nor anything for it to say')
-  st.screen = 'code'
-  expect(explain.on() and explain.any(), 'on the code screen with a review that speaks of the file, there is')
-  expect(not explain.beside(), 'its words are in the code until gn')
-  eq(folds.opts().fold_level, 0, 'and its threads open')
+  -- the index has a function on lines 3 to 8; the chunk's label names none
+  st.models, st.cur = { t = { graph = { nodes = { f = { id = 'f', name = 'f', kind = 'function', path = 'a.ts', line = 3, end_line = 8 } } } } }, 't'
+  local chunk = {
+    file = 'a.ts',
+    lines = { 2, 9 },
+    label = 'another name',
+    notes = { { line = 2, text = 'a short note' }, { line = 5, lines = { 5, 7 }, text = 'a note on a range' } },
+  }
+  local doc = {
+    sections = { { id = 's1', groups = { { id = 'g1', title = 'Why it changed', body = 'The body of the group.', chunks = { chunk } } } } },
+    threads = {},
+  }
+  st.review = { doc = doc, folded = {}, fold_level = 0 }
+  st.screen = 'tree'
 
-  local rows, anchors = explain.rows(60)
+  local list = said.of_file(doc, 'a.ts', { 1, 9 })
   eq(
-    vim.tbl_map(function(a)
-      return a.kind .. ':' .. tostring(a.id or a.line)
-    end, anchors),
-    { 'prose:0', 'note:2', 'thread:4', 'note:6' },
-    'the Explanation is the prose, then each note and thread in the order of their lines'
+    vim.tbl_map(function(it)
+      return ('%s %d-%d'):format(it.kind, it.s, it.e)
+    end, list),
+    { 'note 2-2', 'prose 3-3', 'note 5-7' },
+    "each note on its lines, the prose on the first line of the function the index puts the chunk's lines in"
   )
-  expect(anchors[1].a == 2 and anchors[#anchors].z < #rows, 'each where its rows are, after the empty first')
-  eq(rows[anchors[2].a].meta.at, { path = 'a.ts', line = 2 }, 'a note headed with its line')
-  eq(rows[anchors[3].a]:text():match 'L%d+%-%d+', 'L4-5', 'a thread with the lines it is on')
 
-  -- folded in the code: one line each
-  local banner = explain.banner(rdoc2, 'a.ts', { 1, 9 }, 80)
-  eq(#banner, 2, 'folded, the prose is one line and an empty one')
-  expect(banner[1]:text():find('Why it changed', 1, true) ~= nil, 'its title', banner[1]:text())
-  local short = explain.note_short(rdoc2.sections[1].groups[1].chunks[1].notes[2], 'a.ts', 80, '      ')
-  eq(#short, 1, 'a long note is its first line')
-  expect(short[1]:text():sub(-#'…') == '…', 'ending … for the rest', short[1]:text())
-  eq(#explain.note_short({ line = 6, text = 'short' }, 'a.ts', 80, '      '), 1, 'a short one as it is')
-  expect(explain.note_short({ line = 6, text = 'short' }, 'a.ts', 80, '      ')[1]:text():find('…', 1, true) == nil, 'with no …')
+  -- a function with a doc comment: its prose said of its head, from the comment to its name
+  vim.fn.writefile({ '/**', ' * f, said of', ' */', 'function f() {', '  return 1', '}' }, dir .. '/b.ts')
+  st.models.t.graph = { nodes = { f = { id = 'f', name = 'f', kind = 'function', path = 'b.ts', line = 4, end_line = 6 } } }
+  local head = said.of_file({ sections = { { groups = { { title = 'T', body = 'B', chunks = { { file = 'b.ts', lines = { 4, 6 } } } } } } } }, 'b.ts')
+  eq({ head[1].s, head[1].e, head[1].at }, { 1, 4, 4 }, "a function's prose is said of its doc comment and its first line, marked there")
+  st.models.t.graph = { nodes = { f = { id = 'f', name = 'f', kind = 'function', path = 'a.ts', line = 3, end_line = 8 } } }
 
-  -- where the cursor is, for the pane to light
-  eq({ explain.at_of { kind = 'code', lnum = 5 } }, { { line = 5 }, false }, 'a line of code is its line')
-  eq({ explain.at_of { kind = 'thread', thread_id = 4 } }, { { kind = 'thread', id = 4, line = math.huge }, true }, 'a thread is that thread')
-  eq({ explain.at_of { kind = 'review_prose' } }, { { kind = 'prose', line = 0 }, true }, 'the prose is the prose')
-
-  -- gn: a thread is its mark on its line in the code, until zf opens it
-  do
-    local sc = require 'seam.screen_code'
-    local redraw = sc.redraw
-    sc.redraw = function() end
-    local rdraw = require 'seam.review.draw'
-    local th = rdoc2.threads[1]
-    explain.toggle()
-    expect(explain.beside(), 'gn puts the words beside the code')
-    eq(rdraw.thread_state(th, folds.opts()), 'gutter', 'a thread is then hidden in the code but for its mark')
-    eq(explain.hidden_on(5), th, 'found on the line it is marked on, its last')
-    eq(explain.hidden_on(4), nil, 'and on no other')
-    st.review.folded[4] = false
-    eq(rdraw.thread_state(th, folds.opts()), 'expanded', 'opened, it is whole in the code')
-    eq(explain.hidden_on(5), nil, 'and hidden no more')
-    explain.toggle()
-    expect(not explain.beside(), 'gn again and the words are in the code')
-    eq(rdraw.thread_state(th, folds.opts()), 'expanded', 'its threads open as before')
-    eq(explain.hidden_on(5), nil, 'none of them hidden')
-    sc.redraw = redraw
+  local function drawn(with)
+    local out = {}
+    for l, text in ipairs(src) do
+      out[#out + 1] = draw.row({ kind = 'code', lnum = l }):add((' %3d  '):format(l), 'SeamGutter'):add(text, 'SeamText')
+    end
+    rdraw.splice_code_rows(out, 1, 'a.ts', doc, { said = with, fold_level = 0, folded = {}, range = { 1, 9 } })
+    return out
+  end
+  local buf = draw.scratch 'code'
+  local out = drawn(list)
+  eq(#out, #src, 'what is said adds no row to the code')
+  draw.put(buf, out)
+  api.nvim_win_set_buf(0, buf)
+  vim.cmd 'redraw'
+  local function screen_line(r)
+    local s = {}
+    for c = 1, 20 do
+      s[#s + 1] = vim.fn.screenstring(r, c)
+    end
+    return vim.trim(table.concat(s), nil)
+  end
+  local shown = {}
+  for r = 1, #src do
+    shown[r] = screen_line(r)
+  end
+  eq(
+    shown,
+    { '1  one', '2• two', '3¶ three', '4  four', '5╭ five', '6│ six', '7╰ seven', '8  eight', '9  nine' },
+    'a mark right of each number said of, a bracket down a range, the text left as it is'
+  )
+  for r = 1, #src do
+    expect(api.nvim_buf_get_lines(buf, r - 1, r, false)[1]:find('note', 1, true) == nil, "no note's words on a code row", r)
   end
 
-  -- never the tab a row opens on
-  local only = vim.tbl_filter(function(v)
-    return v.only_chosen
-  end, views.list)
+  -- the cursor rests on a marked line: the note beside the code; moved off, gone
+  beside.PAUSE = 0
+  local win = api.nvim_get_current_win()
+  api.nvim_win_set_cursor(win, { 2, 0 })
+  beside.moved(buf)
+  local b = beside.shown()
+  expect(b ~= nil and vim.trim(b.lines[1]) == 'a short note', 'the note shows beside its line', b and b.lines)
+  expect(b and b.config.col > 10, 'right of the code, never over it', b and b.config)
+  api.nvim_win_set_cursor(win, { 4, 0 })
+  beside.moved(buf)
+  eq(beside.shown(), nil, 'and goes as the cursor leaves the line')
+  api.nvim_win_set_cursor(win, { 6, 0 })
+  beside.moved(buf)
+  b = beside.shown()
+  expect(b ~= nil and vim.trim(b.lines[1]) == 'a note on a range', 'a range note shows anywhere in its lines', b and b.lines)
+  local held = beside.shown()
+  api.nvim_win_set_cursor(win, { 7, 0 })
+  beside.moved(buf)
+  expect(beside.shown() and beside.shown().row == held.row, 'and stays as the cursor moves inside them')
+  api.nvim_win_set_cursor(win, { 3, 0 })
+  beside.moved(buf)
+  b = beside.shown()
+  expect(b ~= nil and table.concat(b.lines, '\n'):find('Why it changed', 1, true) ~= nil, "the prose shows on the function's first line", b and b.lines)
+
+  -- a held key: what the cursor passes is not shown
+  beside.PAUSE = 250
+  api.nvim_win_set_cursor(win, { 1, 0 })
+  beside.moved(buf)
+  api.nvim_win_set_cursor(win, { 2, 0 })
+  beside.moved(buf)
+  eq(beside.shown(), nil, 'nothing shown before the cursor rests')
+  vim.wait(400, function()
+    return beside.shown() ~= nil
+  end)
+  expect(beside.shown() ~= nil, 'shown once it has rested')
+  beside.PAUSE = 0
+
+  -- ]n [n: from one marked place to the next, shown at once; nothing past the ends
+  api.nvim_win_set_cursor(win, { 1, 0 })
+  eq(said.stops(buf), { 2, 3, 5 }, 'the places ]n stops at, a range at its first line')
+  local at = {}
+  for _ = 1, 4 do
+    beside.step(1)
+    at[#at + 1] = api.nvim_win_get_cursor(win)[1]
+  end
+  eq(at, { 2, 3, 5, 5 }, ']n goes to each in turn and stops at the last')
+  expect(beside.shown() and vim.trim(beside.shown().lines[1]) == 'a note on a range', 'showing its note')
+  beside.step(-1)
+  eq(api.nvim_win_get_cursor(win)[1], 3, '[n goes back')
+
+  -- zn: no marks, the code alone
+  beside.hide()
+  out = drawn {}
+  draw.put(buf, out)
+  vim.cmd 'redraw'
+  eq(screen_line(2), '2  two', 'without what is said, no mark')
+  eq(said.stops(buf), {}, 'and nowhere for ]n to go')
+
+  -- a chunk on Changes: its notes, sorted, as marks whether or not `s` shows its words
   eq(
-    vim.tbl_map(function(v)
-      return v.name
-    end, only),
-    { 'Explanation' },
-    'Explanation alone is shown only when chosen'
+    vim.tbl_map(function(it)
+      return ('%d-%d'):format(it.s, it.e)
+    end, said.of_chunk(chunk)),
+    { '2-2', '5-7' },
+    "a chunk's notes, a range's lines from `lines`"
   )
-  st.review, st.screen, st.code, st.view, st.root, code.root = was[1], was[2], was[3], was[4], was[5], was[6]
+  local keep = {}
+  said.keep(said.of_chunk(chunk), keep)
+  local kept = vim.tbl_keys(keep)
+  table.sort(kept)
+  eq(kept, { 2, 5, 6, 7 }, 'the lines its diff keeps, so a bracket is drawn whole')
+
+  api.nvim_win_set_buf(0, api.nvim_create_buf(true, false))
+  st.review, st.screen, st.root, code.root, st.models, st.cur, beside.PAUSE = was[1], was[2], was[3], was[4], was[5], was[6], was[7]
   code.reset()
 end
 

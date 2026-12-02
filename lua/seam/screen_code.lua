@@ -157,51 +157,24 @@ local function rows_of(m, e, display, width, include_threads)
   if own then
     path, s, l, nodes = code_view.span({ kind = 'file', path = path }, m)
   end
-  st.code.s, st.code.l, st.code.own, st.code.over = s, l, own, nil
+  st.code.s, st.code.l, st.code.own = s, l, own
   local out = {}
   if display == 'types' then
     require('seam.views.codetypes').draw(out, m, e, width)
   else
     local doc = include_threads and st.review and st.review.doc or nil
-    local rdraw = doc and require 'seam.review.draw'
-    local fo = doc and folds.opts() or nil
-    -- what the review says of the lines: a file's over its top, a function's or a type's over its own first line
-    -- beside the code (gn), each a line here and whole in the pane's Explanation
-    local explain = doc and require 'seam.review.explain'
-    local beside = explain and explain.beside() or false
-    local prose = not doc and {}
-      or beside and explain.banner(doc, path, own or { s, l }, width)
-      or rdraw.prose_banner_rows(doc, path, own or { s, l }, width, fo.notes_folded)
-    if not own then
-      vim.list_extend(out, prose)
-    end
-    local code_start = #out + 1
     code_view.lines(out, m, path, s, l, nodes, true)
     if doc then
-      rdraw.splice_code_rows(out, code_start, path, doc, {
+      local said = require 'seam.review.said'
+      local fo = folds.opts()
+      require('seam.review.draw').splice_code_rows(out, 1, path, doc, {
         width = width,
         indent = '      ',
         range = { s, l },
-        show_notes = true,
-        notes = require('seam.review.doc').notes_for_file(doc, path, { s, l }),
-        notes_folded = fo.notes_folded,
+        said = said.on() and said.of_file(doc, path, { s, l }) or nil,
         fold_level = fo.fold_level,
         folded = fo.folded,
-        side = beside,
       })
-    end
-    if own and #prose > 0 then
-      local at = #out + 1
-      for i = code_start, #out do
-        if (out[i].meta.lnum or 0) >= own[1] then
-          at = i
-          break
-        end
-      end
-      for k = #prose, 1, -1 do
-        table.insert(out, at, prose[k])
-      end
-      st.code.over = at
     end
   end
   return out
@@ -375,10 +348,8 @@ local function moved()
   st.code.n = n
   st.code.ref = x.kind ~= 'name' and rf or nil
   light(n)
-  -- a review's words beside the code: the pane's Explanation follows the cursor
-  local explained = require('seam.review.explain').moved(draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]))
-  local key = x.key .. (x.note or '') .. (st.view.aside == 'Explanation' and '\0explained' or '')
-  if st.code.shown ~= key or explained then
+  local key = x.key .. (x.note or '')
+  if st.code.shown ~= key then
     st.code.shown = key
     st.code.subject = x
     pane.follow(x)
@@ -503,15 +474,15 @@ local function show()
     local meta = draw.meta(st.cbuf.code, l)
     local src = node and code.file(e.path).lines[node.line] or ''
     local at = (not e.line) and node and src:find('%f[%w_$]' .. vim.pesc(node.name) .. '%f[^%w_$]')
-    -- the place a few lines down the window, the review's words over it in sight
-    local first = st.code.over or (st.code.own and M.row_of(st.code.own[1]))
+    -- the place a few lines down the window, the code before it in sight
+    local first = st.code.own and M.row_of(st.code.own[1])
     local top_line
     if not first then
       top_line = (not e.line or l <= 20) and 1 or math.max(1, l - 5)
     elseif e.line and l - first > 20 then
       top_line = math.max(1, l - 5)
     else
-      top_line = math.max(1, first - (st.code.over and 1 or 3))
+      top_line = math.max(1, first - 3)
     end
     c = { l, meta.start and (meta.start + (at and at - 1 or #src:match '^%s*')) or 0, top_line }
   end
@@ -849,11 +820,8 @@ function M.all_keys()
         { 'L H', on and ('the next and previous %s'):format(on.one) or "on a walk, its next and previous stop; else Vim's own" },
         { 'F', 'the filter: what seam shows, and the range of changes' },
         { 'gp', 'the pane hidden, the code across the screen; again, back' },
-        {
-          'gn',
-          "with a review chosen: its words beside the code, a line each in it, a thread its mark on its line, and whole in the pane's Explanation; again, in the code",
-        },
-        { 'zf', 'beside the code, the prose or note under the cursor, or the thread marked on its line, open in it, or folded' },
+        { ']n [n', 'with a review chosen: the next and previous place it says something of, what it says beside the code' },
+        { 'zn', 'with a review chosen: its marks by the line numbers hidden, or shown again' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -907,8 +875,6 @@ function M.status()
     rg[#rg + 1] = 'D'
   end
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
-  local explain = require 'seam.review.explain'
-  local beside = explain.beside()
   if cur_meta.kind == 'thread' and cur_meta.thread_id then
     return hints.status(left, {
       {
@@ -917,15 +883,10 @@ function M.status()
         { 'e/d', 'edit/del' },
         { 'a', 'accept' },
         { 't', 'label' },
-        { beside and 'zf' or '<Tab>/za', 'fold' },
+        { '<Tab>/za', 'fold' },
       },
       { { ']t [t', 'next thread' }, 'K', 'q' },
     }, rules)
-  end
-  if beside and (cur_meta.kind == 'review_prose' or cur_meta.kind == 'annotation') then
-    rg[#rg + 1] = { 'zf', 'fold' }
-  elseif cur_meta.kind == 'code' and explain.hidden_on(cur_meta.lnum) then
-    rg[#rg + 1] = { 'zf', 'its thread' }
   end
   if j_target() or st.code.ref then
     rg[#rg + 1] = 'J'
@@ -946,8 +907,12 @@ function M.status()
   end
   if active.doc() then
     table.insert(sg, 1, { 'gr', 'review' })
-    if beside or explain.any() then
-      table.insert(rg, { 'gn', beside and 'review in code' or 'review beside' })
+    -- what the review says here: ]n [n through its marks; with them hidden, the key that shows them
+    local said = require 'seam.review.said'
+    if #said.stops(st.cbuf.code) > 0 then
+      table.insert(rg, 1, { ']n [n', 'note' })
+    elseif not said.on() and said.any(active.doc(), e.path) then
+      table.insert(rg, 1, { 'zn', 'notes' })
     end
   elseif active.open_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
@@ -959,41 +924,6 @@ local function o(buf)
   return { buffer = buf, nowait = true, silent = true }
 end
 
-local function follow_code_prose_ref()
-  local cur = api.nvim_win_get_cursor(st.cwin.code)
-  local meta = draw.meta(st.cbuf.code, cur[1])
-  local refs = meta.refs
-  if not (refs and #refs > 0) then
-    return false
-  end
-  local col = cur[2]
-  local best, best_d = nil, math.huge
-  for _, rf in ipairs(refs) do
-    if col >= rf.s and col < rf.e then
-      best = rf
-      break
-    end
-    local d = col < rf.s and (rf.s - col) or (col - (rf.e - 1))
-    if d < best_d then
-      best, best_d = rf, d
-    end
-  end
-  local t = best and best.targets and best.targets[1]
-  if not t then
-    return false
-  end
-  if t.kind == 'fn' and t.id then
-    M.go { kind = 'fn', id = t.id, line = t.line }
-  elseif t.kind == 'type' and t.decl then
-    M.go(M.type_at(t.decl))
-  elseif t.path then
-    M.go { kind = 'file', path = t.path, line = t.line or 1 }
-  else
-    return false
-  end
-  return true
-end
-
 local function code_keys(buf)
   vim.keymap.set('n', 'J', function()
     local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
@@ -1001,9 +931,6 @@ local function code_keys(buf)
     if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
       require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
-      return
-    end
-    if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
       return
     end
     local t = j_target()
@@ -1029,9 +956,6 @@ local function code_keys(buf)
     if meta.kind == 'thread' and meta.thread_id then
       top().cursor = here()
       require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
-      return
-    end
-    if (meta.kind == 'review_prose' or meta.kind == 'annotation') and follow_code_prose_ref() then
       return
     end
     if st.review and st.review.doc then
@@ -1069,8 +993,7 @@ local function code_keys(buf)
   end, o(buf))
   vim.keymap.set('n', '<Tab>', function()
     local e = top()
-    -- the review's words beside the code: <Tab> is the pane's alone, zf folds there
-    if active.doc() and not require('seam.review.explain').beside() and folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
+    if active.doc() and folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil) then
       return
     end
     pane.step(1)()
@@ -1259,21 +1182,13 @@ local function code_keys(buf)
     end
     inline.pick_label(c.id)
   end, o(buf))
-  -- za, and zf: the thread, note or prose under the cursor open in the code, or folded
-  for _, k in ipairs { 'za', 'zf' } do
-    vim.keymap.set('n', k, function()
-      if not active_doc() then
-        return
-      end
-      local e = top()
-      folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
-    end, o(buf))
-  end
-  -- gn: the review's words beside the code, in the pane's Explanation, or in it again
-  vim.keymap.set('n', 'gn', function()
-    if active_doc() then
-      require('seam.review.explain').toggle()
+  -- za: the thread under the cursor, or on its line, open in the code, or folded
+  vim.keymap.set('n', 'za', function()
+    if not active_doc() then
+      return
     end
+    local e = top()
+    folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
   vim.keymap.set('n', 'zm', function()
     if active_doc() then
@@ -1297,9 +1212,15 @@ local function code_keys(buf)
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
     if active_doc() then
-      folds.toggle_notes()
+      require('seam.review.said').toggle()
     end
   end, o(buf))
+  -- ]n [n: the next or previous place the review says something of, what it says beside it
+  for _, k in ipairs { { ']n', 1 }, { '[n', -1 } } do
+    vim.keymap.set('n', k[1], function()
+      require('seam.review.beside').step(k[2])
+    end, o(buf))
+  end
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
     vim.keymap.set('n', k[1], function()
       local b = st.cbuf.code

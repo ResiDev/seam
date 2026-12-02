@@ -1,5 +1,6 @@
 -- What turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with
--- its `backticked` references, the notes and threads spliced into code, and the colours of each.
+-- its `backticked` references, the threads spliced into code and what is said marked on it, and
+-- the colours of each.
 local api = vim.api
 local draw = require 'seam.draw'
 local rdoc = require 'seam.review.doc'
@@ -399,79 +400,6 @@ function M.add_markdown(out, text, width, indent, row_meta, bar)
   end
 end
 
---- Render review prose rows to prepend above code in Seam Code / Tree Code pane.
----@param doc table|nil
----@param path string
----@param range? integer[]
----@param width integer
----@param notes_folded? boolean
----@return table[]
-function M.prose_banner_rows(doc, path, range, width, notes_folded)
-  local entries = rdoc.prose_for_file(doc, path, range)
-  if #entries == 0 then
-    return {}
-  end
-  local rows = {}
-  if notes_folded then
-    local label = entries[1].title or 'review notes'
-    if #entries > 1 then
-      label = label .. (' (+%d more)'):format(#entries - 1)
-    end
-    local r = row { kind = 'review_prose' }
-    r:add('  ▎ ', 'SeamTitle'):add(draw.trunc(label, math.max(20, (width or 80) - 22)), 'SeamLabel')
-    r:add('  (zn show)', 'SeamDim')
-    rows[#rows + 1] = r
-    rows[#rows + 1] = row { kind = 'review_prose' }
-    return rows
-  end
-  for ei, e in ipairs(entries) do
-    if ei > 1 then
-      rows[#rows + 1] = row { kind = 'review_prose' }
-    end
-    if e.title and e.title ~= '' then
-      local h = row { kind = 'review_prose' }
-      h:add('  ▎ ', 'SeamTitle')
-      M.add_inline(h, e.title, 'SeamBold')
-      rows[#rows + 1] = h
-    end
-    if e.body then
-      local before = #rows
-      M.add_prose(rows, e.body, width, 'SeamTitle', 'SeamText', '  ')
-      for k = before + 1, #rows do
-        rows[k].meta.kind = 'review_prose'
-      end
-    end
-    for _, sum in ipairs(e.summaries or {}) do
-      local before = #rows
-      M.add_prose(rows, sum, width, 'SeamRange', 'SeamText', '  ')
-      for k = before + 1, #rows do
-        rows[k].meta.kind = 'review_prose'
-      end
-    end
-  end
-  rows[#rows + 1] = row { kind = 'review_prose' }
-  return rows
-end
-
---- Render one inline AI explanation note (sits ABOVE the line it explains, normal background).
-function M.note_rows(note, path, width, indent)
-  local pad = indent or '      '
-  local w = math.min(math.max(30, (width or 80) - #pad - 5), 82)
-  local wrapped = M.wrap_text(note.text or '', w)
-  local rows = {}
-  local meta = { kind = 'annotation', at = { path = path, line = note.line or 1 } }
-  for i, line in ipairs(wrapped) do
-    local r = row(vim.tbl_extend('force', {}, meta))
-    r:add(pad)
-    r:add(i == 1 and '┌─ ' or '│  ', 'SeamTitle')
-    if line ~= '' then
-      M.add_inline(r, line, 'SeamText')
-    end
-    rows[#rows + 1] = r
-  end
-  return rows
-end
-
 --- Effective fold display state for thread `t`: `'expanded' | 'compact' | 'gutter'`.
 function M.thread_state(t, fold_opts)
   fold_opts = fold_opts or {}
@@ -662,12 +590,15 @@ function M.thread_rows(t, width, indent, state)
   return rows
 end
 
---- Splice inline AI notes (above lines, breathing line above), left-margin range brackets (`┏ ┃ ┗`),
---- gutter markers for gutter-folded threads, and expanded/compact threads (below end_line) into `out[start_idx..#out]`.
+--- Splice the threads into code rows `out[start_idx..]`: each open or compact thread under its
+--- line, a range's bracket `┏ ┃ ┗` left of the numbers, a thread folded to its mark at its line's
+--- end; and what the review says of the lines, `opts.said`, as marks by their numbers
+--- (seam.review.said), never as rows of their own.
 function M.splice_code_rows(out, start_idx, path, doc, opts)
   opts = opts or {}
   local width = opts.width or 80
   local indent = opts.indent or '      '
+  require('seam.review.said').mark(out, start_idx, opts.said or {})
   local by_line, ranges = {}, {}
   if doc and not opts.skip_threads then
     by_line, ranges = rdoc.threads_for_file(doc, path, opts.range)
@@ -675,17 +606,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     ranges = { { c = { status = 'open' }, s = opts.highlight_range[1], e = opts.highlight_range[2] } }
   end
 
-  local note_by_line = {}
-  if opts.show_notes and opts.notes then
-    for _, n in ipairs(opts.notes) do
-      if n.line and n.text and n.text ~= '' then
-        note_by_line[n.line] = note_by_line[n.line] or {}
-        note_by_line[n.line][#note_by_line[n.line] + 1] = n
-      end
-    end
-  end
-
-  if not next(by_line) and not next(note_by_line) and #ranges == 0 then
+  if not next(by_line) and #ranges == 0 then
     return
   end
 
@@ -701,8 +622,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
   end
 
   local spliced = {}
-  local placed_note, placed_thread = {}, {}
-  local first_code_idx = nil
+  local placed_thread = {}
 
   local function push_blank()
     if #spliced > 0 and spliced[#spliced].w > 0 then
@@ -715,39 +635,11 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     local m = r.meta or {}
     local lnum = m.kind == 'code' and m.lnum or nil
 
-    if lnum and note_by_line[lnum] then
-      if opts.side then
-        -- the words beside the code: a note its first line, unless opened
-        push_blank()
-        for _, n in ipairs(note_by_line[lnum]) do
-          for _, nr in ipairs(require('seam.review.explain').note_short(n, path, width, indent)) do
-            spliced[#spliced + 1] = nr
-          end
-        end
-        placed_note[lnum] = true
-      elseif opts.notes_folded then
-        r.virt = r.virt or {}
-        r.virt[#r.virt + 1] = { 0, '  ┌─ note (zn)', 'SeamDim', 'eol', 160 }
-        placed_note[lnum] = true
-      else
-        push_blank()
-        for _, n in ipairs(note_by_line[lnum]) do
-          for _, nr in ipairs(M.note_rows(n, path, width, indent)) do
-            spliced[#spliced + 1] = nr
-          end
-        end
-        placed_note[lnum] = true
-      end
-    end
-
     if lnum and range_glyph[lnum] then
       r.virt = r.virt or {}
       r.virt[#r.virt + 1] = { 0, range_glyph[lnum][1], range_glyph[lnum][2], 'overlay', 210 }
     end
 
-    if lnum and not first_code_idx then
-      first_code_idx = #spliced + 1
-    end
     spliced[#spliced + 1] = r
 
     if lnum and by_line[lnum] then
@@ -775,32 +667,12 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
         if not range_glyph[lnum] then
           r.virt[#r.virt + 1] = { 0, g, g_hl, 'overlay', 215 }
         end
-        -- the words beside the code (gn): zf opens it there, as it does a note
-        local key = opts.side and 'zf' or 'za'
-        r.virt[#r.virt + 1] = { 0, ('  %s %s (%s)'):format(g, table.concat(gutter_ids, ', '), key), g_hl, 'eol', 170 }
+        r.virt[#r.virt + 1] = { 0, ('  %s %s (za)'):format(g, table.concat(gutter_ids, ', ')), g_hl, 'eol', 170 }
       end
       if drawn_any and i < #out then
         spliced[#spliced + 1] = row()
       end
       placed_thread[lnum] = true
-    end
-  end
-
-  if opts.show_notes and (opts.side or not opts.notes_folded) and opts.notes then
-    local leftover = {}
-    for _, n in ipairs(opts.notes) do
-      if n.line and not placed_note[n.line] and n.text and n.text ~= '' then
-        local nrows = opts.side and require('seam.review.explain').note_short(n, path, width, indent) or M.note_rows(n, path, width, indent)
-        for _, nr in ipairs(nrows) do
-          leftover[#leftover + 1] = nr
-        end
-      end
-    end
-    if #leftover > 0 then
-      local at = first_code_idx or 1
-      for i = #leftover, 1, -1 do
-        table.insert(spliced, at, leftover[i])
-      end
     end
   end
 

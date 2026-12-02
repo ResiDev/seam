@@ -234,25 +234,17 @@ function M.draw(out, row, m, _, ctx)
   end
   local st = require 'seam.state'
   local doc = st.review and st.review.doc
-  local rdraw = doc and require 'seam.review.draw'
-  local fo = doc and require('seam.review.folds').opts() or nil
-  local w = ctx and ctx.width or 80
-  if doc then
-    for _, pr in ipairs(rdraw.prose_banner_rows(doc, path, { s, e }, w, fo.notes_folded)) do
-      out[#out + 1] = pr
-    end
-  end
   local start_idx = #out + 1
   -- with the diff on, the file's changes that reach these lines, inline
   M.lines(out, m, path, s, e, nodes, require('seam.views.changed').on())
   if doc then
-    rdraw.splice_code_rows(out, start_idx, path, doc, {
-      width = w,
+    local said = require 'seam.review.said'
+    local fo = require('seam.review.folds').opts()
+    require('seam.review.draw').splice_code_rows(out, start_idx, path, doc, {
+      width = ctx and ctx.width or 80,
       indent = '      ',
       range = { s, e },
-      show_notes = true,
-      notes = require('seam.review.doc').notes_for_file(doc, path, { s, e }),
-      notes_folded = fo.notes_folded,
+      said = said.on() and said.of_file(doc, path, { s, e }) or nil,
       fold_level = fo.fold_level,
       folded = fo.folded,
     })

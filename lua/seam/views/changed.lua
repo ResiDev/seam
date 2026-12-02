@@ -183,7 +183,7 @@ end
 ---@param change boolean|nil
 ---@return table
 function M.del_row(text, spans, indent, at, change)
-  local r = row { at = at, change = change }
+  local r = row { at = at, change = change, removed = true }
   r:add(string.rep(' ', indent))
   local start = r.b
   r:add(text, 'SeamDiffDeleteFg')
@@ -418,32 +418,24 @@ function M.draw(out, x, m, display, ctx)
     return
   end
   local path, name = subject(m, x)
-  -- a review's words on the lines shown, as Code without the diff has them:
-  -- its prose over the code, then its notes and threads among the lines
+  -- a review on the lines shown, as Code without the diff has it: its threads among the lines,
+  -- what it says of them marked by their numbers
   local doc = st.review and st.review.doc
-  local rdraw, fo = doc and require 'seam.review.draw', doc and require('seam.review.folds').opts()
-  local width = ctx and ctx.width or 80
-  local function prose(range)
-    for _, pr in ipairs(doc and rdraw.prose_banner_rows(doc, path, range, width, fo.notes_folded) or {}) do
-      out[#out + 1] = pr
-    end
-  end
   local function words(start_idx, range)
     if doc then
-      rdraw.splice_code_rows(out, start_idx, path, doc, {
-        width = width,
+      local said = require 'seam.review.said'
+      local fo = require('seam.review.folds').opts()
+      require('seam.review.draw').splice_code_rows(out, start_idx, path, doc, {
+        width = ctx and ctx.width or 80,
         indent = '       ',
         range = range,
-        show_notes = true,
-        notes = require('seam.review.doc').notes_for_file(doc, path, range),
-        notes_folded = fo.notes_folded,
+        said = said.on() and said.of_file(doc, path, range) or nil,
         fold_level = fo.fold_level,
         folded = fo.folded,
       })
     end
   end
   if not name then
-    prose(nil)
     local start_idx = #out + 1
     file_rows(out, C, path, fold)
     words(start_idx, nil)
@@ -457,9 +449,6 @@ function M.draw(out, x, m, display, ctx)
   -- a declaration's own lines now; one gone has none for a review to speak of
   local d = changes.decl(C, path, name)
   local range = d and d.to and { d.to.s, d.to.e } or nil
-  if range then
-    prose(range)
-  end
   local start_idx = #out + 1
   M.lines(out, items, ka, kb, path, a0, b0)
   if range then
