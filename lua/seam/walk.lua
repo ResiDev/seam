@@ -25,7 +25,7 @@ local trunc = draw.trunc
 ---@field key string|nil what a walk of uses is of, to know it again
 ---@field name string|nil a walk of uses: what it is of, `useShelf()`
 ---@field home string|nil a walk of uses: the file that is declared in
----@field hidden integer|nil a walk of uses: how many more the lens keeps out
+---@field hidden integer|nil a walk of uses: how many more the filter keeps out
 
 ---@class seam.WalkStop
 ---@field place seam.Place the use: its file, its line, `col` and `name` the name on it, and `id` the function it sits in when it sits in one
@@ -205,7 +205,7 @@ function M.uses(x, at)
   if not w then
     return say 'gu walks the uses of a function, a value or a type'
   elseif #w.stops == 0 then
-    return say('nothing uses ' .. w.name .. (w.hidden > 0 and (', the lens hides ' .. w.hidden) or ''))
+    return say('nothing uses ' .. w.name .. (w.hidden > 0 and (', the filter hides ' .. w.hidden) or ''))
   end
   M.start(w, at)
 end

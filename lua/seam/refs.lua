@@ -101,14 +101,14 @@ function M.pick(root, over, done, closed)
   }
 end
 
---- `f` in the lens: the picker of what the range's `from` can be, over its
+--- `f` in the filter: the picker of what the range's `from` can be, over its
 --- window, the range set to what is picked; `x`, the range back to HEAD.
 --- `after` once it is done.
----@param host seam.LensHost
+---@param host seam.FilterHost
 ---@param which 'from'|'reset'
 ---@param win integer
 ---@param after fun()
-function M.lens(host, which, win, after)
+function M.filter(host, which, win, after)
   if which == 'reset' then
     host.set_range { from = 'HEAD' }
     return after()

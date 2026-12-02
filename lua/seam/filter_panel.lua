@@ -1,27 +1,27 @@
--- The lens panel: one row a rule, and in each column what it does there,
+-- The filter panel: one row a rule, and in each column what it does there,
 -- `only` or `hide`. c b u turn a column, Space all three. Rules come from a
 -- picker: folders, files, or a pattern typed and its matches listed live.
-local L = require 'seam.lens'
+local L = require 'seam.filter'
 local M = {}
 local api = vim.api
-local ns = api.nvim_create_namespace 'seam.lens'
+local ns = api.nvim_create_namespace 'seam.filter'
 
----@class seam.LensHost
----@field lens fun(): seam.Lens
+---@class seam.FilterHost
+---@field filter fun(): seam.Filter
 ---@field model fun(): table
 ---@field root fun(): string  -- the repo, for previewing its files
----@field changed fun()   -- the lens changed; filter and redraw behind the panel
+---@field changed fun()   -- the filter changed; filter and redraw behind the panel
 ---@field range fun(): seam.Range  -- the range of changes, on its first row
 ---@field set_range fun(r: seam.Range)  -- picked with f or x
 
--- plain for only and the muted red of what the lens hides for hide: green
+-- plain for only and the muted red of what the filter hides for hide: green
 -- and bright red would read as package hues
-api.nvim_set_hl(0, 'SeamLensOnly', { default = true, fg = '#c0caf5', bold = true })
-api.nvim_set_hl(0, 'SeamLensHide', { default = true, fg = '#c45c5c' })
-api.nvim_set_hl(0, 'SeamLensOff', { default = true, link = 'Comment' })
-api.nvim_set_hl(0, 'SeamLensAction', { default = true, link = 'Function' })
-api.nvim_set_hl(0, 'SeamLensPattern', { default = true, link = 'Special' })
-api.nvim_set_hl(0, 'SeamLensHead', { default = true, link = 'Title' })
+api.nvim_set_hl(0, 'SeamFilterOnly', { default = true, fg = '#c0caf5', bold = true })
+api.nvim_set_hl(0, 'SeamFilterHide', { default = true, fg = '#c45c5c' })
+api.nvim_set_hl(0, 'SeamFilterOff', { default = true, link = 'Comment' })
+api.nvim_set_hl(0, 'SeamFilterAction', { default = true, link = 'Function' })
+api.nvim_set_hl(0, 'SeamFilterPattern', { default = true, link = 'Special' })
+api.nvim_set_hl(0, 'SeamFilterHead', { default = true, link = 'Title' })
 
 local W = 100
 local COUNT_END, MARK = 50, { contracts = 57, built = 68, used = 79 }
@@ -51,13 +51,13 @@ local function line()
   return l
 end
 
-local WAY_HL = { only = 'SeamLensOnly', hide = 'SeamLensHide' }
+local WAY_HL = { only = 'SeamFilterOnly', hide = 'SeamFilterHide' }
 
 --- each column's way, the word under its name; a column left be, a dot
 local function ways(l, cols)
   for _, c in ipairs(L.COLS) do
     local way = cols[c]
-    l.at(way and MARK[c] - 2 or MARK[c], way or '·', way and WAY_HL[way] or 'SeamLensOff')
+    l.at(way and MARK[c] - 2 or MARK[c], way or '·', way and WAY_HL[way] or 'SeamFilterOff')
   end
 end
 
@@ -76,7 +76,7 @@ local HELP = {
 local P -- the open panel
 
 local function rows()
-  local lens, m = P.host.lens(), P.host.model()
+  local filter, m = P.host.filter(), P.host.model()
   local out = {}
   local function push(l, meta)
     l.meta = meta
@@ -88,27 +88,27 @@ local function rows()
   push(
     line()
       .at(1, 'changes', 'SeamBold')
-      .add('   from  ', 'SeamLensOff')
+      .add('   from  ', 'SeamFilterOff')
       .add(g.from, 'SeamRange')
-      .add('   to  the working tree', 'SeamLensOff')
-      .add('      what the signs and ]c [c follow', 'SeamLensOff')
+      .add('   to  the working tree', 'SeamFilterOff')
+      .add('      what the signs and ]c [c follow', 'SeamFilterOff')
   )
   push(line())
   push(
     line()
-      .at(COUNT_END - 5, 'files', 'SeamLensOff')
-      .at(MARK.contracts - 4, 'contracts', 'SeamLensOff')
-      .at(MARK.built - 5, 'built from', 'SeamLensOff')
-      .at(MARK.used - 3, 'used by', 'SeamLensOff')
+      .at(COUNT_END - 5, 'files', 'SeamFilterOff')
+      .at(MARK.contracts - 4, 'contracts', 'SeamFilterOff')
+      .at(MARK.built - 5, 'built from', 'SeamFilterOff')
+      .at(MARK.used - 3, 'used by', 'SeamFilterOff')
   )
-  for i, r in ipairs(lens.rules) do
+  for i, r in ipairs(filter.rules) do
     local n = tostring(#L.rule_files(m, r))
-    local hl = not L.any(r.cols) and 'SeamLensOff' or r.path and 'Directory' or 'SeamLensPattern'
-    local l = line().at(3, L.label(r), hl).at(COUNT_END - #n, n, 'SeamLensOff')
+    local hl = not L.any(r.cols) and 'SeamFilterOff' or r.path and 'Directory' or 'SeamFilterPattern'
+    local l = line().at(3, L.label(r), hl).at(COUNT_END - #n, n, 'SeamFilterOff')
     ways(l, r.cols)
     push(l, { kind = 'rule', rule = r, i = i })
   end
-  push(line().at(3, '+ add: pick folders and files, or type a pattern', 'SeamLensAction'), { kind = 'add' })
+  push(line().at(3, '+ add: pick folders and files, or type a pattern', 'SeamFilterAction'), { kind = 'add' })
   push(line())
   -- what the row under the cursor, or the pattern being typed, holds
   local cur = (out[P.cursor or 0] or {}).meta or {}
@@ -119,25 +119,25 @@ local function rows()
       files, err = L.rule_files(m, rule), nil
     end
     local what = rule.path and (rule.path:sub(-1) == '/' and 'that folder' or 'that file') or L.describe(rule.pattern)
-    local head = line().at(1, L.label(rule) ~= '' and L.label(rule) or ' ', rule.path and 'Directory' or 'SeamLensPattern')
-    head.add('   ' .. (err or (what .. ' · ' .. plural(#files, 'file'))), err and 'DiagnosticError' or 'SeamLensOff')
+    local head = line().at(1, L.label(rule) ~= '' and L.label(rule) or ' ', rule.path and 'Directory' or 'SeamFilterPattern')
+    head.add('   ' .. (err or (what .. ' · ' .. plural(#files, 'file'))), err and 'DiagnosticError' or 'SeamFilterOff')
     push(head)
     for i, f in ipairs(files) do
       if i > MAX_MATCHES then
-        push(line().at(3, '… ' .. plural(#files - MAX_MATCHES, 'more file'), 'SeamLensOff'))
+        push(line().at(3, '… ' .. plural(#files - MAX_MATCHES, 'more file'), 'SeamFilterOff'))
         break
       end
       local dir, name = f:match '^(.*/)([^/]+)$'
-      push(line().at(3, dir or '', 'SeamLensOff').add(name or f))
+      push(line().at(3, dir or '', 'SeamFilterOff').add(name or f))
     end
     if P.typing then
       push(line())
       for _, h in ipairs(HELP) do
-        push(line().at(3, h[1], 'SeamLensPattern').at(28, h[2], 'SeamLensOff'))
+        push(line().at(3, h[1], 'SeamFilterPattern').at(28, h[2], 'SeamFilterOff'))
       end
     end
   elseif cur.kind == 'add' then
-    push(line().at(1, 'A picker: folders or files, ⇥ for several, or type a pattern to see its matches.', 'SeamLensOff'))
+    push(line().at(1, 'A picker: folders or files, ⇥ for several, or type a pattern to see its matches.', 'SeamFilterOff'))
   end
   push(line())
   local keys = P.typing and { '⏎ done   esc cancel' }
@@ -147,7 +147,7 @@ local function rows()
       'on changes: f from   a branch, a tag, a hash, HEAD~3, to the working tree;   x back to HEAD',
     }
   for _, k in ipairs(keys) do
-    push(line().at(1, k, 'SeamLensOff'))
+    push(line().at(1, k, 'SeamFilterOff'))
   end
   return out
 end
@@ -252,7 +252,7 @@ end
 
 --- one column cleared in every rule, or all three; the rules stay, to turn again
 local function clear(col)
-  for _, rule in ipairs(P.host.lens().rules) do
+  for _, rule in ipairs(P.host.filter().rules) do
     for _, c in ipairs(L.COLS) do
       if not col or c == col then
         rule.cols[c] = nil
@@ -270,7 +270,7 @@ local function delete()
   if cur.kind ~= 'rule' then
     return
   end
-  table.remove(P.host.lens().rules, cur.i)
+  table.remove(P.host.filter().rules, cur.i)
   local at = P.cursor
   P.host.changed()
   draw()
@@ -344,7 +344,7 @@ local function pick()
   local host = P.host
   ---@return seam.Rule first the first rule added, or the one it already was
   local function add(new)
-    local rules, first = host.lens().rules, nil
+    local rules, first = host.filter().rules, nil
     for _, r in ipairs(new) do
       local have
       for _, old in ipairs(rules) do
@@ -422,21 +422,24 @@ local function pick()
   M.close()
   local picked = false
   Snacks.picker.pick {
-    title = 'Add to the lens',
+    title = 'Add to the filter',
     live = true,
     finder = function(_, ctx)
       return items(vim.trim(ctx.filter.search))
     end,
     format = function(item)
       if item.kind == 'pattern' then
-        return { { item.pattern, 'SeamLensPattern' }, { '   all ' .. plural(item.n, 'file') .. ' it matches · ' .. L.describe(item.pattern), 'SeamLensOff' } }
+        return {
+          { item.pattern, 'SeamFilterPattern' },
+          { '   all ' .. plural(item.n, 'file') .. ' it matches · ' .. L.describe(item.pattern), 'SeamFilterOff' },
+        }
       elseif item.kind == 'error' then
-        return { { item.text, 'SeamLensPattern' }, { '   ' .. item.err, 'DiagnosticError' } }
+        return { { item.text, 'SeamFilterPattern' }, { '   ' .. item.err, 'DiagnosticError' } }
       end
       local parent, name = split(item.path)
-      local out = { { parent, 'SeamLensOff' }, { name, item.kind == 'folder' and 'Directory' or 'Normal' } }
+      local out = { { parent, 'SeamFilterOff' }, { name, item.kind == 'folder' and 'Directory' or 'Normal' } }
       if item.n then
-        out[#out + 1] = { '  ' .. plural(item.n, 'contract'), 'SeamLensOff' }
+        out[#out + 1] = { '  ' .. plural(item.n, 'contract'), 'SeamFilterOff' }
       end
       return out
     end,
@@ -470,11 +473,11 @@ local function pick()
   }
 end
 
--- `f` `x` (seam.refs.lens), the panel drawn again after
+-- `f` `x` (seam.refs.filter), the panel drawn again after
 local function range(which)
   local at = P.cursor
   P.picking = which ~= 'reset' or nil
-  require('seam.refs').lens(P.host, which, P.win, function()
+  require('seam.refs').filter(P.host, which, P.win, function()
     if P then
       P.picking = nil
       if api.nvim_win_is_valid(P.win) then
@@ -497,7 +500,7 @@ function M.close()
   end
 end
 
----@param host seam.LensHost
+---@param host seam.FilterHost
 ---@param at? seam.Rule the rule to put the cursor on
 function M.open(host, at)
   if P then
@@ -505,19 +508,19 @@ function M.open(host, at)
   end
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].filetype = 'seamlens'
+  vim.bo[buf].filetype = 'seamfilter'
   P = { host = host, buf = buf }
   P.row0 = math.max(1, math.floor(vim.o.lines * 0.12))
   P.col0 = math.max(0, math.floor((vim.o.columns - W) / 2))
   P.win = api.nvim_open_win(
     buf,
     true,
-    { relative = 'editor', row = P.row0, col = P.col0, width = W, height = 10, border = 'rounded', title = ' lens ', title_pos = 'left', zindex = 50 }
+    { relative = 'editor', row = P.row0, col = P.col0, width = W, height = 10, border = 'rounded', title = ' filter ', title_pos = 'left', zindex = 50 }
   )
   local wo = vim.wo[P.win]
   wo.cursorline, wo.wrap, wo.number, wo.relativenumber, wo.signcolumn = true, false, false, false, 'no'
   wo.statusline = "%!v:lua.require'seam.screen'.status()"
-  wo.winhighlight = 'NormalFloat:Normal,FloatBorder:SeamLensAction'
+  wo.winhighlight = 'NormalFloat:Normal,FloatBorder:SeamFilterAction'
   local o = { buffer = buf, nowait = true, silent = true }
   local map = function(lhs, fn)
     vim.keymap.set('n', lhs, fn, o)
@@ -582,7 +585,7 @@ function M.open(host, at)
       range(which)
     end)
   end
-  for _, k in ipairs { 'q', '<Esc>', 'gl' } do
+  for _, k in ipairs { 'q', '<Esc>', 'F' } do
     map(k, M.close)
   end
   api.nvim_create_autocmd('WinLeave', {

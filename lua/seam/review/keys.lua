@@ -61,6 +61,48 @@ local function step_pane_mode()
   screen.update_pane(false)
 end
 
+--- `s`: what the review says of the group under the cursor, shown or hidden again; on a section's
+--- head, of the section and each of its groups.
+---@param pane boolean  from the pane, else from the list
+local function tell(pane)
+  local b = st.review
+  if not b or active.on_thread() then
+    return
+  end
+  local sec, gid
+  if pane then
+    local l = api.nvim_win_get_cursor(st.rwin.pane)[1]
+    for i = l, 1, -1 do
+      local m = draw.meta(st.rbuf.pane, i)
+      if m and m.group_id then
+        gid = m.group_id
+        break
+      end
+    end
+    if not gid then
+      sec = active.section()
+    end
+  else
+    local item = screen.item()
+    if item and item.group then
+      gid = item.group.id
+    elseif item and item.sec then
+      sec = item.sec
+    end
+  end
+  if gid then
+    folds.tell(gid)
+  elseif sec then
+    local also = {}
+    for _, g in ipairs(sec.groups or {}) do
+      also[#also + 1] = g.id
+    end
+    folds.tell('sec:' .. sec.id, also)
+  else
+    vim.notify('seam: nothing is said here', vim.log.levels.INFO)
+  end
+end
+
 local function scroll_pane(k)
   return function()
     if not screen.valid() then
@@ -197,6 +239,9 @@ function M.left(buf)
   vim.keymap.set('n', '[t', function()
     screen.jump_left(-1, lists.has_open_thread)
   end, o(buf))
+  vim.keymap.set('n', 's', function()
+    tell(false)
+  end, o(buf))
   vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
@@ -313,6 +358,9 @@ function M.pane(buf)
   vim.keymap.set('n', 'H', function()
     nav.step_section(-1)
   end, o(buf))
+  vim.keymap.set('n', 's', function()
+    tell(true)
+  end, o(buf))
   vim.keymap.set('n', 'E', toggle_explain_mode, o(buf))
   vim.keymap.set('n', '<Tab>', function()
     if not folds.toggle_at(st.rwin.pane, st.rbuf.pane) then
@@ -394,9 +442,7 @@ function M.pane(buf)
     end
     inline.pick_label(c.id)
   end, o(buf))
-  vim.keymap.set('n', 'gh', function()
-    arrange.switch 'tree'
-  end, o(buf))
+  -- no `gh` here: on the right it is the user's own window key
   vim.keymap.set('n', '?', function()
     hints.open(M.all_keys())
   end, o(buf))
@@ -477,7 +523,8 @@ function M.all_keys()
           { '3 / gc', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
           { 'gr', 'the reviews: choose or clear the active one' },
-          { 'E / zn / zm / zr', 'notes inline/top · fold notes · fold threads' },
+          { 's / zn', 'the explanation of this group · of everything, shown or hidden' },
+          { 'E / zm / zr', 'notes inline/top · fold threads' },
           { ']t [t', 'jump to next / previous section with open threads' },
         },
       },
@@ -485,7 +532,7 @@ function M.all_keys()
         'Pane & Seam',
         {
           { '<C-d> <C-u> <M-j> <M-k>', 'scroll the right pane' },
-          { '1 / gh', 'switch to seam Tree screen (gb returns here)' },
+          { '1 / gh', 'switch to seam Tree screen (gb returns here); in the pane gh is left to your own keys' },
           { 'gf', 'open file in your code tab' },
           { 'q', 'close seam' },
         },
@@ -504,7 +551,8 @@ function M.all_keys()
         { 'L H', 'next / previous section' },
         { '<Tab>', 'cycle right pane: Explain · Types · Map' },
         { 'gc / 3', 'switch to Threads tab' },
-        { 'E / zn / zm / zr', 'notes inline/top · fold notes · fold threads' },
+        { 's / zn', 'the explanation of this group · of everything, shown or hidden' },
+        { 'E / zm / zr', 'notes inline/top · fold threads' },
         { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
     },
@@ -575,6 +623,9 @@ function M.status()
     local fl = rdraw.FOLD_LABELS[b.fold_level or 0] or ''
     local left = ('pane · %s  [%s]'):format(loc, b.fold_level and b.fold_level > 0 and fl or b.explain_mode)
     local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
+    if folds.hidden() and not active.on_thread() then
+      table.insert(g2, 1, { 's', 'explain' })
+    end
     if has_back then
       g2[#g2 + 1] = { 'gb', 'back' }
     else
@@ -607,7 +658,7 @@ function M.status()
     return hints.status(left, {
       g1,
       { { '1 2 3', 'tabs' }, { 'gr', 'reviews' } },
-      { { 'E', b.explain_mode == 'inline' and 'top' or 'inline' }, { '?', 'keys' }, 'q' },
+      { folds.hidden() and { 's', 'explain' } or { 'E', b.explain_mode == 'inline' and 'top' or 'inline' }, { '?', 'keys' }, 'q' },
     }, 0)
   end
   local item = screen.item()

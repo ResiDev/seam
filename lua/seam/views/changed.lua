@@ -32,7 +32,7 @@ local function subject(m, x)
   return x.path, nil
 end
 
--- the changed files under a folder, the lens's leave
+-- the changed files under a folder, the filter's leave
 local function files_under(m, C, dir)
   local pre, top, out = dir .. '/', graph.visible(m, 'top'), {}
   for _, p in ipairs(C.list) do

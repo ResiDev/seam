@@ -25,7 +25,7 @@ Decided 2026-11-01, before any code. The screens below are settled; what
 looks wrong once built is corrected then, not with more mocks.
 
 - **It replaces today's screens.** The explorer, the contract page, Calls
-  and the Types screens go. The lens stays, as it is, and gains the range
+  and the Types screens go. The filter stays, as it is, and gains the range
   of changes. Each old screen is deleted in the slice that replaces it, so
   seam keeps working between slices.
 - **On branch `redesign`.** It holds `types`' code unchanged (the types
@@ -45,7 +45,7 @@ against its mocks, its tests, and KEYS.md in step:
 1. **The tree and the pane** (landed 2026-11-01). One tree: folders, files, functions, `l` the
    calls in run order, `s` the order, the underline for where a call lives.
    The pane with its tabs and the Code view. `<Tab>`, `<C-Tab>`, scrolling
-   the pane from the tree, the hint line and `?`. The lens kept. Replaces
+   the pane from the tree, the hint line and `?`. The filter kept. Replaces
    the explorer.
 2. **The Types view,** and `+` `-` opening a type in place wherever a type
    is drawn so far (landed 2026-11-01). Replaces the Types screens.
@@ -55,7 +55,7 @@ against its mocks, its tests, and KEYS.md in step:
 4. **The code screen** (landed 2026-11-01). `J` `K` and the trail, every name answering in the
    pane, a value's type after its name, `n` `N` the imports, `<C-Tab>`
    code or types, later uses lit. Replaces Calls.
-5. **Changed** (landed 2026-11-01). The range in the lens, the git signs, `gc`, `]c` `[c`, the
+5. **Changed** (landed 2026-11-01). The range in the filter, the git signs, `gc`, `]c` `[c`, the
    Changed view drawn with codediff, a changed type opening with its own
    lines.
 6. **The Map** (landed 2026-11-01). Its displays on each kind of row, `T`, `>` `<`, and the
@@ -369,7 +369,7 @@ run/
   from most first. The two sorted orders are not a tree but one list
   (decided 2026-11-08, drawn in seam, `design/mocks/tree18-list-used.png`,
   `tree21-list-built-from.png`): every function, type and value the files
-  list, as `f` `t` `v` and `e` have them, through the lens and without
+  list, as `f` `t` `v` and `e` have them, through the filter and without
   tests, the most used or the one built from most first, the tree's order
   between equals; no folders and no files. A name has its file after it,
   dim, as much of it as the name leaves, and its two counts, the one it
@@ -400,7 +400,7 @@ run/
   tree with `#`: the functions outside it that call into it, or name its
   values and types, and those outside it that it calls, a call inside it
   not counted. Each counted once; tests and a file's top don't count; the
-  lens is kept. Counted once a model and lens, from the same calls the
+  filter is kept. Counted once a model and filter, from the same calls the
   Map's folder and file read across their edge.
 - **An opened function shows its calls, in the order they run,** and nothing
   around them: no closures, `if`s or `case`s (`design/mocks/tree-flow.png` was not
@@ -467,9 +467,9 @@ ends at the working tree, so the code drawn is always the range's end and
 the diff can be drawn over it. To see another branch, check it out, or open
 seam in its worktree, and pick its start with `f`. Then:
 
-- **The range lives in the lens** (`gl`), on its first row, above the
+- **The range lives in the filter** (`F`), on its first row, above the
   rules: `changes  from HEAD  to the working tree`. `f` works from any row
-  of the lens, the cursor where it is: it opens a picker of branches,
+  of the filter, the cursor where it is: it opens a picker of branches,
   tags and recent commits, a ref typed narrows it, and its first entry is
   the default, `HEAD`, so picking it resets; `x` resets too. The
   head names the range when it isn't the default
@@ -505,7 +505,7 @@ seam in its worktree, and pick its start with `f`. Then:
   Off when seam opens; on or off for the whole session, for both sides at
   once: the code screen's left, its code and its types, and the pane's
   Code and Types, beside the tree too. The status line starts `diff on`
-  while it is. It diffs the lens's range. A row or file the range left
+  while it is. It diffs the filter's range. A row or file the range left
   alone shows as it is.
 - **Code with the diff is CodeDiff's inline diff,** drawn into the pane:
   codediff.nvim's `compute_diff`, which works on any lines. Without
@@ -989,7 +989,7 @@ pictures are the ones the build was driven for.
 - B. The row's name coloured.
 - C. A word after the row, `signature changed`.
 
-8c. **The lens, only what changed,** with Used by open on a changed
+8c. **The filter, only what changed,** with Used by open on a changed
 signature.
 
 8d. **The Changed view.**
@@ -1060,14 +1060,14 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `s` | the tree's order: by folder, or every name in one list, most used or built from most first |
 | `#` | the tree's counts, used by and built from, on or off |
 | `/` | search the names |
-| `gl` | the lens: the range of changes and the rules |
+| `F` | the filter: the range of changes and the rules |
 | `<C-d>` `<C-u>` `<C-e>` `<C-y>` | scroll the pane from the tree |
 | `gf` `gd` | that place in your own code |
 | `R` | ask again |
 | `q` | close |
 
 Gone from today's keys: `b` `u` (Built from and Used by are views), `c` `C`
-`t` (the tree and the Types view hold them), `d` `D` (the lens filters),
+`t` (the tree and the Types view hold them), `d` `D` (the filter does that),
 `v` (`<C-Tab>`), `~` (Used by is a view), `O` `H` (`>` `<` in the Map).
 
 - **Into the pane and back** are Vim's own window keys; seam maps none, so
@@ -1324,8 +1324,8 @@ The screens are locked in the design docs. The code must keep these rules:
   - A name is coloured as its declaration is, from that line's treesitter
     captures, painted once in view. Its kind also shows in its shape:
     `fn()`, `<Component>`, `Type`.
-- **The lens.** A column it hides something from says how many on a line
-  it already has, `+3 hidden  gl lens`, the count in `SeamLensHidden`, a
+- **The filter.** A column it hides something from says how many on a line
+  it already has, `+3 hidden  F filter`, the count in `SeamFilterHidden`, a
   muted red. One count however many rules. No row for what it hides.
 - **Code panes.**
   - A code pane is a scratch buffer of copied lines. It keeps the source
@@ -1346,7 +1346,7 @@ opens seam (`overview` is the tree, on the row; `page` and `called_by` the
 same with the pane on Used by, a type's in the pane; `calls` the code screen
 on the function, the tree on its row under it) on what the word under the cursor names in a buffer of the repo.
 `seam.here.resolve` is pure: the word, the file relative to the root and the
-cursor line, against the model. A contract (an export with a use, the lens's
+cursor line, against the model. A contract (an export with a use, the filter's
 `all_uses` counted) declared in this file, the one holding the cursor if
 several; else one this file uses; else the only one of that name. For calls
 and called by a graph node first the same way (declared here, else one this
@@ -1376,14 +1376,14 @@ as `here` finds a word in that file, but only one declared there. No view,
 the view seam has chosen. `seam.target` parses the string once and
 resolves it against a model; neither touches the open state. `check` reads
 the repo's treesitter index from disk (`index.peek`, kept per repo until
-its files change, no lens: what the lens hides is the reader's choice, not
+its files change, no filter: what the filter hides is the reader's choice, not
 a wrong link), so it runs headless and while seam shows another repo; no
 index, or an older one, says to open it with `:Seam` once. Its whys say
 what is wrong and what is near: `src/store.ts has no function, value or contract
 named sav; it has save, load, …`, `a type's Map has no display 'library':
 folder or type`. `show` starts seam on the repo, sets the view and display,
 then the row (a type in the pane, its file's row under it), the pane drawn
-at once; one that does not resolve, or the lens hides, says why and leaves
+at once; one that does not resolve, or the filter hides, says why and leaves
 the tree's `/` holding its name. It adds no screen: it opens the existing
 ones in a given state.
 
@@ -1418,9 +1418,9 @@ lua/seam/
   here.lua          the word under the cursor in a file to the contract or function it names
   target.lua        a link's target: the string parsed, then resolved in a model to a row, its view and display, or why not
   state.lua         the one table every screen reads: repo, models, tab, windows, what is shown
-  index.lua         the model from a source's JSON, the lens applied, its types hung on, where indexes live, indexing; the index made again behind the screens when files are newer than it, put in place whole with its types, and where an id of the old one is in the new
+  index.lua         the model from a source's JSON, the filter applied, its types hung on, where indexes live, indexing; the index made again behind the screens when files are newer than it, put in place whole with its types, and where an id of the old one is in the new
   theme.lua         highlight groups, hues
-  lens.lua          the lens: patterns, what it hides, .seams/lens.json
+  filter.lua          the filter: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar
   code.lua          a code pane: copied lines, copied captures painted in view, enclosing function
   draw/init.lua     rows, putting them in a buffer, the pieces both screens share
@@ -1436,7 +1436,7 @@ lua/seam/
   screen_tree.lua   the tree's tab layout, its keys and the pane beside it
   opening.lua       + and - in the pane: the type or function line under the cursor opened or closed in place
   told.lua          + and - on a name in the code: the TypeScript server's hover of it a level further in or back, the level kept by name, the rows the pane's Types leads with
-  graph.lua         the call graph read through the lens: what each way shows, a function's calls one level on
+  graph.lua         the call graph read through the filter: what each way shows, a function's calls one level on
   scope.lua         a file's bindings from treesitter: what each name resolves to in its function, the uses of a binding
   names.lua         what a name in the code is: a repo function, a type, an import's file, a value, a parameter, a field or method, its type and later uses
   codetypes.lua     the types the code does not write: after a value's name, after a function's parameters; the code's types display
@@ -1448,7 +1448,7 @@ lua/seam/
   views/uses.lua    the Uses view: a walk's uses by folder and file, the one shown lit
   views/names.lua   the Types view of a name in the code: a method's line, the type it is in, the types it names; a value's type the server says, where none is written
   types.lua         types as data: a hover to what a function takes and gives, each repo type's flow, a signature fitted to a row
-  lens_panel.lua    the lens float and its keys
+  filter_panel.lua    the filter float and its keys
   picker.lua        the / float on every screen: a prompt, a list of picks, fuzzy matching
   tsserver.lua      which TypeScript server seam asks: $SEAM_TS, the repo's, Mason's or the PATH's
   lookup.lua        package types on demand: the session's server, a name's definition asked where it is written, the declaration read out of its .d.ts, the package it is in; a value's hover and type definition where it is made; a repo type's hover flat and in full, asked in a copy of its file never written to disk; a name's hover at a verbosity level, and whether the next says more
@@ -1457,7 +1457,7 @@ lua/seam/
   changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from; an answer stands until the next is whole, and a gate can hold that one until what it is drawn with is ready
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
-  refs.lua          the refs a range can start from and the picker over them, f x in the lens
+  refs.lua          the refs a range can start from and the picker over them, f x in the filter
   warm.lua          the range's changes worked out ahead while you are idle: each changed file parsed and its diffs made, a few at a time
   views/changed.lua the diff on D: Code with the diff on a function, a type, a file or a folder; a type's own lines; a function's line as it was
   codediff.lua      the range's changes on the code shown: its changed lines numbered in the signs' colours, or with the diff on drawn inline; ]c [c
@@ -1481,10 +1481,10 @@ tests/
   typesview.lua     a function's line, the names that are types, the types opened in place laid out
   changes.lua       what changed: declarations compared, signature and body, files new and gone, uses at from, the hunks, the words, the layout folded
   map.lua           the Map's layouts on graphs written by hand: the facts, both ways, the flow, which groups close to fit
-  uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the lens hides, the head
+  uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the filter hides, the head
   lookup.lua        package types: the package from a path, the declaration around a position, a hover's code and type, the call that made a value, a type's hover flat; for real on the trial excalidraw with node_modules, skipped without it or a server
   check_map.lua     the Map on a real repo: each display on a function, a file, a folder and a type, T on folder, its groups closed to fit, l opening one and h closing it
-  check_changed.lua what changed on a real repo, in a git directory of its own that reads the repo's objects: the signs, gc, ]c [c, D's diff in Code and Types on both screens, the lens's range
+  check_changed.lua what changed on a real repo, in a git directory of its own that reads the repo's objects: the signs, gc, ]c [c, D's diff in Code and Types on both screens, the filter's range
   check.lua         every screen through its keys on a real repo, the foot on the Map and the Types view beside the tree, none on the code screen
 ```
 

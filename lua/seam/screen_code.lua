@@ -847,7 +847,7 @@ function M.all_keys()
         { 'gr', 'the reviews: choose or clear the active one' },
         { '/', 'search the names: a function or file on the code screen, a type in the pane' },
         { 'L H', on and ('the next and previous %s'):format(on.one) or "on a walk, its next and previous stop; else Vim's own" },
-        { 'gl', 'the lens: what seam shows, and the range of changes' },
+        { 'F', 'the filter: what seam shows, and the range of changes' },
         { 'gp', 'the pane hidden, the code across the screen; again, back' },
         {
           'gn',
@@ -876,7 +876,7 @@ function M.status()
   elseif st.code.ref then
     left = left .. '   ' .. st.code.ref.text
   end
-  local rules = st.lens and #st.lens.rules or 0
+  local rules = st.filter and #st.filter.rules or 0
   if pane.inside() and require('seam.views.held').shown(st.cwin.pane) then
     return hints.status(left, { { { '<C-w>h', 'the code' } } }, rules)
   elseif pane.inside() then
@@ -938,7 +938,7 @@ function M.status()
   if not st.pane_off and pane.can_scroll() then
     pg[#pg + 1] = '<M-j> <M-k>'
   end
-  local sg = { { 'gh', 'tree' }, '/', 'gl', 'q' }
+  local sg = { { 'gh', 'tree' }, '/', 'F', 'q' }
   local on = walk.current()
   if on then
     table.remove(sg, 3)
@@ -1121,8 +1121,8 @@ local function code_keys(buf)
       vim.cmd('normal! ' .. n .. 'L')
     end
   end, o(buf))
-  vim.keymap.set('n', 'gl', function()
-    S().open_lens()
+  vim.keymap.set('n', 'F', function()
+    S().open_filter()
   end, o(buf))
   vim.keymap.set('n', 'gp', M.toggle_pane, o(buf))
   vim.keymap.set('n', 'H', function()

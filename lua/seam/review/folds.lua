@@ -25,8 +25,55 @@ function M.opts()
   return {
     fold_level = lv,
     folded = folded,
-    notes_folded = b and b.notes_folded or false,
+    notes_folded = M.hidden(),
   }
+end
+
+--- Are the review's own words hidden, its prose and its notes: as `zn` last set them, else
+--- hidden everywhere but in a thread, whose words were asked for.
+---@return boolean
+function M.hidden()
+  local b = st.review
+  if not b then
+    return false
+  end
+  if b.notes_folded ~= nil then
+    return b.notes_folded
+  end
+  return not (st.screen == 'review' and active.on_thread())
+end
+
+--- Are the words on the group or section `id` hidden: `s` shows one's while the rest stay hidden.
+---@param id string|nil
+---@return boolean
+function M.quiet(id)
+  if not M.hidden() then
+    return false
+  end
+  local b = st.review
+  return not (id and b.told and b.told[id])
+end
+
+--- `s`: the words on the group `id` shown, or hidden again; `also` go the same way (a section's groups).
+---@param id string
+---@param also? string[]
+function M.tell(id, also)
+  local b = st.review
+  if not b then
+    return
+  end
+  if not M.hidden() then
+    vim.notify('seam: every explanation is shown; zn hides them', vim.log.levels.INFO)
+    return
+  end
+  b.told = b.told or {}
+  local on = not b.told[id]
+  b.told[id] = on or nil
+  for _, x in ipairs(also or {}) do
+    b.told[x] = on or nil
+  end
+  b.told_n = (b.told_n or 0) + 1
+  active.refresh()
 end
 
 --- Is the chunk with `key` folded: as it was set, else `default_folded`.
@@ -117,7 +164,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
     return require('seam.review.explain').toggle_item(m, want_folded)
   end
   if m.kind == 'annotation' or m.kind == 'review_prose' then
-    if want_folded == nil or want_folded ~= (b.notes_folded or false) then
+    if want_folded == nil or want_folded ~= M.hidden() then
       M.toggle_notes()
     end
     return true
@@ -133,7 +180,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
     if p then
       local list = rdoc.threads_at_line(b.doc, p, m.lnum)
       c = list[1]
-      if not c and b.notes_folded and #rdoc.notes_for_file(b.doc, p, { m.lnum, m.lnum }) > 0 then
+      if not c and M.hidden() and #rdoc.notes_for_file(b.doc, p, { m.lnum, m.lnum }) > 0 then
         if want_folded == nil or want_folded == false then
           M.toggle_notes()
         end
@@ -303,8 +350,10 @@ function M.toggle_notes()
   if not b then
     return
   end
-  b.notes_folded = not b.notes_folded
-  vim.notify('seam: inline notes ' .. (b.notes_folded and 'folded' or 'shown'), vim.log.levels.INFO)
+  b.notes_folded = not M.hidden()
+  b.told = {}
+  b.told_n = (b.told_n or 0) + 1
+  vim.notify('seam: explanations ' .. (b.notes_folded and 'hidden' or 'shown'), vim.log.levels.INFO)
   active.refresh()
 end
 

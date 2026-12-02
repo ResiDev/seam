@@ -104,7 +104,8 @@ function M.update_pane(keep_view)
     b.explain_mode,
     tostring(b.whole_file),
     tostring(b.fold_level or 0),
-    tostring(b.notes_folded or false),
+    tostring(require('seam.review.folds').hidden()),
+    tostring(b.told_n or 0),
     tostring(b.rev or 0),
     tostring(M.in_pane()),
   }, '|')

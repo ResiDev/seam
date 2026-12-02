@@ -28,7 +28,7 @@ local M = {}
 ---@field path string the file, the folder, or the file a type is declared in
 ---@field id string|nil a function's node id
 ---@field name string|nil a type's name
----@field contract table|nil the contract it names, for the lens
+---@field contract table|nil the contract it names, for the filter
 
 M.VIEWS = { 'Code', 'Types', 'Map' }
 local IDENT = '^[%a_$][%w_$]*$'

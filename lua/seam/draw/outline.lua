@@ -366,7 +366,7 @@ function M.rows(buf, m, o, rows)
     out[1] = row():add(
       wait and '  ' .. wait
         or o.only_changed and '  nothing changed from ' .. changes.range().from .. ' to the working tree'
-        or '  nothing the lens lets through',
+        or '  nothing the filter lets through',
       'SeamLabel'
     )
   end

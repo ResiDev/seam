@@ -1,5 +1,5 @@
 -- `/` on every screen: one float, a prompt `> query` with how many of how
--- many on its right, and a list under it of every candidate the lens lets
+-- many on its right, and a list under it of every candidate the filter lets
 -- through, the most used first, narrowed as you type with Neovim's own
 -- fuzzy match.
 local api = vim.api

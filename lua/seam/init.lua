@@ -8,8 +8,8 @@ local M = {}
 
 M.st = st
 M.index = index.index
-M.lens_changed = screen.lens_changed
-M.open_lens = screen.open_lens
+M.filter_changed = screen.filter_changed
+M.open_filter = screen.open_filter
 M.close = screen.close
 
 local function repo_root()
@@ -167,7 +167,7 @@ function M.here(how)
       if c then
         local node = m.graph and m.graph.nodes[c.id]
         if not vim.tbl_contains(m.contracts, c) then
-          say('the lens hides ' .. c.name .. ' (' .. c.path .. '); gl to see it')
+          say('the filter hides ' .. c.name .. ' (' .. c.path .. '); F to see it')
           return pick()
         end
         if node then
@@ -198,7 +198,7 @@ end
 --- Why `target` is nothing seam can show in the repo at `root`, for the
 --- agent who wrote it; nil when it is. Reads the repo's index on disk and
 --- leaves seam's open state alone, so it runs headless and while seam shows
---- another repo. A contract the lens hides still counts: the lens is the
+--- another repo. A contract the filter hides still counts: the filter is the
 --- reader's, not the link's.
 ---@param target string   e.g. "src/store.ts:save@Map/library"
 ---@param root string     the repo's root, absolute
@@ -254,7 +254,7 @@ function M.show(target, opts)
       end
       local c = at.contract
       if c and not vim.tbl_contains(m.contracts, c) then
-        return pick('the lens hides ' .. c.name .. ' (' .. c.path .. '); gl to see it')
+        return pick('the filter hides ' .. c.name .. ' (' .. c.path .. '); F to see it')
       end
       st.view = st.view or require('seam.views').new()
       if t.view == 'Map' then
@@ -272,7 +272,7 @@ function M.show(target, opts)
       if at.kind == 'type' then
         tree.show_type(at.name, t.view)
       elseif not shown then
-        return pick('the lens hides ' .. at.path .. '; gl to see it')
+        return pick('the filter hides ' .. at.path .. '; F to see it')
       end
       -- drawn now, not once the cursor rests: no key follows to wake it
       require('seam.pane').flush()

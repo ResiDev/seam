@@ -44,7 +44,7 @@ function M.new_state(doc)
     folded = {},
     chunk_folds = {},
     nav_stack = {},
-    notes_folded = false,
+    told = {},
     rows = {},
     shown_key = nil,
     rev = 0,

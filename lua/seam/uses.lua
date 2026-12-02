@@ -58,7 +58,7 @@ function M.at(m, path, line, col)
   end
 end
 
---- The uses of `x` as a walk's stops, and how many more the lens keeps out. A function's are
+--- The uses of `x` as a walk's stops, and how many more the filter keeps out. A function's are
 --- its calls, one a call, and the places another file names it as a type; a value's and a
 --- type's the places another file names it, and in its own file the declarations naming it,
 --- one a place when `opts.named` finds them; a type's, too, the functions that give or take

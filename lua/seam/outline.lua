@@ -161,7 +161,7 @@ function M.listed(m, path, shows)
 end
 
 --- Every file the tree holds, path -> true: those with a function or an
---- export, no test, through the lens.
+--- export, no test, through the filter.
 ---@param m table
 ---@return table<string, true>
 local function files(m)
@@ -196,7 +196,7 @@ function M.files_under(m, dir)
   return n
 end
 
--- the tree's folders and files, walked once for a model and its lens
+-- the tree's folders and files, walked once for a model and its filter
 local function walk(m)
   local c = m.outline_walk
   if not (c and c.visible == m.visible) then
@@ -274,7 +274,7 @@ local function folders(path)
   return out
 end
 
---- Fan-in and fan-out, once for a model and its lens, by key: a function's
+--- Fan-in and fan-out, once for a model and its filter, by key: a function's
 --- node id, `f:<path>` a file's, `d:<path>` a folder's whole path. A
 --- function: the functions calling it and those it calls. A file or a
 --- folder: the functions outside it that call into it, and those outside

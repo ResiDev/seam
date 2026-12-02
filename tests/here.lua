@@ -100,10 +100,10 @@ eq(resolve('const', 'src/run.ts', 14, 'calls'), { CREATE, enclosing = true }, 'c
 eq(resolve('const', 'src/run.ts', 45, 'calls'), {}, 'calls: between functions, nothing')
 eq(resolve('nothing', 'src/run.ts', 14), {}, 'overview: no enclosing fallback')
 
--- the lens leaves exports with all_uses: they still count as contracts
+-- the filter leaves exports with all_uses: they still count as contracts
 local e = m.exports[2]
 e.all_uses, e.uses = e.uses, {}
-eq(resolve('startRun', 'src/app.ts', 5), { START }, 'what the lens hid still resolves')
+eq(resolve('startRun', 'src/app.ts', 5), { START }, 'what the filter hid still resolves')
 
 -- a file outside the repo: by name alone
 eq(resolve('createRun', nil, 1), { CREATE }, 'no path: the only one')

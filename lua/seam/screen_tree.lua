@@ -536,7 +536,7 @@ function M.all_keys()
   if pane.inside() then
     return pane.all_keys 'tree'
   end
-  local seam = { { 'gr', 'the reviews: choose the active one' }, { 'gl', 'the lens: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
+  local seam = { { 'gr', 'the reviews: choose the active one' }, { 'F', 'the filter: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
   if #st.names > 1 then
     seam[#seam + 1] = { 'S', 'the next source' }
   end
@@ -631,7 +631,7 @@ function M.status()
     left = 'only goal ' .. gsel.n .. '   ' .. left
   end
   left = pane.said(left)
-  local rules = st.lens and #st.lens.rules or 0
+  local rules = st.filter and #st.filter.rules or 0
   -- in a buffer held, its own keys: seam's are on the tree
   if pane.inside() and require('seam.views.held').shown(st.owin.pane) then
     return hints.status(left, { { { '<C-w>h', 'the tree' } } }, rules)
@@ -661,7 +661,7 @@ function M.status()
       row[#row + 1] = 'J'
     end
   end
-  local seam = { 's', '/', 'gl', 'q' }
+  local seam = { 's', '/', 'F', 'q' }
   -- the change keys take the room of the ones every tree has, still in ?
   if changes.any() then
     row = vim.list_extend(
@@ -670,7 +670,7 @@ function M.status()
         return k ~= 'h'
       end, row)
     )
-    seam = { 'gl', 'q' }
+    seam = { 'F', 'q' }
   end
   if active.doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
@@ -717,8 +717,8 @@ local function tree_keys(buf)
   vim.keymap.set('n', '/', function()
     M.search()
   end, o(buf))
-  vim.keymap.set('n', 'gl', function()
-    S().open_lens()
+  vim.keymap.set('n', 'F', function()
+    S().open_filter()
   end, o(buf))
   vim.keymap.set('n', 'C', function()
     if not active.doc() then

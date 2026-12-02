@@ -7,7 +7,7 @@
 ---@field path? string    -- a folder picked, 'packages/core/', or a file
 ---@field pattern? string -- or what was typed, '**checklist**'
 ---@field cols table<seam.Col, seam.Way> -- a column missing, left be
----@class seam.Lens
+---@class seam.Filter
 ---@field rules seam.Rule[]
 local M = {}
 
@@ -173,9 +173,9 @@ end
 
 --- A function telling whether a path shows in a column: under one of the
 --- column's `only` rules when it has any, and under none of its `hide` ones.
-function M.visibility(lens)
+function M.visibility(filter)
   local only, hide = { contracts = {}, built = {}, used = {} }, { contracts = {}, built = {}, used = {} }
-  for _, r in ipairs(lens.rules) do
+  for _, r in ipairs(filter.rules) do
     local test = M.test(r)
     for _, col in ipairs(M.COLS) do
       local way = r.cols[col]
@@ -210,11 +210,11 @@ function M.visibility(lens)
   end
 end
 
---- Point each export's uses and deps at what the lens lets through, keeping
---- the full lists beside them, so every screen follows the lens unchanged.
-function M.apply(lens, m)
-  local visible = M.visibility(lens)
-  -- the call tree asks as it draws; its counts were for the lens before
+--- Point each export's uses and deps at what the filter lets through, keeping
+--- the full lists beside them, so every screen follows the filter unchanged.
+function M.apply(filter, m)
+  local visible = M.visibility(filter)
+  -- the call tree asks as it draws; its counts were for the filter before
   m.visible = visible
   if m.graph then
     m.graph.memo = {}
@@ -263,8 +263,8 @@ end
 
 --- Every file the index knows: where contracts live and where they are used.
 function M.files(m)
-  if m.lens_files then
-    return m.lens_files
+  if m.filter_files then
+    return m.filter_files
   end
   local set = {}
   for _, e in ipairs(m.exports) do
@@ -275,7 +275,7 @@ function M.files(m)
   end
   local list = vim.tbl_keys(set)
   table.sort(list)
-  m.lens_files = list
+  m.filter_files = list
   return list
 end
 
@@ -304,18 +304,19 @@ function M.rule_files(m, rule)
   return out
 end
 
---- Where a repository keeps its lens, beside its code.
+--- Where a repository keeps its filter, beside its code. The file has the
+--- name the filter had, the lens, so rules saved under it are still read.
 function M.file(root)
   return root .. '/.seams/lens.json'
 end
 
----@return seam.Lens
+---@return seam.Filter
 function M.load(root)
   local ok, lines = pcall(vim.fn.readfile, M.file(root))
   local ok2, d = pcall(vim.json.decode, ok and table.concat(lines, '\n') or '')
-  local lens = M.new()
+  local filter = M.new()
   if not ok2 or type(d) ~= 'table' then
-    return lens
+    return filter
   end
   for _, r in ipairs(type(d.rules) == 'table' and d.rules or {}) do
     local rule = { cols = {} }
@@ -332,22 +333,22 @@ function M.load(root)
           end
         end
       end
-      table.insert(lens.rules, rule)
+      table.insert(filter.rules, rule)
     end
   end
-  return lens
+  return filter
 end
 
---- One rule a line, so it reads and diffs well. An empty lens is no file.
-function M.save(lens, root)
+--- One rule a line, so it reads and diffs well. An empty filter is no file.
+function M.save(filter, root)
   local file = M.file(root)
-  if #lens.rules == 0 then
+  if #filter.rules == 0 then
     vim.fn.delete(file)
     vim.fn.delete(vim.fs.dirname(file), 'd')
     return
   end
   local out = { '{', '  "rules": [' }
-  for i, r in ipairs(lens.rules) do
+  for i, r in ipairs(filter.rules) do
     local parts = { ('%s: %s'):format(r.path and '"path"' or '"pattern"', vim.json.encode(M.label(r))) }
     for _, way in ipairs { 'only', 'hide' } do
       local cols = vim.tbl_filter(function(c)
@@ -357,7 +358,7 @@ function M.save(lens, root)
         parts[#parts + 1] = ('"%s": %s'):format(way, vim.json.encode(cols))
       end
     end
-    out[#out + 1] = '    { ' .. table.concat(parts, ', ') .. ' }' .. (i < #lens.rules and ',' or '')
+    out[#out + 1] = '    { ' .. table.concat(parts, ', ') .. ' }' .. (i < #filter.rules and ',' or '')
   end
   out[#out + 1] = '  ]'
   out[#out + 1] = '}'

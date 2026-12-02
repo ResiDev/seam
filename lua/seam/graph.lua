@@ -1,4 +1,4 @@
--- The call graph read through the lens: which paths each way of reading it
+-- The call graph read through the filter: which paths each way of reading it
 -- shows, and what a function calls or what calls it, one level on. Pure, so
 -- the specs drive it on a graph written by hand.
 local M = {}
@@ -24,17 +24,17 @@ local function all()
   return true
 end
 
---- The lens column each way of reading the graph follows: what a function
+--- The filter column each way of reading the graph follows: what a function
 --- calls is what it is built from, what calls it is what uses it, and the
 --- starts from the top are the contracts.
-M.LENS = { down = 'built', up = 'used', top = 'contracts' }
+M.FILTER = { down = 'built', up = 'used', top = 'contracts' }
 
---- Whether a path shows, read `way`, under the model's lens.
----@param m table|nil the model, its lens in m.visible
+--- Whether a path shows, read `way`, under the model's filter.
+---@param m table|nil the model, its filter in m.visible
 ---@param way seam.Dir|'top'
 ---@return fun(path: string): boolean
 function M.visible(m, way)
-  local v, col = m and m.visible, M.LENS[way]
+  local v, col = m and m.visible, M.FILTER[way]
   return v and function(path)
     return v(path, col)
   end or all

@@ -1,5 +1,5 @@
 -- Drive every screen state through its real keys and report what broke.
---   SEAM_REPO=<path> [SEAM_MAX=n] [SEAM_LENS=1] nvim --headless -c 'luafile tests/check.lua'
+--   SEAM_REPO=<path> [SEAM_MAX=n] [SEAM_FILTER=1] nvim --headless -c 'luafile tests/check.lua'
 -- Exits 0 when nothing failed. Uses your config, so other plugins' keys and
 -- treesitter queries are the ones you have.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
@@ -15,7 +15,7 @@ vim.g.seam_reindex = false
 -- the pane drawn on each move, not once the cursor rests, so each key's pane is there to check
 require('seam.pane').DELAY = 0
 local picker = require 'seam.picker'
-local function lens_any(c)
+local function filter_any(c)
   return c.contracts or c.built or c.used
 end
 local st = seam.st
@@ -76,31 +76,31 @@ if not st.tab then
   vim.cmd 'cquit 1'
 end
 vim.wait(200)
--- the check marks the lens; the repository's own file goes back as it was
-local lens_file = require('seam.lens').file(st.root)
-local lens_before = vim.uv.fs_stat(lens_file) and vim.fn.readfile(lens_file, 'b')
+-- the check marks the filter; the repository's own file goes back as it was
+local filter_file = require('seam.filter').file(st.root)
+local filter_before = vim.uv.fs_stat(filter_file) and vim.fn.readfile(filter_file, 'b')
 vim.api.nvim_create_autocmd('VimLeavePre', {
   callback = function()
-    if lens_before then
-      vim.fn.mkdir(vim.fs.dirname(lens_file), 'p')
-      vim.fn.writefile(lens_before, lens_file, 'b')
+    if filter_before then
+      vim.fn.mkdir(vim.fs.dirname(filter_file), 'p')
+      vim.fn.writefile(filter_before, filter_file, 'b')
     else
-      vim.fn.delete(lens_file)
-      vim.fn.delete(vim.fs.dirname(lens_file), 'd')
+      vim.fn.delete(filter_file)
+      vim.fn.delete(vim.fs.dirname(filter_file), 'd')
     end
   end,
 })
-if os.getenv 'SEAM_LENS' then
-  st.lens = {
+if os.getenv 'SEAM_FILTER' then
+  st.filter = {
     rules = {
       { path = 'packages/', cols = { contracts = 'only', used = 'only' } },
-      { pattern = '*.test.*', cols = require('seam.lens').all 'hide' },
+      { pattern = '*.test.*', cols = require('seam.filter').all 'hide' },
       { pattern = 'tests/', cols = { used = 'hide' } },
       { pattern = '/(fixtures|examples)/', cols = { built = 'hide' } },
     },
   }
-  seam.lens_changed()
-  io.stdout:write(('with a lens: %d contracts\n'):format(#st.models[st.cur].contracts))
+  seam.filter_changed()
+  io.stdout:write(('with a filter: %d contracts\n'):format(#st.models[st.cur].contracts))
 end
 
 -- the tree: its four windows on its own buffers, its rows with the cursor on
@@ -573,10 +573,10 @@ do
   if hints.is_open() or api.nvim_get_current_win() ~= st.owin.tree then
     fail '? or <Esc> did not close the keys back to the tree'
   end
-  -- the lens over the tree: a folder hidden from contracts leaves it, the cursor kept
-  where = 'tree lens'
+  -- the filter over the tree: a folder hidden from contracts leaves it, the cursor kept
+  where = 'tree filter'
   if f then
-    local L, saved = require 'seam.lens', st.lens
+    local L, saved = require 'seam.filter', st.filter
     tree_screen.reveal(f.id)
     local other, odir
     for _, r in ipairs(st.orows) do
@@ -586,37 +586,37 @@ do
       end
     end
     if other then
-      st.lens = L.new()
-      table.insert(st.lens.rules, { path = odir .. '/', cols = { contracts = 'hide' } })
-      seam.lens_changed()
+      st.filter = L.new()
+      table.insert(st.filter.rules, { path = odir .. '/', cols = { contracts = 'hide' } })
+      seam.filter_changed()
       check_tree()
       if row_of('f:' .. other) then
-        fail('the lens hides ' .. other .. ' and its row stayed')
+        fail('the filter hides ' .. other .. ' and its row stayed')
       end
       if st.outline.cursor ~= 'f:' .. f.path .. '\n' .. f.id or (tree_screen.at() or {}).id ~= f.id then
-        fail 'the lens moved the cursor'
+        fail 'the filter moved the cursor'
       end
-      st.lens = saved
-      seam.lens_changed()
+      st.filter = saved
+      seam.filter_changed()
       check_tree()
     end
   end
 end
 
--- the lens panel, through its keys and its picker; then put the lens back
+-- the filter panel, through its keys and its picker; then put the filter back
 do
-  local panel = require 'seam.lens_panel'
-  local L = require 'seam.lens'
-  local saved = vim.deepcopy(st.lens)
+  local panel = require 'seam.filter_panel'
+  local L = require 'seam.filter'
+  local saved = vim.deepcopy(st.filter)
   local function expect(ok, what)
     if not ok then
       fail(what)
     end
   end
   local function last()
-    return st.lens.rules[#st.lens.rules]
+    return st.filter.rules[#st.filter.rules]
   end
-  where = 'lens panel'
+  where = 'filter panel'
   key 'L'
   expect(panel.is_open(), 'L did not open the panel')
   -- the picker: type, wait for the live list, take the row asked for
@@ -647,13 +647,13 @@ do
     p:close()
     vim.wait(1000, panel.is_open)
   end
-  local n2 = #st.lens.rules
+  local n2 = #st.filter.rules
   pick([[/\.(test|spec)\./]], function(it)
     return it.kind == 'pattern'
   end)
-  expect(#st.lens.rules == n2 + 1 and last().pattern == [[/\.(test|spec)\./]], 'the picker did not add the regex')
+  expect(#st.filter.rules == n2 + 1 and last().pattern == [[/\.(test|spec)\./]], 'the picker did not add the regex')
   expect(#L.rule_files(st.models[st.cur], last()) > 0, 'the regex holds no file')
-  expect(panel.is_open() and vim.bo.filetype == 'seamlens', 'the panel did not come back after the picker')
+  expect(panel.is_open() and vim.bo.filetype == 'seamfilter', 'the panel did not come back after the picker')
   key 'c'
   expect(last().cols.contracts == 'only' and not last().cols.used, 'c on the picked rule did not turn contracts to only')
   key 'c'
@@ -667,14 +667,14 @@ do
   key '<Space>'
   expect(last().cols.contracts == 'hide' and last().cols.built == 'hide' and last().cols.used == 'hide', 'space did not turn all three to hide')
   key '<Space>'
-  expect(not lens_any(last().cols), 'space did not leave all three be')
+  expect(not filter_any(last().cols), 'space did not leave all three be')
   local folder = pick('src', function(it)
     return it.kind == 'folder'
   end)
   expect(folder and last().path == folder.path, 'the picker did not add a folder')
-  local before = #st.lens.rules
+  local before = #st.filter.rules
   key 'd'
-  expect(#st.lens.rules == before - 1, 'd did not delete')
+  expect(#st.filter.rules == before - 1, 'd did not delete')
   local function type_in(keys, text)
     key(keys)
     local buf = api.nvim_get_current_buf()
@@ -685,29 +685,29 @@ do
   key 'k'
   type_in('e', 'tests/')
   expect(last().pattern == 'tests/', 'e did not edit it: ' .. tostring(last().pattern))
-  st.lens.rules = {
+  st.filter.rules = {
     { path = 'packages/', cols = L.all 'only' },
     { pattern = '**/src/**', cols = { contracts = 'only' } },
     { pattern = '*.test.*', cols = L.all 'hide' },
     { pattern = [[/\.(test|spec)\./]], cols = { built = 'hide', used = 'only' } },
   }
-  seam.lens_changed()
+  seam.filter_changed()
   local back = L.load(st.root)
-  expect(vim.deep_equal(back, st.lens), 'the lens did not come back from ' .. L.file(st.root) .. ': ' .. vim.inspect(back))
-  local r = st.lens.rules
+  expect(vim.deep_equal(back, st.filter), 'the filter did not come back from ' .. L.file(st.root) .. ': ' .. vim.inspect(back))
+  local r = st.filter.rules
   key 'U'
   expect(not r[1].cols.used and not r[4].cols.used and r[4].cols.built == 'hide', 'U did not clear used by alone')
   key 'C'
   expect(not r[3].cols.contracts and r[3].cols.built == 'hide', 'C did not clear contracts alone')
   key 'B'
-  expect(not lens_any(r[1].cols), 'B did not clear built from')
+  expect(not filter_any(r[1].cols), 'B did not clear built from')
   r[3].cols = L.all 'hide'
   key 'X'
-  expect(not lens_any(r[3].cols) and #r == 4, 'X did not clear every column, keeping the rules')
+  expect(not filter_any(r[3].cols) and #r == 4, 'X did not clear every column, keeping the rules')
   key 'q'
   expect(not panel.is_open(), 'q did not close the panel')
-  st.lens = saved
-  seam.lens_changed()
+  st.filter = saved
+  seam.filter_changed()
 end
 
 -- the code screen: J on a function's row puts its code on the left, each
@@ -948,14 +948,14 @@ do
       if st.code.display ~= 'code' then
         fail 'gs on the types did not come back to the code'
       end
-      -- L opens the lens over the code; q closes it, back in the code
+      -- L opens the filter over the code; q closes it, back in the code
       key 'L'
-      if not require('seam.lens_panel').is_open() then
-        fail 'L on the code screen did not open the lens'
+      if not require('seam.filter_panel').is_open() then
+        fail 'L on the code screen did not open the filter'
       end
       key 'q'
-      if require('seam.lens_panel').is_open() or st.screen ~= 'code' or api.nvim_get_current_win() ~= st.cwin.code then
-        fail 'q on the lens did not come back to the code'
+      if require('seam.filter_panel').is_open() or st.screen ~= 'code' or api.nvim_get_current_win() ~= st.cwin.code then
+        fail 'q on the filter did not come back to the code'
       end
       -- <Tab> in the code flips the pane's tabs, or from a view aside back
       local V = require 'seam.views'

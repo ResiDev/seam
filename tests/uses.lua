@@ -1,6 +1,6 @@
 -- The uses of a function, a value and a type as a walk's stops, on a model written by hand:
 -- one stop a call, by file then line, tests last; a value's and a type's from the places
--- other files name them and the declarations of their own file; what the lens keeps out
+-- other files name them and the declarations of their own file; what the filter keeps out
 -- counted; and where the walk says it is, in the head.
 --   nvim -l tests/uses.lua
 -- Exits 0 when nothing failed.
@@ -113,13 +113,13 @@ eq(uses.stops(m, fn)[1].place.id, nil, 'a call as a file loads sits in no functi
 eq(said((uses.stops(m, { kind = 'fn', id = IDLE }))), {}, 'a function nothing calls has no stops')
 eq(uses.walk(m, { kind = 'fn', id = 'src/gone.ts:1:gone' }), nil, 'what the index does not know has no walk')
 
--- the lens: what used by hides is counted, not shown
-local lensed = model()
-lensed.visible = function(path, col)
+-- the filter: what used by hides is counted, not shown
+local filtered = model()
+filtered.visible = function(path, col)
   return not (col == 'used' and path:find '^src/run/')
 end
-local stops, hidden = uses.stops(lensed, fn)
-eq({ #stops, hidden }, { 4, 3 }, 'the calls the lens hides from used by are counted apart')
+local stops, hidden = uses.stops(filtered, fn)
+eq({ #stops, hidden }, { 4, 3 }, 'the calls the filter hides from used by are counted apart')
 
 -- a value: each place another file names it, and the declarations of its own file
 local value = { kind = 'fn', id = LIMIT }

@@ -1,5 +1,5 @@
 -- What the Map draws from, read off the model: a function's calls and
--- callers through the lens, how much it goes on to reach, what crosses a
+-- callers through the filter, how much it goes on to reach, what crosses a
 -- folder's or a file's edge, a type's makers and takers, the names taken
 -- from libraries and where, and the names the Map writes folders and files
 -- by. Pure, so the specs drive it on a graph
@@ -169,7 +169,7 @@ function M.within(dir)
   end
 end
 
---- Every call through the lens, tests left out at both ends, as `{ from,
+--- Every call through the filter, tests left out at both ends, as `{ from,
 --- to }` node ids by path then line and then as written, each pair once:
 --- what the edges of folders and files are read from.
 ---@param m table

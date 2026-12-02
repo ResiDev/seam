@@ -1,6 +1,6 @@
 -- The model: a repo's index read from its JSON, one model a source, with the
--- lens applied; where indexes live, and making one with treesitter.
-local lenses = require 'seam.lens'
+-- filter applied; where indexes live, and making one with treesitter.
+local filters = require 'seam.filter'
 local st = require 'seam.state'
 local types = require 'seam.types'
 local M = {}
@@ -96,12 +96,12 @@ function M.graph(list)
   return g
 end
 
---- A model from a source's JSON, `lens` applied when given, its types hung
+--- A model from a source's JSON, `filter` applied when given, its types hung
 --- on from `types.json` beside it.
 ---@param file string
----@param lens? seam.Lens
+---@param filter? seam.Filter
 ---@return table
-function M.read(file, lens)
+function M.read(file, filter)
   local fh = assert(io.open(file, 'r'))
   local s = fh:read '*a'
   fh:close()
@@ -164,8 +164,8 @@ function M.read(file, lens)
       m.contracts[#m.contracts + 1] = e
     end
   end
-  if lens then
-    lenses.apply(lens, m)
+  if filter then
+    filters.apply(filter, m)
   end
   M.attach_types(m, vim.fs.dirname(file))
   return m
@@ -197,7 +197,7 @@ function M.load(only)
     local stat = vim.uv.fs_stat(f)
     local mt = stat and (stat.mtime.sec .. ':' .. stat.size) or ''
     if not st.models[name] or st.models[name].mtime ~= mt then
-      local ok, m = pcall(M.read, f, st.lens)
+      local ok, m = pcall(M.read, f, st.filter)
       if ok then
         m.mtime = mt
         st.models[name] = m
@@ -219,7 +219,7 @@ end
 local peeked = {}
 
 --- The repo's treesitter model as it is on disk, for looking without
---- opening seam on it: seam's open state untouched, no lens; kept until its
+--- opening seam on it: seam's open state untouched, no filter; kept until its
 --- index or types change. Nil when the repo has no index.
 ---@param root string
 ---@return table|nil

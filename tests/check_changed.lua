@@ -5,7 +5,7 @@
 -- working tree undoes that edit: the file's function changed in its
 -- signature, one gone and one new. Nothing is written in the repo.
 -- The signs in the tree, gc, ]c [c, D's diff in Code and its displays and
--- in Types, ]c in the pane, a row the range left alone plain, the lens's
+-- in Types, ]c in the pane, a row the range left alone plain, the filter's
 -- range, a range picked, ]c on the code screen, its code and its types
 -- with the diff.
 local api = vim.api
@@ -356,13 +356,13 @@ return function(t)
     fail 'J did not open the code screen'
   end
 
-  -- the lens: the range on its first row; a range picked, the head naming it, no signs
-  t.where 'changed lens'
+  -- the filter: the range on its first row; a range picked, the head naming it, no signs
+  t.where 'changed filter'
   api.nvim_set_current_win(st.owin.tree)
   key 'L'
-  local lens = api.nvim_buf_get_lines(api.nvim_get_current_buf(), 0, 3, false)
-  if not (lens[2] or ''):find('changes   from  HEAD   to  the working tree', 1, true) then
-    fail('the lens does not start with the range: ' .. tostring(lens[2]))
+  local filter = api.nvim_buf_get_lines(api.nvim_get_current_buf(), 0, 3, false)
+  if not (filter[2] or ''):find('changes   from  HEAD   to  the working tree', 1, true) then
+    fail('the filter does not start with the range: ' .. tostring(filter[2]))
   end
   local refs = require 'seam.refs'
   if (refs.list(repo)[1] or {}).id ~= 'HEAD' then

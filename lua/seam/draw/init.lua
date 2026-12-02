@@ -258,7 +258,7 @@ function M.path(r, path, line)
   end
 end
 
---- What the lens keeps out of a column, said on a line already there: `n`
+--- What the filter keeps out of a column, said on a line already there: `n`
 --- in red, `+n hidden` unless `what` words it, and the key that shows why.
 --- Nothing when it hides nothing.
 ---@param r table
@@ -269,7 +269,7 @@ end
 function M.hidden(r, n, what, gap)
   if n > 0 then
     r:add(gap or '   ')
-    r:add(what or ('+' .. n .. ' hidden'), 'SeamLensHidden'):add('  gl lens', 'SeamLabel')
+    r:add(what or ('+' .. n .. ' hidden'), 'SeamFilterHidden'):add('  F filter', 'SeamLabel')
   end
   return r
 end

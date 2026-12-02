@@ -110,10 +110,14 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
   out[#out + 1] = r
 end
 
-local function add_prose_group_block(out, grp, pw)
+local function add_prose_group_block(out, grp, pw, quiet)
   local h = row { kind = 'prose_head', group_id = grp.id }
   h:add('  ¶ ', 'SeamTitle'):add(grp.title, 'SeamBold')
   out[#out + 1] = h
+  if quiet then
+    h:add('  (s)', 'SeamDim')
+    return
+  end
   out[#out + 1] = row()
   rdraw.add_markdown(out, grp.body or '', pw, '    ')
 end
@@ -123,6 +127,8 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   local pw = opts.pane_w or 80
   local inline_mode = opts.explain_mode ~= 'top'
   local fo = folds.opts()
+  -- the review's words on this chunk hidden, its code alone: `s` shows its group's
+  local quiet = folds.quiet(grp and grp.id)
   local add, del = rdoc.chunk_stats(st.root, doc, chunk)
   local range_str = chunk.lines and (':' .. chunk.lines[1] .. (chunk.lines[2] and ('-' .. chunk.lines[2]) or '')) or ''
   local h = row {
@@ -155,13 +161,17 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     end
   end
   out[#out + 1] = h
+  local said = #(chunk.notes or {}) + ((chunk.summary and chunk.summary ~= '') and 1 or 0)
+  if quiet and grp and said > 0 then
+    h:add(('  %s (s)'):format(plural(said, 'note')), 'SeamDim')
+  end
 
   local has_top_prose = false
-  if opts.show_group_body and grp and grp.body and grp.body ~= '' then
+  if not quiet and opts.show_group_body and grp and grp.body and grp.body ~= '' then
     rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
     has_top_prose = true
   end
-  if chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) then
+  if not quiet and chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) then
     rdraw.add_prose(out, chunk.summary, pw, 'SeamRange', 'SeamText')
     has_top_prose = true
   end
@@ -170,8 +180,12 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   end
 
   local ns = inline_mode and notes_for(chunk) or nil
-  local keep = keep_lines_for(doc, chunk, inline_mode and not fo.notes_folded, opts.skip_threads, opts.highlight_range)
-  if ns and not fo.notes_folded then
+  if quiet and grp then
+    -- no mark a noted line: the chunk's head counts them
+    ns = nil
+  end
+  local keep = keep_lines_for(doc, chunk, inline_mode and not quiet, opts.skip_threads, opts.highlight_range)
+  if ns and not quiet then
     for _, n in ipairs(ns) do
       if n.line then
         keep[n.line] = true
@@ -195,7 +209,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     rdraw.splice_code_rows(out, start_idx, chunk.file, doc, {
       notes = ns,
       show_notes = inline_mode,
-      notes_folded = fo.notes_folded,
+      notes_folded = quiet,
       fold_level = fo.fold_level,
       folded = fo.folded,
       skip_threads = opts.skip_threads,
@@ -472,7 +486,7 @@ local function add_fold_hints(t)
     t:add('   ·   threads: ', 'SeamLabel'):add(rdraw.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
   end
   if fo.notes_folded then
-    t:add('   ·   notes hidden (zn)', 'SeamRange')
+    t:add('   ·   explanations hidden (s this group, zn all)', 'SeamRange')
   end
   if st.review and #(st.review.nav_stack or {}) > 0 then
     t:add('   ·   gb back', 'SeamTitle')
@@ -580,6 +594,8 @@ function M.overview(sec, keep_view)
   local out = { row() }
   if flt then
     -- nothing of the goal's own prose on a file row
+  elseif folds.quiet('sec:' .. sec.id) then
+    -- the section's own words hidden: `s` on its head
   elseif sec.body and sec.body ~= '' then
     rdraw.add_markdown(out, sec.body, pw, '  ')
     out[#out + 1] = row()
@@ -608,7 +624,7 @@ function M.overview(sec, keep_view)
         out[#out + 1] = row()
       end
       first_block = false
-      add_prose_group_block(out, grp, pw)
+      add_prose_group_block(out, grp, pw, folds.quiet(grp.id))
     else
       if not first_block then
         out[#out + 1] = row()
@@ -621,7 +637,7 @@ function M.overview(sec, keep_view)
         out[#out + 1] = gh
         out[#out + 1] = row()
       end
-      if grp.body and grp.body ~= '' then
+      if grp.body and grp.body ~= '' and not folds.quiet(grp.id) then
         rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
         out[#out + 1] = row()
       end
@@ -730,7 +746,7 @@ function M.section(item, keep_view)
     draw.put(st.rbuf.phead, { h, row(), t })
 
     local out = { row() }
-    if grp.body and grp.body ~= '' then
+    if grp.body and grp.body ~= '' and not folds.quiet(grp.id) then
       rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
       out[#out + 1] = row()
     end

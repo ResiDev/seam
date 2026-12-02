@@ -149,7 +149,7 @@ eq(f 'f:pa/src/a.ts', { 0, 2 }, "a.ts calls b1 and c1, not a2 in itself; main's 
 eq(f 'd:pa/src', { 0, 1 }, 'pa/src: b1 is called only from inside it; it calls c1 outside')
 eq({ f 'd:pa/src/sub', f 'd:pb' }, { { 0, 1 }, { 1, 0 } }, 'sub calls b1 out of it; pb used by a1')
 eq(f 'f:pa/src/main.ts', { 0, 0 }, 'a file calling nothing outside, through its top alone: none')
-expect(outline.fan(m) == fan, 'the counts are made once a model and lens')
+expect(outline.fan(m) == fan, 'the counts are made once a model and filter')
 
 -- #: the tree's counts on and off, its order kept
 o = outline.new()
@@ -245,23 +245,23 @@ eq({ outline.reveal(m, o, 'pa/src/sub'), o.cursor }, { true, 'd:pa/src/sub' }, '
 expect(row(outline.rows(m, o), 'd:pa/src/sub') ~= nil, 'the folder is a row, the folders above it opened', o.cursor)
 eq(outline.reveal(m, o, 'pa/src/nowhere'), false, 'a folder the tree does not hold')
 
--- the lens: a folder hidden from contracts leaves the tree
+-- the filter: a folder hidden from contracts leaves the tree
 m.visible = function(path, col)
   return not (col == 'contracts' and path:find '^pb/')
 end
 eq(
   keys(outline.rows(m, outline.new())),
   { 'd:pa', 'd:pa/src/sub', 'f:pa/src/a.ts', 'f:pa/src/b.ts', 'f:pa/src/main.ts', 'f:pa/src/types.ts', 'd:pb' },
-  'the lens hides c.ts, its package kept'
+  'the filter hides c.ts, its package kept'
 )
 eq({ outline.count(outline.fan(m), 'f:pb/c.ts') }, { 0, 0 }, 'nothing counted into what the tree hides')
 m.visible = function(path, col)
   return not (col == 'used' and path:find '^pa/src/sub/')
 end
-eq({ outline.count(outline.fan(m), 'f:pa/src/b.ts') }, { 1, 0 }, 'a caller the lens hides from used by is not counted')
+eq({ outline.count(outline.fan(m), 'f:pa/src/b.ts') }, { 1, 0 }, 'a caller the filter hides from used by is not counted')
 
 -- the call graph one level on (seam.graph): as written, a call made twice
--- one kid; going up, tests apart; the lens's column each way
+-- one kid; going up, tests apart; the filter's column each way
 do
   local graph = require 'seam.graph'
   local g = m.graph
@@ -297,7 +297,7 @@ do
     end,
   }, 'down') 'pb/c.ts'
   eq(seen, { 'built' }, 'calls follow built from')
-  eq(graph.visible(nil, 'up') 'x', true, 'no lens: everything')
+  eq(graph.visible(nil, 'up') 'x', true, 'no filter: everything')
 end
 
 -- tests: by name, or in a test folder

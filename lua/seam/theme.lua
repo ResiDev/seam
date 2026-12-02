@@ -52,9 +52,9 @@ function M.setup()
   s('SeamMode', { fg = '#1a1b26', bg = '#7aa2f7', bold = true })
   s('SeamStatus', { fg = '#a9b1d6', bg = '#16161e' })
   s('SeamSep', { fg = '#3b4261' })
-  -- the lens: what it hides in a muted red, apart from the pink package hue
-  s('SeamLensHidden', { fg = '#c45c5c' })
-  s('SeamStatusLens', { fg = '#c45c5c', bg = '#16161e' })
+  -- the filter: what it hides in a muted red, apart from the pink package hue
+  s('SeamFilterHidden', { fg = '#c45c5c' })
+  s('SeamStatusFilter', { fg = '#c45c5c', bg = '#16161e' })
   -- what changed: gitsigns' colours for the signs when it has them, a ref of the range in the head,
   -- a declaration gone struck through, the diff's lines and the words changed on them lit stronger
   local function sign(n, from, fg)

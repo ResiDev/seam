@@ -20,7 +20,7 @@ M.WORD = {
   ['<M-j> <M-k>'] = 'scroll',
   s = 'order',
   ['/'] = 'search',
-  gl = 'lens',
+  F = 'filter',
   ['H L'] = 'file',
   q = 'close seam',
   ['<Esc>'] = 'tree',
@@ -58,18 +58,18 @@ local function plain(groups)
 end
 
 --- The status line: `left` where you are, then `groups` of keys, those
---- that fit, the last group dropped first; a lens with rules said in its
---- red far right, `gl lens 3`, in place of `gl lens`.
+--- that fit, the last group dropped first; a filter with rules said in its
+--- red far right, `F filter 3`, in place of `F filter`.
 ---@param left string
 ---@param groups (string|string[])[][] the row's keys, the pane's, seam's: a key, or a key and its word here
----@param rules integer the lens's rules
+---@param rules integer the filter's rules
 ---@return string
 function M.status(left, groups, rules)
-  local mark = rules > 0 and ('gl lens ' .. rules) or nil
+  local mark = rules > 0 and ('F filter ' .. rules) or nil
   local gs = {}
   for _, g in ipairs(groups) do
     local keep = vim.tbl_filter(function(k)
-      return not (mark and k == 'gl')
+      return not (mark and k == 'F')
     end, g)
     if #keep > 0 then
       gs[#gs + 1] = keep
@@ -93,7 +93,7 @@ function M.status(left, groups, rules)
   end
   local right = table.concat(parts, '%#SeamStatusSep#' .. BAR)
   if mark then
-    right = right .. '%#SeamStatus#   %#SeamStatusLens#' .. mark
+    right = right .. '%#SeamStatus#   %#SeamStatusFilter#' .. mark
   end
   return '%#SeamMode# NORMAL %#SeamStatus# ' .. left:gsub('%%', '%%%%') .. '%=' .. right .. '%#SeamStatus# '
 end

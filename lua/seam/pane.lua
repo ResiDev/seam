@@ -271,7 +271,7 @@ function M.diff_empty()
   end
   if #C.list == 0 then
     local r = ch.range()
-    return 'nothing changed from ' .. r.from .. ' to the working tree, gl picks the range'
+    return 'nothing changed from ' .. r.from .. ' to the working tree, F picks the range'
   end
 end
 
@@ -409,7 +409,7 @@ function M.hints(back)
   if st.screen == 'code' then
     seam[#seam + 1] = 'K'
   end
-  seam[#seam + 1] = 'gl'
+  seam[#seam + 1] = 'F'
   seam[#seam + 1] = 'q'
   return row, pane, seam
 end
@@ -422,7 +422,7 @@ function M.all_keys(back)
   if st.screen == 'code' then
     seam[#seam + 1] = { 'K', 'back where you were, a count for more' }
   end
-  vim.list_extend(seam, { { 'gl', 'the lens: what seam shows, and the range of changes' }, { 'gf gd', 'that place in your own code' }, { 'q', 'close seam' } })
+  vim.list_extend(seam, { { 'F', 'the filter: what seam shows, and the range of changes' }, { 'gf gd', 'that place in your own code' }, { 'q', 'close seam' } })
   local own = {
     { '+', 'open the type under the cursor, or a function as written; on ⋯ N more, the rest' },
     { '-', 'close the one the cursor is in; on a place it showed, hide the rest again' },
@@ -551,19 +551,7 @@ function M.keys(buf)
   end, o(buf))
   -- the digits stay counts in the pane
   arrange.keys(buf, { tabs = false })
-  vim.keymap.set('n', 'gh', function()
-    if st.screen ~= 'code' then
-      return
-    end
-    local x = M.subject()
-    if x and x.kind == 'fn' and x.id then
-      require('seam.screen').show(x.id)
-    elseif x and x.path then
-      require('seam.screen').show(x.path)
-    else
-      require('seam.screen').show()
-    end
-  end, o(buf))
+  -- no `gh` here: on the right it is the user's own window key, as `gl` is on the left
   vim.keymap.set('n', 'c', function()
     local w = M.wins()
     if not w then
@@ -721,8 +709,8 @@ function M.keys(buf)
       end
     end, o(buf))
   end
-  vim.keymap.set('n', 'gl', function()
-    require('seam.screen').open_lens()
+  vim.keymap.set('n', 'F', function()
+    require('seam.screen').open_filter()
   end, o(buf))
   -- the pane gone: beside a thread, and on the code screen; beside the tree it stays
   vim.keymap.set('n', 'gp', function()

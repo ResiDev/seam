@@ -1,12 +1,12 @@
 -- The tab page seam lives in: its windows' options, the status line of the
 -- screen shown (the tree, seam.screen_tree; the code, seam.screen_code), gf
--- to your own code, the lens, types landing, opening and closing.
+-- to your own code, the filter, types landing, opening and closing.
 local api = vim.api
 local code = require 'seam.code'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
-local lens = require 'seam.lens'
-local lens_panel = require 'seam.lens_panel'
+local filter = require 'seam.filter'
+local filter_panel = require 'seam.filter_panel'
 local picker = require 'seam.picker'
 local st = require 'seam.state'
 local tree_screen = require 'seam.screen_tree'
@@ -92,8 +92,8 @@ function M.status()
   if picker.is_open() then
     local left, right = picker.status()
     return '%#SeamMode# NORMAL %#SeamStatus# ' .. left:gsub('%%', '%%%%') .. '%=' .. right:gsub('%%', '%%%%') .. ' '
-  elseif lens_panel.focused() then
-    return require('seam.hints').status('lens', { { { 'j k', 'row' }, { 'f', 'from' }, { 'x', 'reset' }, { 'q', 'close' } } }, 0)
+  elseif filter_panel.focused() then
+    return require('seam.hints').status('filter', { { { 'j k', 'row' }, { 'f', 'from' }, { 'x', 'reset' }, { 'q', 'close' } } }, 0)
   elseif st.screen == 'code' then
     return require('seam.screen_code').status()
   elseif st.screen == 'review' then
@@ -329,13 +329,13 @@ function M.ask_changes()
   end)
 end
 
----------------------------------------------------------------- lens
+---------------------------------------------------------------- filter
 
---- The lens changed: save it, filter every source, redraw what is shown.
-function M.lens_changed()
-  lens.save(st.lens, st.root)
+--- The filter changed: save it, filter every source, redraw what is shown.
+function M.filter_changed()
+  filter.save(st.filter, st.root)
   for _, m in pairs(st.models) do
-    lens.apply(st.lens, m)
+    filter.apply(st.filter, m)
   end
   if st.screen == 'tree' then
     tree_screen.redraw(true)
@@ -344,16 +344,16 @@ function M.lens_changed()
   end
 end
 
-function M.open_lens()
-  lens_panel.open {
-    lens = function()
-      return st.lens
+function M.open_filter()
+  filter_panel.open {
+    filter = function()
+      return st.filter
     end,
     model = index.model,
     root = function()
       return st.root
     end,
-    changed = M.lens_changed,
+    changed = M.filter_changed,
     range = require('seam.changes').range,
     set_range = function(r)
       st.range = r
@@ -400,7 +400,7 @@ function M.open(root)
   end
   st.root = root
   local dir = index.dir(root)
-  st.lens = lens.load(root)
+  st.filter = filter.load(root)
   if st.loaded_root ~= root then
     st.models, st.names, st.hues, st.cur, st.outline, st.view, st.opens, st.ptype = {}, {}, nil, nil, nil, nil, nil, nil
     st.range, st.changes = nil, nil
