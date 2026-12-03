@@ -30,6 +30,7 @@ local function push_nav()
     tab = b.tab,
     thread_id = b.thread_id,
     sec_idx = b.sec_idx,
+    goal_key = b.goal_key,
     in_pane = screen.in_pane(),
     pane_view = screen.valid() and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil,
     return_to = b.return_to,
@@ -65,6 +66,8 @@ function M.back()
   if prev.sec_idx then
     b.sec_idx = prev.sec_idx
   end
+  -- the Changes list on the row it was on, not the one a jump put it on
+  b.goal_key = prev.goal_key
   b.return_to = prev.return_to
   b.return_changes_view = prev.return_changes_view
   b.prose_return = prev.prose_return
@@ -256,15 +259,24 @@ function M.thread_in_changes(th)
   b.sec_idx = si
   b.folded = b.folded or {}
   b.folded[th.id] = false
-  -- Ensure the chunk containing `th` is expanded in Changes so the anchor + thread are visible
+  -- the list on the row of the first chunk holding the thread's lines (a chunk with no lines
+  -- holds every line of its file), that chunk open, so the pane has the thread on its line
   local sec = b.doc.sections[si]
-  if sec and b.chunk_folds then
+  if sec then
+    b.chunk_folds = b.chunk_folds or {}
     local s, e = rdoc.thread_range(th)
+    local key
     for _, entry in ipairs(rdoc.section_chunks(sec)) do
       local ch = entry.chunk
       if ch.file == th.file and (not ch.lines or not s or (e >= ch.lines[1] - 2 and s <= (ch.lines[2] or ch.lines[1]) + 2)) then
         b.chunk_folds[folds.sec_key(sec, entry.group, entry.ci)] = false
+        key = key or ('chunk:%s:%d:%s'):format(entry.group.id, entry.ci, ch.file)
       end
+    end
+    b.goal_key = key or ('sec:' .. sec.id)
+    b.pane_mode = 'Explain'
+    if b.goal_folds then
+      b.goal_folds[sec.id] = nil
     end
   end
   screen.redraw(true, false)
@@ -306,8 +318,8 @@ function M.threads_tab(thread_id)
   tabs.show_threads()
 end
 
---- `J` on the list: a thread full-screen, a section's groups and chunks, a prose section read
---- full-screen, a chunk on the code screen.
+--- `J` on the list: a thread full-screen, a section's groups and chunks, a prose section or
+--- group read full-screen, a chunk or a file on the code screen, a group's first.
 function M.enter()
   local b = st.review
   local item = screen.item()
@@ -323,13 +335,34 @@ function M.enter()
     end
     return
   end
-  if b.level == 'overview' and (item.kind == 'chunk' or item.kind == 'gfile') then
-    -- a chunk row, or a file's first chunk, on the code screen; K comes back here
-    local it = item.kind == 'gfile' and item.first or item
-    local ch = it.chunk
-    b.sec_idx = it.si
-    b.goal_key = item.key
-    stops.open_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stops.index(it.key))
+  if item.kind == 'group' and rdoc.is_prose_group(item.group) then
+    -- a group of prose alone, read full-screen; K comes back to its row
+    b.prose_return = b.level
+    b.prose_group = item.group
+    b.level = 'prose'
+    b.shown_key = nil
+    screen.redraw(true, false)
+    return
+  end
+  if item.kind == 'chunk' or item.kind == 'group' then
+    -- a member's row on the code screen, a group's row on its first member; K comes back here
+    local ci = item.kind == 'chunk' and item.ci or 1
+    if item.kind == 'group' then
+      -- the first member there is code of: a deleted file has none
+      for i, c in ipairs(item.group.chunks) do
+        if not rdoc.unread(st.root, b.doc, c.file) then
+          ci = i
+          break
+        end
+      end
+    end
+    local ch = item.group.chunks[ci]
+    local key = ('chunk:%s:%d:%s'):format(item.group.id, ci, ch.file)
+    if b.level == 'overview' then
+      b.sec_idx = item.si
+      b.goal_key = item.key
+    end
+    stops.open_chunk(ch, stops.index(key))
     return
   end
   if b.level == 'overview' then
@@ -347,22 +380,6 @@ function M.enter()
     b.pane_mode = 'Explain'
     screen.redraw(true, false)
     return
-  end
-  if item.kind == 'chunk' then
-    local ch = item.chunk
-    stops.open_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stops.index(item.key))
-  elseif item.kind == 'group' then
-    if rdoc.is_prose_group(item.group) then
-      b.prose_return = 'section'
-      b.prose_group = item.group
-      b.level = 'prose'
-      b.shown_key = nil
-      screen.redraw(true, false)
-    elseif item.group.chunks[1] then
-      local ch = item.group.chunks[1]
-      local key = ('chunk:%s:%d:%s'):format(item.group.id, 1, ch.file)
-      stops.open_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, stops.index(key))
-    end
   end
 end
 
@@ -397,6 +414,11 @@ function M.enter_from_pane()
   end
   local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
   if anchor and anchor.file then
+    local why = rdoc.unread(st.root, b.doc, anchor.file)
+    if why then
+      vim.notify(('seam: %s is %s: no code to open'):format(rdoc.basename(anchor.file), why), vim.log.levels.INFO)
+      return
+    end
     local s = anchor.lines and anchor.lines[1] or 1
     local e = anchor.lines and (anchor.lines[2] or s) or s
     stops.open_code(anchor.file, e or s)
@@ -414,6 +436,11 @@ function M.up()
     return
   end
   if b.level == 'section' then
+    -- Changes on the row the section's list was on: the same group, the same member
+    local item = screen.item()
+    if item then
+      b.goal_key = item.kind == 'sec_head' and ('sec:' .. item.sec.id) or item.key
+    end
     b.level = 'overview'
     b.tab = 'changes'
     b.pane_mode = 'Explain'

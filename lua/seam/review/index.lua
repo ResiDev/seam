@@ -1,6 +1,7 @@
 -- What the tree asks of a review: its goals (a goal is a section with chunks, numbered as the
 -- review numbers them; its groups are its claims), its chunks by file, by folder and by the lines
--- of a function, and its open threads counted the same ways.
+-- of a function, and its open threads counted the same ways. A chunk with no lines, a file a
+-- group lists, is its whole file: every function and type in it.
 local outline = require 'seam.outline'
 local rdoc = require 'seam.review.doc'
 local st = require 'seam.state'
@@ -41,6 +42,7 @@ function M.get(doc, m)
             file = ch.file,
             s = s,
             e = ch.lines and (ch.lines[2] or s) or math.huge,
+            whole = not ch.lines,
             title = group.title,
             goal = goal.title,
             key = ('chunk:%s:%d:%s'):format(grp.id, ci, ch.file),
@@ -229,6 +231,17 @@ function M.row(m, path, line, end_line, label)
     return { kind = 'fn', id = best.id, path = best.path, key = 'f:' .. best.path .. '\n' .. best.id }
   end
   return { kind = 'file', path = path, key = 'f:' .. path }
+end
+
+--- The seam ORow a chunk is about: the function its lines sit in, as M.row finds it; its file
+--- when it has no lines, being all of it.
+---@param m table|nil the model
+---@param chunk table
+function M.chunk_row(m, chunk)
+  if not chunk.lines then
+    return { kind = 'file', path = chunk.file, key = 'f:' .. chunk.file }
+  end
+  return M.row(m, chunk.file, chunk.lines[1], chunk.lines[2], chunk.label)
 end
 
 return M

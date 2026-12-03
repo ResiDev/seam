@@ -77,7 +77,10 @@ local function preview_rows(entry, pw)
     else
       code_n = code_n + 1
       r:add(('  %d. '):format(code_n), 'SeamTitle'):add(sec.title, 'SeamText')
-      r:add(('   (%s)'):format(plural(#chunks, 'chunk')), 'SeamLabel')
+      local entries = vim.tbl_map(function(en)
+        return en.chunk
+      end, chunks)
+      r:add(('   (%s)'):format(rdoc.members_text(entries)), 'SeamLabel')
     end
     rdraw.add_open(r, sc_open, '  ')
     out[#out + 1] = r

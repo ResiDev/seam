@@ -133,7 +133,9 @@ function M.of_file(doc, path, range)
           end
           local body = type(grp.body) == 'string' and vim.trim(grp.body) ~= '' and grp.body or nil
           local sum = type(ch.summary) == 'string' and vim.trim(ch.summary) ~= '' and ch.summary ~= grp.body and ch.summary or nil
-          if body or sum then
+          -- a file its group lists is about no function: its group's words are on the group's
+          -- row of the review, and marked nowhere in the file
+          if (body or sum) and ch.lines ~= nil then
             local cs = ch.lines and tonumber(ch.lines[1]) or 1
             local ce = ch.lines and tonumber(ch.lines[2] or ch.lines[1]) or cs
             local fn = M.fn_of(m, path, cs, ce)
@@ -182,7 +184,7 @@ function M.any(doc, path)
   for _, sec in ipairs(doc and path and doc.sections or {}) do
     for _, grp in ipairs(sec.groups or {}) do
       for _, ch in ipairs(grp.chunks or {}) do
-        if ch.file == path and (#(ch.notes or {}) > 0 or (ch.summary and ch.summary ~= '') or (grp.body and grp.body ~= '')) then
+        if ch.file == path and ch.lines ~= nil and (#(ch.notes or {}) > 0 or (ch.summary and ch.summary ~= '') or (grp.body and grp.body ~= '')) then
           return true
         end
       end

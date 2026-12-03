@@ -1,6 +1,7 @@
 -- What is folded in a review: a chunk (in a section, or attached to a thread's message), a thread
 -- under its line, on every screen that shows them; and the words `s` shows over a group's chunks.
--- The state is st.review's (`chunk_folds` by key, `folded` by thread, `fold_level`, `told`).
+-- The state is st.review's (`chunk_folds` by key, `folded` by thread, `fold_level`, `told`, and
+-- `hushed` for a group's words on its own row, which are shown until `s` hides them).
 local api = vim.api
 local active = require 'seam.review.active'
 local draw = require 'seam.draw'
@@ -33,6 +34,28 @@ function M.quiet(id)
     return false
   end
   return not (id and b.told and b.told[id])
+end
+
+--- Are the words of the group `id` hidden on its own row of the list: there they are what the
+--- row is, shown until `s` hides them.
+---@param id string|nil
+---@return boolean
+function M.hushed(id)
+  local b = st.review
+  return b ~= nil and id ~= nil and b.hushed ~= nil and b.hushed[id] == true
+end
+
+--- `s` on a group's own row: its words hidden, or shown again.
+---@param id string
+function M.hush(id)
+  local b = st.review
+  if not b then
+    return
+  end
+  b.hushed = b.hushed or {}
+  b.hushed[id] = not b.hushed[id] or nil
+  b.told_n = (b.told_n or 0) + 1
+  active.refresh()
 end
 
 --- `s`: the words on the group `id` shown, or hidden again; `also` go the same way (a section's groups).

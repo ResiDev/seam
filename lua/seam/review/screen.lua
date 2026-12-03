@@ -121,13 +121,12 @@ function M.update_pane(keep_view)
     b.sec_idx = item.si
     b.goal_key = item.key
     panes.head()
-    if item.kind == 'chunk' then
-      -- a chunk row of the Changes tab shows the chunk alone, as the section's list does
+    if item.kind == 'chunk' or item.kind == 'group' then
+      -- a group's row of the Changes tab shows the group, a member's row that member alone,
+      -- as the section's list does
       panes.section(item, keep_view)
     else
-      b.pane_filter = item.kind == 'gfile' and item.file or nil
       panes.overview(item.sec, keep_view)
-      b.pane_filter = nil
     end
   else
     b.sec_cursors[b.sec_idx] = api.nvim_win_get_cursor(st.rwin.left)[1]

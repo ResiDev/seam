@@ -44,7 +44,7 @@ local function step_pane_mode()
   if not (b and (b.level == 'section' or (b.level == 'overview' and b.tab == 'changes')) and item and item.kind == 'chunk') then
     return
   end
-  local orow = rindex.row(index.model(), item.chunk.file, item.chunk.lines and item.chunk.lines[1] or 1)
+  local orow = rindex.chunk_row(index.model(), item.chunk)
   local modes = panes.chunk_modes(orow)
   local idx = vim.fn.index(modes, b.pane_mode) + 1
   b.pane_mode = modes[(idx % #modes) + 1]
@@ -53,11 +53,17 @@ local function step_pane_mode()
 end
 
 --- `s`: what the review says of the group under the cursor, shown or hidden again; on a section's
---- head, of the section and each of its groups.
+--- head, of the section and each of its groups. On a group's own row its words are shown, and
+--- `s` hides them or shows them again, from the list and from the pane.
 ---@param pane boolean  from the pane, else from the list
 local function tell(pane)
   local b = st.review
   if not b or active.on_thread() then
+    return
+  end
+  local on = b.level ~= 'prose' and screen.item() or nil
+  if on and on.kind == 'group' and not rdoc.is_prose_group(on.group) then
+    folds.hush(on.group.id)
     return
   end
   local sec, gid
@@ -150,13 +156,16 @@ function M.left(buf)
   vim.keymap.set('n', '<Up>', function()
     screen.step(-1)
   end, o(buf))
-  vim.keymap.set('n', 'l', function()
-    nav.enter_pane(st.review.tab ~= 'threads')
-  end, o(buf))
+  -- into the pane on its first chunk; on a group's row on its first row, the group's words
+  local function into_pane()
+    local it = screen.item()
+    nav.enter_pane(st.review.tab ~= 'threads' and not (it and it.kind == 'group'))
+  end
+  vim.keymap.set('n', 'l', into_pane, o(buf))
   vim.keymap.set('n', '<CR>', function()
     local it = screen.item()
     if st.review.level == 'overview' and not (st.review.tab == 'changes' and it and it.kind == 'chunk') then
-      nav.enter_pane(st.review.tab ~= 'threads')
+      into_pane()
     else
       nav.enter()
     end
@@ -224,11 +233,15 @@ function M.left(buf)
       return it.kind == 'group' or it.kind == 'section'
     end)
   end, o(buf))
+  -- a row that shows an open thread's mark: on Changes a group's heading shows none, its members do
+  local function marked(it)
+    return not (st.review.level == 'overview' and it.kind == 'group') and lists.has_open_thread(it)
+  end
   vim.keymap.set('n', ']t', function()
-    screen.jump_left(1, lists.has_open_thread)
+    screen.jump_left(1, marked)
   end, o(buf))
   vim.keymap.set('n', '[t', function()
-    screen.jump_left(-1, lists.has_open_thread)
+    screen.jump_left(-1, marked)
   end, o(buf))
   vim.keymap.set('n', 's', function()
     tell(false)
@@ -514,15 +527,17 @@ function M.all_keys()
       {
         'Changes Tab',
         {
-          { 'j k', 'move across prose & code sections (all chunks show live on right)' },
-          { 'l / <CR>', 'enter right pane to read & start/reply to inline threads' },
-          { 'J', 'drill into grouped Groups & Chunks (with Types / Map)' },
+          { 'j k', 'move across sections, groups and their files or chunks (the row shows live on right)' },
+          { 'l / <CR>', 'enter right pane to read & start/reply to inline threads; <CR> on a file or chunk as J' },
+          { 'J', 'a file or chunk: seam Code on it (K returns); a group: on its first; a section: its Groups & Chunks' },
+          { '} {', 'next / previous group or section' },
           { '3 / gc', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
+          { 'za', 'fold the section the row is in to one line, or open it' },
           { 'gr', 'the reviews: choose or clear the active one' },
-          { 's', "this group's explanation over its chunks, shown or hidden" },
+          { 's', "a group's explanation: on its own row hidden or shown again, on a file or chunk shown or hidden" },
           { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
-          { ']t [t', 'jump to next / previous section with open threads' },
+          { ']t [t', 'jump to next / previous row with open threads' },
         },
       },
       {
@@ -548,7 +563,7 @@ function M.all_keys()
         { 'L H', 'next / previous section' },
         { '<Tab>', 'cycle right pane: Explain · Types · Map' },
         { 'gc / 3', 'switch to Threads tab' },
-        { 's', "this group's explanation over its chunks, shown or hidden" },
+        { 's', "on a group's row its words hidden or shown · on a member's, the group's words over it" },
         { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
         { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
@@ -652,9 +667,13 @@ function M.status()
     local title = item and item.sec and item.sec.title or ''
     local is_prose = item and item.sec and rdoc.is_prose_section(item.sec)
     local left = ('changes · %s'):format(trunc(title, 34))
-    local on_code = item and (item.kind == 'chunk' or item.kind == 'gfile')
-    local g1 =
-      { { item and item.kind == 'chunk' and 'J / <CR>' or 'J', on_code and 'code' or is_prose and 'read' or 'groups' }, { 'l', 'pane' }, { 'za', 'fold' } }
+    local on_group = item and item.kind == 'group'
+    local on_code = item and (item.kind == 'chunk' or (on_group and not rdoc.is_prose_group(item.group)))
+    local g1 = {
+      { item and item.kind == 'chunk' and 'J / <CR>' or 'J', on_code and 'code' or (is_prose or on_group) and 'read' or 'groups' },
+      { 'l', 'pane' },
+      { 'za', 'fold' },
+    }
     return hints.status(left, {
       g1,
       { { '1 2 3', 'tabs' }, { 'gr', 'reviews' } },

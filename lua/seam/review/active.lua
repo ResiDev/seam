@@ -188,6 +188,9 @@ function M.activate(doc)
     st.review.folded = {}
     st.review.chunk_folds = {}
     st.review.shown_key = nil
+    -- which words are shown is by group id, and two reviews can share one
+    st.review.told = {}
+    st.review.hushed = nil
   end
   -- back in the editor, or idle: has the agent written to the file?
   vim.api.nvim_create_autocmd({ 'FocusGained', 'CursorHold' }, {

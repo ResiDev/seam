@@ -1,5 +1,7 @@
--- The review's chunks as the stops the code screen steps through with `L` `H`, in the order the
--- review reads: one source of a walk (seam.walk), and the code screen opened on one.
+-- The review's members, each group's files or chunks, as the stops the code screen steps through
+-- with `L` `H`, in the order the review reads: one source of a walk (seam.walk), and the code
+-- screen opened on one. A chunk stops on the function it is in; a file a group lists on the file,
+-- at the first line the range changed; a file the range deleted is no stop.
 local api = vim.api
 local active = require 'seam.review.active'
 local draw = require 'seam.draw'
@@ -19,7 +21,8 @@ local trunc = draw.trunc
 ---@param end_line integer|nil
 ---@param label string|nil the chunk's, which may name the function
 ---@param stop integer|nil the stop it is, for `L` `H`
-function M.open_code(path, line, end_line, label, stop)
+---@param whole boolean|nil the file itself, whatever function `line` sits in: a chunk with no lines
+function M.open_code(path, line, end_line, label, stop, whole)
   if not path then
     return
   end
@@ -29,7 +32,7 @@ function M.open_code(path, line, end_line, label, stop)
     b.return_pane_view = api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview)
   end
   local m = index.model()
-  local orow = rindex.row(m, path, line or 1, end_line, label)
+  local orow = whole and { kind = 'file' } or rindex.row(m, path, line or 1, end_line, label)
   local sc = require 'seam.screen_code'
   if orow.kind == 'fn' then
     local node = m and m.graph and m.graph.nodes[orow.id]
@@ -46,6 +49,35 @@ function M.open_code(path, line, end_line, label, stop)
   end
 end
 
+--- Where a chunk is on the code screen: its lines; with none, its file's first changed line.
+---@param ch table
+---@return integer line, integer|nil end_line
+function M.lines_of(ch)
+  if ch.lines then
+    return ch.lines[1], ch.lines[2]
+  end
+  local doc = active.doc()
+  return doc and rdoc.first_change(st.root, doc, ch.file) or 1, nil
+end
+
+--- The code screen on a chunk: the function its lines sit in, else its file; with no lines its
+--- file, on the first line the review's range changed. A file the range deleted has no code to
+--- show, which is said.
+---@param ch table
+---@param stop integer|nil the stop it is, for `L` `H`
+---@return boolean opened
+function M.open_chunk(ch, stop)
+  local why = rdoc.unread(st.root, active.doc(), ch.file)
+  if why then
+    local said = why == 'deleted' and 'is deleted: its lines are in the pane' or ('is %s: no code to open'):format(why)
+    vim.notify(('seam: %s %s'):format(rdoc.basename(ch.file), said), vim.log.levels.INFO)
+    return false
+  end
+  local s, e = M.lines_of(ch)
+  M.open_code(ch.file, s, e, ch.label, stop, rdoc.whole(ch))
+  return true
+end
+
 ---------------------------------------------------------------- the review's stops, for the code screen
 
 ---@class seam.ReviewStop one chunk of the review, in the order it is read
@@ -57,7 +89,8 @@ end
 ---@field key string its row's key on the section's list
 
 --- The active review's chunks in reading order: section by section, each
---- code group's chunks in turn; prose sections and groups have none.
+--- code group's chunks in turn; prose sections and groups have none, nor has a
+--- file the range deleted.
 ---@return seam.ReviewStop[]
 function M.list()
   local doc = active.doc()
@@ -68,7 +101,7 @@ function M.list()
       if not rdoc.is_prose_group(grp) then
         code_gi = code_gi + 1
         for ci, ch in ipairs(grp.chunks or {}) do
-          if ch.file then
+          if ch.file and not rdoc.unread(st.root, doc, ch.file) then
             out[#out + 1] = {
               si = si,
               code_gi = code_gi,
@@ -140,8 +173,7 @@ function M.open(i)
   b.pane_mode = 'Explain'
   b.want_key = sp.key
   b.shown_key = nil
-  local ch = sp.chunk
-  M.open_code(ch.file, ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil, ch.label, i)
+  M.open_chunk(sp.chunk, i)
 end
 
 --- The review as a walk (seam.walk), while the code screen was opened from it and it is the
@@ -156,8 +188,9 @@ function M.walk()
   local stops = {}
   for i, sp in ipairs(M.list()) do
     local ch = sp.chunk
+    local s, e = M.lines_of(ch)
     stops[i] = {
-      place = { path = ch.file, line = ch.lines and ch.lines[1] or 1, end_line = ch.lines and ch.lines[2] or nil, chunk = sp.key },
+      place = { path = ch.file, line = s, end_line = e, chunk = sp.key },
       label = ch.label or rdoc.basename(ch.file),
       over = {
         { mark = '§' .. sp.si .. ' ', text = sp.sec.title or '', hl = 'SeamBold' },

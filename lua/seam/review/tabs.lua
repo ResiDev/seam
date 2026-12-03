@@ -31,25 +31,29 @@ local function line_place(path, line)
   return { path = path, line = line, id = orow.kind == 'fn' and orow.id or nil }
 end
 
--- a chunk, with the function it changes
+-- a chunk, with the function it changes; with no lines, its file
 local function chunk_place(ch, key)
-  local s, e = ch.lines and ch.lines[1] or 1, ch.lines and ch.lines[2] or nil
+  if rdoc.whole(ch) then
+    return { path = ch.file, chunk = key }
+  end
+  local s, e = ch.lines[1], ch.lines[2]
   local orow = rindex.row(index.model(), ch.file, s, e, ch.label)
   return { path = ch.file, line = s, end_line = e, id = orow.kind == 'fn' and orow.id or nil, chunk = key }
 end
 
--- the place of a row of the list: a chunk; a group or a section, its first chunk; a file of a
--- goal; a thread, the line it is anchored on
+-- the place of a row of the list: a chunk; a group or a section, its first chunk; a thread,
+-- the line it is anchored on
 local function item_place(item)
   if item.kind == 'chunk' then
     return chunk_place(item.chunk, item.key)
-  elseif item.kind == 'gfile' then
-    return { path = item.file }
   elseif item.kind == 'group' and item.group.chunks and item.group.chunks[1] then
     return chunk_place(item.group.chunks[1])
   elseif item.kind == 'section' then
     local first = rdoc.section_chunks(item.sec)[1]
-    return first and line_place(first.chunk.file, first.chunk.lines and first.chunk.lines[1] or 1) or nil
+    if first and rdoc.whole(first.chunk) then
+      return { path = first.chunk.file }
+    end
+    return first and line_place(first.chunk.file, first.chunk.lines[1]) or nil
   elseif item.kind == 'thread_item' and item.thread and item.thread.file then
     return line_place(item.thread.file, (rdoc.thread_range(item.thread)) or 1)
   end
@@ -106,8 +110,8 @@ local function show(tab)
 end
 
 --- Changes, the cursor on the first chunk in the function, file or folder of `p`: a chunk on
---- its lines before one elsewhere in its file. The row it was left on stays when that is as
---- good a match, or there is no place.
+--- its lines before one elsewhere in its file, or a file a group lists. The row it was left on
+--- stays when that is as good a match, a group's row for any of its members, or there is no place.
 ---@param p seam.Place|nil
 function M.show_changes(p)
   local b = st.review
@@ -127,9 +131,21 @@ function M.show_changes(p)
     return 1
   end
   local best, best_n, cur_n = nil, 0, 0
+  -- the row the cursor was left on: a chunk's, or a group's or a section's, which stands for
+  -- its first chunk
+  local first = {}
   for _, sp in ipairs(stops.list()) do
     local n = score(sp.chunk)
-    if sp.key == b.goal_key or (b.goal_key == 'gf:' .. sp.sec.id .. ':' .. sp.chunk.file) then
+    local over = { 'grp:' .. sp.group.id, 'sec:' .. sp.sec.id }
+    for _, k in ipairs(over) do
+      if not first[k] then
+        first[k] = true
+        if k == b.goal_key then
+          cur_n = math.max(cur_n, n)
+        end
+      end
+    end
+    if sp.key == b.goal_key then
       cur_n = math.max(cur_n, n)
     end
     if n > best_n then

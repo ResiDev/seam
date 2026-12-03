@@ -1,6 +1,12 @@
--- A review: the JSON file an agent writes under `.reviews/` (its sections of groups of chunks, its
--- threads), read into a table and kept in step with the file. Loading, saving, listing, every
--- edit and every question asked of one. Nothing here draws: see seam.review.draw.
+-- A review: the JSON file an agent writes under `.reviews/` (its sections of groups, a group its
+-- files or its chunks, its threads), read into a table and kept in step with the file. Loading,
+-- saving, listing, every edit and every question asked of one. Nothing here draws: see
+-- seam.review.draw.
+--
+-- A group's members are its `chunks`, whichever way the file wrote them: a chunk is lines of a
+-- file with a label, a summary and notes; a file a group lists under `files` is read as a chunk
+-- of that path alone, `{ file = path }`, with no `lines`: the whole file's diff. So a chunk may
+-- have no `lines`, and everything that asks for them says what it does without.
 local changes = require 'seam.changes'
 local code = require 'seam.code'
 local diff = require 'seam.diff'
@@ -8,6 +14,8 @@ local M = {}
 
 local old_cache = {}
 local diff_cache = {}
+local unread_cache = {}
+local stat_cache = {}
 
 M.LABELS = { 'bug', 'flaw', 'decision', 'question', 'explanation', 'suggestion', 'note' }
 M.LABEL_META = {
@@ -23,6 +31,8 @@ M.LABEL_META = {
 function M.reset_cache()
   old_cache = {}
   diff_cache = {}
+  unread_cache = {}
+  stat_cache = {}
 end
 
 local function lines_of(text)
@@ -59,6 +69,34 @@ local function normalize_chunk(chunk)
   chunk.summary = chunk.summary or chunk.note
   chunk.note = nil
   return chunk
+end
+
+--- Is the chunk a whole file, with no lines of its own: a file a group lists, or a chunk
+--- written without `lines`?
+---@param chunk table|nil
+---@return boolean
+function M.whole(chunk)
+  return chunk ~= nil and chunk.lines == nil
+end
+
+-- a group's `files` as members after its chunks: a chunk of the path alone for each file no
+-- chunk of the group names. `_file` marks the ones made here, which the file does not hold
+local function add_files(grp)
+  if type(grp.files) ~= 'table' then
+    return
+  end
+  local named = {}
+  for _, chunk in ipairs(grp.chunks) do
+    if chunk.file then
+      named[chunk.file] = true
+    end
+  end
+  for _, path in ipairs(grp.files) do
+    if type(path) == 'string' and path ~= '' and not named[path] then
+      named[path] = true
+      grp.chunks[#grp.chunks + 1] = { file = path, notes = {}, _file = true }
+    end
+  end
 end
 
 --- Normalize a thread (canonical `threads`, legacy `comments`) to flat format:
@@ -216,6 +254,7 @@ function M.load(path)
       for _, chunk in ipairs(grp.chunks) do
         normalize_chunk(chunk)
       end
+      add_files(grp)
     end
   end
 
@@ -264,6 +303,18 @@ function M.save(doc)
       copy[k] = v
     end
   end
+  -- a group's files stay its `files`: the chunks read from them are not written
+  copy.sections = vim.tbl_map(function(sec)
+    local s = vim.tbl_extend('force', {}, sec)
+    s.groups = vim.tbl_map(function(grp)
+      local g = vim.tbl_extend('force', {}, grp)
+      g.chunks = vim.tbl_filter(function(chunk)
+        return not chunk._file
+      end, grp.chunks or {})
+      return g
+    end, sec.groups or {})
+    return s
+  end, doc.sections or {})
   local encoded = vim.json.encode(copy)
   local ok = pcall(vim.fn.writefile, { encoded }, doc._path)
   doc._stamp = stamp(doc._path)
@@ -400,6 +451,34 @@ function M.is_prose_group(grp)
   return #(grp and grp.chunks or {}) == 0
 end
 
+--- Some chunks counted as what they are: `2 chunks · 3 files`, the chunks those with lines, the
+--- files every file they touch once a whole file is among them.
+---@param chunks table[]
+---@return string
+function M.members_text(chunks)
+  local lined, whole, files, seen = 0, 0, 0, {}
+  for _, c in ipairs(chunks or {}) do
+    if c.lines then
+      lined = lined + 1
+    else
+      whole = whole + 1
+    end
+    if c.file and not seen[c.file] then
+      seen[c.file] = true
+      files = files + 1
+    end
+  end
+  local parts = {}
+  if lined > 0 then
+    parts[#parts + 1] = ('%d chunk%s'):format(lined, lined == 1 and '' or 's')
+  end
+  -- with a whole file among them, the files they touch, as a section's head counts them
+  if whole > 0 or lined == 0 then
+    parts[#parts + 1] = ('%d file%s'):format(files, files == 1 and '' or 's')
+  end
+  return table.concat(parts, ' · ')
+end
+
 --- Lines of `path` at git ref `base` (cached, works for TS and non-TS files).
 function M.old_version(root, base, path)
   local key = 'review:' .. base .. ':' .. path
@@ -426,12 +505,52 @@ function M.old_version(root, base, path)
   return lines, vkey
 end
 
+-- Why `path` has no lines to diff, or false: `deleted` by the range, `not found` at either end
+-- of it, `a folder`, `binary`. A review's `files` are written by an agent, so any path can be there.
+local function unread(root, base, path)
+  local ck = root .. '|' .. base .. '|' .. path
+  local hit = unread_cache[ck]
+  if hit ~= nil then
+    return hit
+  end
+  local stt = vim.uv.fs_stat(root .. '/' .. path)
+  if not stt then
+    hit = #(M.old_version(root, base, path)) > 0 and 'deleted' or 'not found'
+  elseif stt.type == 'directory' then
+    hit = 'a folder'
+  else
+    local fd = io.open(root .. '/' .. path, 'rb')
+    local head = fd and fd:read(8000) or ''
+    if fd then
+      fd:close()
+    end
+    hit = head:find('\0', 1, true) and 'binary' or false
+  end
+  unread_cache[ck] = hit
+  return hit
+end
+
+--- Why a path a review names has no code to open, or nil: `deleted`, `not found`, `a folder`,
+--- `binary`.
+---@param root string
+---@param doc table|nil
+---@param path string
+---@return string|nil
+function M.unread(root, doc, path)
+  return unread(root, M.base_ref(doc), path) or nil
+end
+
 --- Full unfolded diff items for `path` between `base` and working tree (cached).
 function M.file_items(root, base, path)
   local ck = root .. '|' .. base .. '|' .. path
   local hit = diff_cache[ck]
   if hit then
     return hit.items, hit.ka, hit.kb
+  end
+  local why = unread(root, base, path)
+  if why and why ~= 'deleted' then
+    diff_cache[ck] = { items = {} }
+    return {}, nil, nil
   end
   local A, ka = M.old_version(root, base, path)
   local B = code.file(path).lines
@@ -440,6 +559,48 @@ function M.file_items(root, base, path)
   hit = { items = items, ka = ka, kb = kb }
   diff_cache[ck] = hit
   return items, ka, kb
+end
+
+-- A whole file between `base` and the working tree: the lines added and removed, counted as
+-- the tree counts a file's (seam.changes), so a file's row says the same on both; and the first
+-- line of it that changed. Cheap beside the laid-out diff, which a list of files does not need.
+local function file_stat(root, base, path)
+  local ck = root .. '|' .. base .. '|' .. path
+  local hit = stat_cache[ck]
+  if hit then
+    return hit
+  end
+  local why = unread(root, base, path)
+  if why and why ~= 'deleted' then
+    stat_cache[ck] = { add = 0, del = 0 }
+    return stat_cache[ck]
+  end
+  local B = code.file(path).lines
+  local a, b = table.concat((M.old_version(root, base, path)), '\n'), table.concat(B, '\n')
+  hit = { add = 0, del = 0 }
+  if a ~= b then
+    local function text(t)
+      return t == '' and '' or t .. '\n'
+    end
+    for _, h in ipairs(vim.text.diff(text(a), text(b), { result_type = 'indices', algorithm = 'histogram' })) do
+      hit.del, hit.add = hit.del + h[2], hit.add + h[4]
+      if not hit.first and #B > 0 then
+        hit.first = math.max(1, math.min(h[4] > 0 and h[3] or h[3] + 1, #B))
+      end
+    end
+  end
+  stat_cache[ck] = hit
+  return hit
+end
+
+--- The first line of `path` that the review's range changed, as the file is now: where the
+--- cursor goes in a whole file. Nil where nothing changed, or the file is gone.
+---@param root string
+---@param doc table
+---@param path string
+---@return integer|nil
+function M.first_change(root, doc, path)
+  return file_stat(root, M.base_ref(doc), path).first
 end
 
 local function fold_items(items, ctx, keep_lines)
@@ -484,11 +645,21 @@ local function fold_items(items, ctx, keep_lines)
   return out
 end
 
---- Diff items for a chunk (sliced to `chunk.lines` with small context unless `whole_file`).
+--- Diff items for a chunk: sliced to `chunk.lines` with small context, or with `whole_file` the
+--- file's whole diff, its unchanged runs folded. A chunk with no lines is the file's diff folded,
+--- and with `whole_file` every line of the file.
 function M.chunk_items(root, doc, chunk, whole_file, keep_lines)
   local base = M.base_ref(doc)
   local all, ka, kb = M.file_items(root, base, chunk.file)
-  if whole_file or not chunk.lines then
+  if not chunk.lines then
+    if whole_file then
+      return all, ka, kb
+    end
+    local folded = fold_items(all, 3, keep_lines)
+    -- nothing changed and nothing kept: no lines, where a chunk's own would be shown as they are
+    return folded == all and {} or folded, ka, kb
+  end
+  if whole_file then
     return fold_items(all, 3, keep_lines), ka, kb
   end
   local s, e = chunk.lines[1], chunk.lines[2] or chunk.lines[1]
@@ -515,7 +686,12 @@ function M.chunk_items(root, doc, chunk, whole_file, keep_lines)
   return fold_items(sliced, 3, keep_lines), ka, kb
 end
 
+--- The lines a chunk added and removed: those its diff draws; with no lines, its whole file's.
 function M.chunk_stats(root, doc, chunk)
+  if not chunk.lines then
+    local s = file_stat(root, M.base_ref(doc), chunk.file)
+    return s.add, s.del
+  end
   local items = M.chunk_items(root, doc, chunk, false)
   local add, del = 0, 0
   for _, it in ipairs(items) do
@@ -586,7 +762,8 @@ function M.section_threads(doc, sec)
   for _, entry in ipairs(M.section_chunks(sec)) do
     local ch = entry.chunk
     file_ranges[ch.file] = file_ranges[ch.file] or {}
-    file_ranges[ch.file][#file_ranges[ch.file] + 1] = ch.lines
+    -- a chunk with no lines is the whole file: every thread in it
+    file_ranges[ch.file][#file_ranges[ch.file] + 1] = ch.lines or false
   end
   for _, t in ipairs(doc and doc.threads or {}) do
     local hit = false
@@ -641,6 +818,22 @@ function M.section_of_thread(doc, t)
   return nil
 end
 
+--- The threads on a chunk: those on its lines, or near them; with no lines, every thread on a
+--- line of its file. A thread on the file and no line is drawn nowhere in its diff, so not here.
+---@param doc table
+---@param chunk table
+---@return table[]
+function M.chunk_threads(doc, chunk)
+  local out = {}
+  local by_line = M.threads_for_file(doc, chunk.file, chunk.lines)
+  local lines = vim.tbl_keys(by_line)
+  table.sort(lines)
+  for _, l in ipairs(lines) do
+    vim.list_extend(out, by_line[l])
+  end
+  return out
+end
+
 function M.open_count(list)
   local n = 0
   for _, t in ipairs(list or {}) do
@@ -651,23 +844,49 @@ function M.open_count(list)
   return n
 end
 
+--- A section's chunks and files counted, from its stats: `5 chunks · 4 files`, the chunks
+--- those with lines; `4 files` where every member is a whole file.
+---@param stats table section_stats'
+---@return string
+function M.counts_text(stats)
+  local files = ('%d file%s'):format(#stats.files, #stats.files == 1 and '' or 's')
+  if stats.lined == 0 then
+    return files
+  end
+  return ('%d chunk%s · %s'):format(stats.lined, stats.lined == 1 and '' or 's', files)
+end
+
 function M.section_stats(root, doc, sec)
-  local seen, files = {}, {}
-  local add, del, chunks = 0, 0, 0
+  local seen, whole, files = {}, {}, {}
+  local add, del, chunks, lined = 0, 0, 0, 0
+  for _, g in ipairs(sec.groups or {}) do
+    for _, c in ipairs(g.chunks or {}) do
+      whole[c.file] = whole[c.file] or not c.lines
+    end
+  end
   for _, g in ipairs(sec.groups or {}) do
     for _, c in ipairs(g.chunks or {}) do
       chunks = chunks + 1
+      lined = lined + (c.lines and 1 or 0)
       if not seen[c.file] then
         seen[c.file] = true
         files[#files + 1] = c.file
       end
-      local a, d = M.chunk_stats(root, doc, c)
-      add, del = add + a, del + d
+      -- a file some group lists whole is counted once, its chunks' lines being among its own
+      if whole[c.file] == true then
+        whole[c.file] = 'counted'
+        local s = file_stat(root, M.base_ref(doc), c.file)
+        add, del = add + s.add, del + s.del
+      elseif not whole[c.file] then
+        local a, d = M.chunk_stats(root, doc, c)
+        add, del = add + a, del + d
+      end
     end
   end
   local ts = M.section_threads(doc, sec)
   return {
     chunks = chunks,
+    lined = lined,
     groups = #(sec.groups or {}),
     files = files,
     add = add,

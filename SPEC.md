@@ -1494,20 +1494,45 @@ Built 2026-11, after the screens above: a way to read a change someone
 else wrote, an agent mostly, in the order they meant it read, and to answer
 it on its lines. Every key is in `KEYS.md`, A review. No mock was drawn
 first: `design/mocks/review-float.png`, `review-changes.png`,
-`review-threads.png` and `uses-walk.png` are pictures of the build.
+`review-group.png`, `review-threads.png` and `uses-walk.png` are pictures of
+the build.
 
 **A review is a file.** One JSON file under `.reviews/` at the root of the
 repository, written by an agent or started in seam (`n` in the `gr` float,
 with no sections, for threads only). It has a title, a status, the ref its
 diff starts from, sections and threads. A section is prose alone, or
-groups; a group is a title, its prose and its chunks; a chunk is some lines
-of a file with a label, a summary and notes, each on a line of it or on a range
-of lines (`lines`). A thread is
+groups; a group is a claim about the change: a title, its words (`body`,
+markdown, a fenced block for an example) and its members, the files it is
+about (`files`, paths from the root, a deleted file's too). A review written
+the older way has `chunks` in a group instead, or beside them: a chunk is
+some lines of a file with a label, a summary and notes, each on a line of
+it or on a range of lines (`lines`). A thread is
 a conversation with a label, anchored on a line, on a range of lines or on
 nothing, its messages by `agent` or by `you`, a message bringing chunks of
 its own. The format is `schema.md` in the `seam-review` skill, which the
 agent writes from, and is not restated here. `review/doc.lua` reads it,
 the older names of the format too, and is the only module that writes it.
+
+**A member is a chunk, with lines or without** (2026-12-03). The agent is
+asked for one thing, to group the changed files into claims, and a file it
+lists has no lines, label, summary or notes to get wrong. Read in, each path
+under `files` becomes a chunk of that path alone, `{ file = path }`, after
+the group's own chunks and only when none of them names the file; it is
+marked as read from `files` and written back there, never as a chunk. So
+one list of members serves both ways of writing a group, and what a chunk
+with no `lines` means is said once, in `doc.lua`: its lines are the file's
+whole diff from the review's base, each run of unchanged lines folded
+(`W` shows every line); its `+` `-` are the file's as the tree counts them,
+git's histogram diff, a section counting a file once however many members
+name it; its threads are every thread on a line of the file; its stop on
+the code screen is the file at the first line the range changed, and a file
+the range deleted, drawn from the base all removed, is no stop. It has no
+`¶` on the code screens: its group's words are not about a function. An
+agent writes the paths, so any can be there, and `doc.unread` says why one
+has no code to open: `deleted`, `not found` at either end of the range,
+`a folder`, `binary`. The last three have no lines and are no stop, the word
+after the path in the pane, the name dim in the list. A file the range left
+alone has no lines either until `W` shows them all.
 
 **Its words are its own.** Everything else seam shows it works out from the
 language server, treesitter or git. A review's prose, notes and messages
@@ -1522,9 +1547,27 @@ has. One review is the active one (`st.review`, `review/active.lua`),
 chosen with `gr` for as long as seam is open. With it the tree's and the
 code's lines carry its notes and threads, the tree can light one goal of
 it, and the left column, which held the tree alone, has two arrangements
-more beside Tree: Changes, the review's sections over the folders, files
-and chunks they touch, and Threads, its threads by whose move it is. They
-are the tabs `1` `2` `3` at the head of the column.
+more beside Tree: Changes, the review's sections over their groups and
+each group's title over its members, and Threads, its threads by whose move
+it is. They are the tabs `1` `2` `3` at the head of the column.
+
+**Changes is the grouping, read as headings** (decided 2026-12-03,
+`design/mocks/review-changes.png`, `review-group.png`; before it the list
+was each goal over a tree of the folders and files its chunks touch, which
+said where and not what). A goal is its title, and under it one row: its
+files counted, the folder they share, their `+` `-` and its open threads.
+Each group under it is its title in full, wrapped, bold, a row of nothing
+over it so two headings never run together in the column's 54, and its
+members under the title: a file by name, its folder dim after it from the
+goal's folder on, a chunk by its label with its file dim; each its `+` `-`
+and its open threads. A group's row is a row of its own. On it the pane is
+the claim: its words first, shown without a key, then every member's diff.
+On a member's row the pane is that member alone and the words are out of
+the way until `s`, as they are over a chunk anywhere. Changed files no
+group names have no row and are not counted: the grouping need not cover
+the change. The list of one goal alone (`J` on its row, `review/lists.lua`
+`section`) is the same groups and members under another bar, kept as it
+was.
 
 **What it says of the code is marked, never drawn among it** (decided
 2026-12-02, `design/mocks/review-marks.png`, `review-note-*.png`). Notes
@@ -1557,8 +1600,9 @@ where it is, and each finds its own row. That is why the cursor stays on
 the same function or file when the tab changes. What "best" means stays
 with the module that draws the rows. The tree shows the function where it
 lives, else the file (`screen_tree.lua`). Changes takes the first chunk on
-those lines, else in that file, else under that folder, and keeps the row
-it was on when that is as good; Threads takes the first thread in that
+those lines, else the first member in that file, else under that folder,
+and keeps the row it was on when that is as good, a group's row or a goal's
+standing for its first member; Threads takes the first thread in that
 file (`review/tabs.lua`). Between Changes and Threads no place is passed:
 each is as it was left.
 
@@ -1566,7 +1610,8 @@ each is as it was left.
 through on the code screen: its stops, the one shown, what the head says
 of it, `L` and `H`, `K` back to where it began (7e). It has two sources,
 each a `seam.WalkSource` of two functions, the walk the code screen is on
-and a stop shown. One is a review's chunks in the order the review reads
+and a stop shown. One is a review's members, its groups' files and chunks,
+in the order the review reads
 (`review/stops.lua`), read off the review as it is at each step, on while
 the code screen was opened from the review. The other is the uses of a
 function, a value or a type (`uses.lua`, `gu`), fixed when the walk starts
@@ -1587,7 +1632,9 @@ the tab changes. The file has two writers, seam and an agent: seam reads
 it again when it changed on disk, before each save, on focus and when
 idle (`doc.sync`), so a save goes on top of what the agent wrote
 (`tests/review.lua`); two writes in the same instant are not guarded.
-No spec drives the screens yet: they are looked at with `make view`.
+`tests/review.lua` reads the rows of Changes and of a group's and a
+member's pane as text; no spec drives the keys of the screens yet: they are
+looked at with `make view`.
 
 **Where things live.** Beside the Code layout above, one line each from
 the module's own head:
@@ -1598,25 +1645,25 @@ lua/seam/
   place.lua           a place: what the cursor is on, whichever screen shows it; a tree row or the code screen's trail as one
   walk.lua            a walk: a list of places stepped through on the code screen, L the next and H the one before; the walk the code screen is on, the step, the head, starting one over places
   uses.lua            where a function, a value or a type is used, read off the model, as the stops of a walk
-  review/doc.lua      a review: the JSON file under .reviews/ read into a table and kept in step with the file; loading, saving, listing, every edit and every question asked of one; nothing here draws
+  review/doc.lua      a review: the JSON file under .reviews/ read into a table and kept in step with the file, a file a group lists read as a chunk with no lines; loading, saving, listing, every edit and every question asked of one; nothing here draws
   review/active.lua   the active review: the one chosen for this session (gr), made the active one, cleared and made anew, said in the head of the other screens, every screen drawn again when it changes
-  review/index.lua    what the tree asks of a review: its goals, its chunks by file, by folder and by the lines of a function, its open threads counted the same ways
+  review/index.lua    what the tree asks of a review: its goals, its chunks by file, by folder and by the lines of a function, a file a group lists being every function in it, its open threads counted the same ways
   review/lit.lua      the goal lit on the tree: one goal of the active review (and one claim of it) chosen with ]g ]G, its rows lit and the rest dim, and why a row changed, said in the pane's head
   review/draw.lua     what turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with its backticked references, the threads spliced into code and the notes marked on it, the colours of each
-  review/lists.lua    the rows of the review's left column: the Changes tab, the Threads tab and a section's groups and chunks, and by line the item a row stands for
+  review/lists.lua    the rows of the review's left column: the Changes tab (each goal over its groups, a group's title over its files or chunks), the Threads tab and a section's groups and chunks, and by line the item a row stands for
   review/tabs.lua     the two arrangements a review adds to the left column, Changes and Threads: what the cursor is on in either as a place, and each shown on its best row for one
   review/screen.lua   the review's screen: its buffers and windows, what is drawn in them for where the review is (its level, tab, section, thread), the cursor moved in them
-  review/panes.lua    what the review draws right of its list: the head over the screen, the pane with its own head for a section, a group, a chunk and a thread, the block a chunk is drawn as
+  review/panes.lua    what the review draws right of its list: the head over the screen, the pane with its own head for a section, a group, one of its members and a thread, the block a chunk or a listed file is drawn as
   review/nav.lua      moving through a review: into a section, a chunk's code, a thread or a prose section read full-screen, and back up; between the list and the pane; from a thread to its lines in Changes and back (gb)
   review/keys.lua     the review screen's keys: those of its list and of its pane, every one listed for ?, and the status line's hints
-  review/folds.lua    what is folded in a review: a chunk, a thread under its line, on every screen that shows them; and the words s shows over a group's chunks
+  review/folds.lua    what is folded in a review: a chunk, a thread under its line, on every screen that shows them; the words s shows over a group's chunks, and hides on a group's own row
   review/side.lua     seam's own pane beside a thread read full-screen (gp): what it is on for the thread's cursor, the line it is scrolled to
   review/said.lua     what a review says of lines of code (seam.Said): each note and each function's prose, where, as marks by the line numbers on the rows drawn; ]n's stops; zn
   review/beside.lua   what is said of the line the cursor rests on, beside the code: when it shows, where (over the pane right of the code, else the window's right edge), lit, put away; ]n [n
   review/inline.lua   threads written from code, on any screen that shows it: which thread and which lines the cursor is on, and a thread started, replied to, edited, deleted, labelled and accepted there
   review/compose.lua  the composer: a markdown buffer under the anchored line, or over a message being edited, growing as you type, its label, a dropped draft kept in register "
   review/refs.lua     a backticked reference in a review's prose: the one under the cursor, followed to the code it names (a float to choose when it names several), the cursor moved from one to the next
-  review/stops.lua    the review's chunks as the stops the code screen steps through with L H, in the order the review reads: one source of a walk, and the code screen opened on one
+  review/stops.lua    the review's members, each group's files or chunks, as the stops the code screen steps through with L H, in the order the review reads: one source of a walk, and the code screen opened on one
   review/picker.lua   gr, from any screen: the reviews in a float over it, the list left and the review under the cursor right
 ```
 

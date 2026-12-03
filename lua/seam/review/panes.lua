@@ -1,6 +1,7 @@
 -- What the review draws right of its list: the head over the screen, and the pane with its own
--- head for a section of the Changes tab, a group or a chunk of a section, and a thread; the block
--- a chunk is drawn as, its diff with its threads on their lines and its notes marked by the numbers.
+-- head for a section, a group or one of its members, and a thread; the block a chunk is drawn
+-- as, its diff with its threads on their lines and its notes marked by the numbers. A chunk with
+-- no lines, a file a group lists, is its file's whole diff, the unchanged runs folded.
 local api = vim.api
 local active = require 'seam.review.active'
 local changed = require 'seam.views.changed'
@@ -35,6 +36,25 @@ function M.restore_view(saved_view)
   end)
 end
 
+-- where a chunk starts: its first line; with no lines, the first its file's diff changed
+local function first_line(doc, chunk)
+  return chunk.lines and chunk.lines[1] or (doc and rdoc.first_change(st.root, doc, chunk.file)) or 1
+end
+
+-- a group's words over its chunks, a bar down their left: markdown, its fenced code as written
+local function add_group_body(out, body, pw)
+  rdraw.add_markdown(out, body, pw, '  ', nil, { prefix = '▎ ', hl = 'SeamTitle' })
+end
+
+-- a listed file with no code to show, said after its path: deleted by the range, not found,
+-- a folder, binary
+local function add_gone(r, chunk)
+  local why = not chunk.lines and rdoc.unread(st.root, active.doc(), chunk.file)
+  if why then
+    r:add('  ' .. why, why == 'deleted' and 'SeamSignDelete' or 'SeamLabel')
+  end
+end
+
 local function keep_lines_for(doc, chunk, said, skip_threads, highlight_range)
   local keep = {}
   require('seam.review.said').keep(said, keep)
@@ -65,7 +85,7 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
     chunk_key = key,
     default_folded = default_folded == true,
     chunk = ch,
-    at = { path = ch.file, line = ch.lines and ch.lines[1] or 1 },
+    at = { path = ch.file, line = first_line(doc, ch) },
   }, extra_meta or {})
   local r = row(fm)
   r:add('  ▸ ', 'SeamTitle')
@@ -76,6 +96,7 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
   if range_str ~= '' then
     r:add(range_str, 'SeamLabel')
   end
+  add_gone(r, ch)
   if ch.label then
     r:add('  ' .. ch.label, 'SeamText')
   end
@@ -114,8 +135,12 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   local pw = opts.pane_w or 80
   local fo = folds.opts()
   local said = require 'seam.review.said'
-  -- the group's words and the chunk's summary over its code hidden: `s` shows its group's
-  local quiet = folds.quiet(grp and grp.id)
+  -- the group's words and the chunk's summary over its code hidden: `s` shows its group's.
+  -- On the group's own row they are shown, until `s` hides them (`opts.quiet`)
+  local quiet = opts.quiet
+  if quiet == nil then
+    quiet = folds.quiet(grp and grp.id)
+  end
   local body = opts.show_group_body and grp and grp.body and grp.body ~= '' and grp.body or nil
   local summary = chunk.summary and chunk.summary ~= '' and chunk.summary ~= (grp and grp.body) and chunk.summary or nil
   local add, del = rdoc.chunk_stats(st.root, doc, chunk)
@@ -127,7 +152,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     chunk = chunk,
     chunk_key = opts.chunk_key,
     default_folded = opts.default_folded,
-    at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 },
+    at = { path = chunk.file, line = first_line(doc, chunk) },
   }
   h:add('  ▾ ', 'SeamLabel')
   if total and total > 1 then
@@ -137,6 +162,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
   if range_str ~= '' then
     h:add(range_str, 'SeamLabel')
   end
+  add_gone(h, chunk)
   if chunk.label then
     h:add('  ' .. chunk.label, 'SeamBold')
   end
@@ -161,7 +187,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
 
   if not quiet and (body or summary) then
     if body then
-      rdraw.add_prose(out, body, pw, 'SeamTitle', 'SeamText')
+      add_group_body(out, body, pw)
     end
     if summary then
       rdraw.add_prose(out, summary, pw, 'SeamRange', 'SeamText')
@@ -518,34 +544,14 @@ function M.overview(sec, keep_view)
   end
 
   local chunks = rdoc.section_chunks(sec)
-  -- a file row of the Changes tab narrows the pane to that file's chunks in the goal
-  local flt = b.pane_filter
-  if flt then
-    chunks = vim.tbl_filter(function(en)
-      return en.chunk.file == flt
-    end, chunks)
-    local fa, fd = 0, 0
-    for _, en in ipairs(chunks) do
-      local a, d = rdoc.chunk_stats(st.root, doc, en.chunk)
-      fa, fd = fa + a, fd + d
-    end
-    stats = { chunks = #chunks, files = { flt }, add = fa, del = fd, open_threads = 0, moves = { you = 0, waiting = 0 } }
-  end
   local n_folded = 0
   for _, entry in ipairs(chunks) do
     if folds.chunk_folded(folds.sec_key(sec, entry.group, entry.ci), false) then
       n_folded = n_folded + 1
     end
   end
-  local h
-  if flt then
-    h = row():add(' ' .. rdoc.basename(flt), 'SeamBold'):add('   file in ', 'SeamLabel')
-    draw.path(h, flt:match '^(.*/)' or '')
-    h:add('   ' .. plural(#chunks, 'chunk') .. ' for ', 'SeamLabel'):add(trunc(sec.title, 44), 'SeamText')
-  else
-    h = row():add(' ' .. sec.title, 'SeamBold')
-    h:add(('   %s · %s'):format(plural(stats.chunks, 'chunk'), plural(#stats.files, 'file')), 'SeamLabel')
-  end
+  local h = row():add(' ' .. sec.title, 'SeamBold')
+  h:add('   ' .. rdoc.counts_text(stats), 'SeamLabel')
   if stats.add > 0 then
     h:add('  +' .. stats.add, 'SeamSignAdd')
   end
@@ -555,19 +561,17 @@ function M.overview(sec, keep_view)
   rdraw.add_open(h, stats.moves, '   ')
 
   local t = row():add ' '
-  t:add(flt and ' File in goal ' or ' All Chunks ', 'SeamTab')
+  t:add(stats.lined > 0 and ' All Chunks ' or ' All Files ', 'SeamTab')
   if n_folded > 0 then
     t:add(('   ·   %d/%d folded (<S-Tab> expand)'):format(n_folded, #chunks), 'SeamRange')
   else
-    t:add('   ·   <S-Tab> fold chunks', 'SeamDim')
+    t:add(stats.lined > 0 and '   ·   <S-Tab> fold chunks' or '   ·   <S-Tab> fold files', 'SeamDim')
   end
   add_fold_hints(t)
   draw.put(st.rbuf.phead, { h, row(), t })
 
   local out = { row() }
-  if flt then
-    -- nothing of the goal's own prose on a file row
-  elseif folds.quiet('sec:' .. sec.id) then
+  if folds.quiet('sec:' .. sec.id) then
     -- the section's own words hidden: `s` on its head
   elseif sec.body and sec.body ~= '' then
     rdraw.add_markdown(out, sec.body, pw, '  ')
@@ -579,19 +583,13 @@ function M.overview(sec, keep_view)
 
   local chunk_idx = 0
   local code_group_n = 0
-  local multi_group = #(sec.groups or {}) > 1 or flt ~= nil
+  local multi_group = #(sec.groups or {}) > 1
   local first_block = true
   for _, grp in ipairs(sec.groups or {}) do
-    local has = not flt
-    for _, c in ipairs(grp.chunks or {}) do
-      has = has or c.file == flt
-    end
     if not rdoc.is_prose_group(grp) then
       code_group_n = code_group_n + 1
     end
-    if not has then
-      -- no chunk of the file in this group
-    elseif rdoc.is_prose_group(grp) then
+    if rdoc.is_prose_group(grp) then
       if not first_block then
         out[#out + 1] = row()
         out[#out + 1] = row()
@@ -615,37 +613,29 @@ function M.overview(sec, keep_view)
         out[#out + 1] = row()
       end
       if grp.body and grp.body ~= '' and not folds.quiet(grp.id) then
-        rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+        add_group_body(out, grp.body, pw)
         out[#out + 1] = row()
       end
-      local shown_here = 0
       for ci, chunk in ipairs(grp.chunks) do
-        if flt and chunk.file ~= flt then
-          goto next_chunk
-        end
-        shown_here = shown_here + 1
-        if shown_here > 1 then
+        if ci > 1 then
           out[#out + 1] = row()
         end
         chunk_idx = chunk_idx + 1
-        do
-          local ckey = folds.sec_key(sec, grp, ci)
-          if folds.chunk_folded(ckey, false) then
-            add_folded_chunk_bar(out, doc, chunk, chunk_idx, #chunks, ckey, false, {
-              sec_id = sec.id,
-              group_id = grp.id,
-            }, '(za)')
-          else
-            add_chunk_block(out, doc, sec, grp, chunk, chunk_idx, #chunks, {
-              pane_w = pw,
-              whole_file = b.whole_file,
-              show_group_body = false,
-              chunk_key = ckey,
-              default_folded = false,
-            })
-          end
+        local ckey = folds.sec_key(sec, grp, ci)
+        if folds.chunk_folded(ckey, false) then
+          add_folded_chunk_bar(out, doc, chunk, chunk_idx, #chunks, ckey, false, {
+            sec_id = sec.id,
+            group_id = grp.id,
+          }, '(za)')
+        else
+          add_chunk_block(out, doc, sec, grp, chunk, chunk_idx, #chunks, {
+            pane_w = pw,
+            whole_file = b.whole_file,
+            show_group_body = false,
+            chunk_key = ckey,
+            default_folded = false,
+          })
         end
-        ::next_chunk::
       end
     end
   end
@@ -683,7 +673,9 @@ function M.chunk_modes(orow)
   return modes
 end
 
--- Level 2 right pane: section overview, prose group, group's stacked chunks, or focused chunk (Explain / Types / Map).
+-- The pane for a row of a section: the section's own head, a prose group, a group (its words
+-- first, shown until `s` hides them, then each of its members), or one member alone (Explain /
+-- Types / Map). The Changes list's rows of a group and of a member are drawn here too.
 function M.section(item, keep_view)
   local b = st.review
   local doc = b.doc
@@ -703,7 +695,8 @@ function M.section(item, keep_view)
     local grp = item.group
     if rdoc.is_prose_group(grp) then
       local h = row():add(' ¶ ', 'SeamTitle'):add(grp.title, 'SeamBold')
-      local t = row():add(' '):add(' Prose ', 'SeamTab'):add('   j / k move   <M-j> <M-k> scroll   K changes', 'SeamLabel')
+      local t = row():add(' '):add(' Prose ', 'SeamTab')
+      t:add(b.level == 'section' and '   j / k move   <M-j> <M-k> scroll   K changes' or '   J full-screen   j / k next row   <M-j> <M-k> scroll', 'SeamLabel')
       draw.put(st.rbuf.phead, { h, row(), t })
       local out = { row() }
       rdraw.add_markdown(out, grp.body or '', pw, '  ')
@@ -714,9 +707,23 @@ function M.section(item, keep_view)
       return
     end
 
-    local h = row():add((' %d. %s'):format(item.code_gi or item.gi, grp.title), 'SeamBold')
-    h:add('   ' .. plural(#grp.chunks, 'chunk'), 'SeamLabel')
-    if grp.body and grp.body ~= '' and folds.quiet(grp.id) then
+    -- the row is the group: its words are what it shows first, until `s` hides them
+    local quiet = folds.hushed(grp.id)
+    local body = grp.body and grp.body ~= '' and grp.body or nil
+    local ga, gd = 0, 0
+    for _, chunk in ipairs(grp.chunks) do
+      local a, d = rdoc.chunk_stats(st.root, doc, chunk)
+      ga, gd = ga + a, gd + d
+    end
+    local h = row():add(' ' .. (item.code_gi and ('%d. '):format(item.code_gi) or '') .. (grp.title or ''), 'SeamBold')
+    h:add('   ' .. rdoc.members_text(grp.chunks), 'SeamLabel')
+    if ga > 0 then
+      h:add('  +' .. ga, 'SeamSignAdd')
+    end
+    if gd > 0 then
+      h:add(' -' .. gd, 'SeamSignDelete')
+    end
+    if body and quiet then
       h:add('   explained (s)', 'SeamDim')
     end
     local t = row():add(' '):add(' Group ', 'SeamTab')
@@ -724,8 +731,9 @@ function M.section(item, keep_view)
     draw.put(st.rbuf.phead, { h, row(), t })
 
     local out = { row() }
-    if grp.body and grp.body ~= '' and not folds.quiet(grp.id) then
-      rdraw.add_prose(out, grp.body, pw, 'SeamTitle', 'SeamText')
+    if body and not quiet then
+      rdraw.add_markdown(out, body, pw, '  ')
+      out[#out + 1] = row()
       out[#out + 1] = row()
     end
     for ci, chunk in ipairs(grp.chunks) do
@@ -743,6 +751,7 @@ function M.section(item, keep_view)
           pane_w = pw,
           whole_file = b.whole_file,
           show_group_body = false,
+          quiet = quiet,
           chunk_key = ckey,
           default_folded = false,
         })
@@ -756,10 +765,10 @@ function M.section(item, keep_view)
     return
   end
 
-  -- Individual chunk row
+  -- One member's row: a chunk, or a file
   local grp, chunk = item.group, item.chunk
   local m = index.model()
-  local orow = rindex.row(m, chunk.file, chunk.lines and chunk.lines[1] or 1, chunk.lines and chunk.lines[2] or nil, chunk.label)
+  local orow = rindex.chunk_row(m, chunk)
   local modes = M.chunk_modes(orow)
   if not vim.tbl_contains(modes, b.pane_mode) then
     b.pane_mode = 'Explain'
@@ -767,8 +776,15 @@ function M.section(item, keep_view)
 
   local h = row():add ' '
   h:add(chunk.label or rdoc.basename(chunk.file), 'SeamBold')
-  h:add('   in ', 'SeamLabel')
-  draw.path(h, chunk.file, chunk.lines and chunk.lines[1] or nil)
+  if chunk.label or chunk.lines then
+    h:add('   in ', 'SeamLabel')
+    draw.path(h, chunk.file, chunk.lines and chunk.lines[1] or nil)
+  elseif chunk.file:find('/', 1, true) then
+    -- a file named by its own name: its folder
+    h:add('   in ', 'SeamLabel')
+    draw.path(h, chunk.file:match '^(.*/)')
+  end
+  add_gone(h, chunk)
   local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
   if ca > 0 then
     h:add('   +' .. ca, 'SeamSignAdd')
@@ -790,7 +806,9 @@ function M.section(item, keep_view)
   end
   if b.pane_mode == 'Explain' then
     add_fold_hints(t)
-    t:add('   ·   ' .. (b.whole_file and 'whole file' or 'chunk only') .. ' (W)', 'SeamLabel')
+    -- a chunk's own lines or its file's diff; a file's changed lines or every line of it
+    local shown = chunk.lines and (b.whole_file and 'whole file' or 'chunk only') or (b.whole_file and 'every line' or 'changed lines')
+    t:add('   ·   ' .. shown .. ' (W)', 'SeamLabel')
   else
     t:add('   (<Tab> back to Explain · J code)', 'SeamDim')
   end

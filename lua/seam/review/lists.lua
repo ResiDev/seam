@@ -1,6 +1,7 @@
--- The rows of the review's left column: the Changes tab (each goal over the paths it touches),
--- the Threads tab (by whose move it is) and a section's groups and chunks. Each returns the rows
--- and, by line, the item a row stands for: { kind, key, ... }.
+-- The rows of the review's left column: the Changes tab (each goal over its groups, a group's
+-- title over its members, files or chunks), the Threads tab (by whose move it is) and a section's
+-- groups and chunks. Each returns the rows and, by line, the item a row stands for:
+-- { kind, key, ... }.
 local api = vim.api
 local active = require 'seam.review.active'
 local arrange = require 'seam.arrange'
@@ -52,7 +53,7 @@ local function add_chunk_label(r, m, chunk, room)
   end
   local orow = orow_of[chunk]
   if not orow then
-    orow = rindex.row(m, chunk.file, chunk.lines and chunk.lines[1] or 1, chunk.lines and chunk.lines[2] or nil, chunk.label)
+    orow = rindex.chunk_row(m, chunk)
     orow_of[chunk] = orow
   end
   local node = orow.kind == 'fn' and m and m.graph and m.graph.nodes[orow.id] or nil
@@ -70,16 +71,12 @@ local function add_chunk_label(r, m, chunk, room)
   r:add(rest, rest:match '^[%(%)<>/ ]*$' and 'SeamPunct' or 'SeamText')
 end
 
---- The threads on a chunk's lines counted by whose move it is.
+--- The threads on a chunk's lines counted by whose move it is; with no lines, its file's.
 ---@param doc table
 ---@param chunk table
 ---@return { you: integer, waiting: integer }
 function M.chunk_moves(doc, chunk)
-  local all = {}
-  for _, list in pairs(rdoc.threads_for_file(doc, chunk.file, chunk.lines)) do
-    vim.list_extend(all, list)
-  end
-  return rdoc.move_counts(all)
+  return rdoc.move_counts(rdoc.chunk_threads(doc, chunk))
 end
 
 local function stat_text(a, d)
@@ -108,7 +105,79 @@ local function add_stats(r, w, a, d, mc)
   end
 end
 
--- The `Changes` tab's left column: each goal (a section) over the paths it touches, folder / file / chunk.
+-- a folder's path cut to `room` from its left, at a folder: `…/collection/-lib/`
+local function dir_tail(dir, room)
+  if api.nvim_strwidth(dir) <= room then
+    return dir
+  end
+  local tail = dir
+  while true do
+    local rest = tail:match '^[^/]*/(.+)$'
+    if not rest then
+      break
+    end
+    tail = rest
+    if api.nvim_strwidth(tail) + 2 <= room then
+      return '…/' .. tail
+    end
+  end
+  return nil
+end
+
+-- the folder every one of `files` is under, `src/routes/`; '' when they share none
+local function common_dir(files)
+  local parts
+  for _, f in ipairs(files) do
+    local dir = vim.split(f, '/', { plain = true })
+    dir[#dir] = nil
+    if not parts then
+      parts = dir
+    else
+      local n = 0
+      while n < #parts and parts[n + 1] == dir[n + 1] do
+        n = n + 1
+      end
+      for i = #parts, n + 1, -1 do
+        parts[i] = nil
+      end
+    end
+  end
+  return parts and #parts > 0 and (table.concat(parts, '/') .. '/') or ''
+end
+
+--- A member's row, a chunk of a group, after `indent`: a file as its name, its folder dim after
+--- it, from `base` on, the folder its goal's files are all under, which the goal's own row says;
+--- a chunk with a label as the label, the function in it coloured as the tree colours it, its
+--- file dim after it; then what it added and removed and its open threads.
+local function member_row(doc, m, chunk, indent, w, base)
+  local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
+  local s = stat_text(ca, cd)
+  local stop = w - MARK - 2 - #s - 2 -- where the names must end
+  local line = chunk.lines and chunk.lines[1] or rdoc.first_change(st.root, doc, chunk.file) or 1
+  local r = row({ at = { path = chunk.file, line = line } }):add(indent)
+  local name = rdoc.basename(chunk.file)
+  local room = math.max(12, stop - r.w)
+  local after
+  if chunk.label then
+    add_chunk_label(r, m, chunk, room)
+    after = name
+  else
+    local why = rdoc.unread(st.root, active.doc(), chunk.file)
+    r:add(trunc(name, room), why == 'deleted' and 'SeamGone' or why and 'SeamLabel' or 'SeamText')
+    after = (chunk.file:match '^(.*/)' or ''):sub(#base + 1)
+  end
+  -- what is after the name, as much of it as the row has room for, never less than 6 columns:
+  -- a folder's start is what tells two files of one name apart
+  room = stop - r.w - 2
+  if after ~= '' and room >= 6 then
+    r:add('  '):add(trunc(after, room), 'SeamGoalDir')
+  end
+  add_stats(r, w, ca, cd, M.chunk_moves(doc, chunk))
+  return r
+end
+
+-- The `Changes` tab's left column: each section in the review's order; under a goal (a section
+-- with chunks) each of its groups, its title in full as a heading over its members.
 function M.changes()
   local b = st.review
   local doc = b.doc
@@ -130,108 +199,50 @@ function M.changes()
       local folded = folds[sec.id]
       local prefix = (' %d. '):format(code_num)
       local cont = string.rep(' ', #prefix)
-      local st_s = stat_text(stats.add, stats.del)
-      local fits = false
-      M.add_wrapped(out, rows, item, prefix, 'SeamTitle', sec.title, 'SeamGoalTitle', cont, w - 2, function(r)
-        if r.w + 2 + #st_s <= w - MARK - 2 and not folded then
-          fits = true
-          add_stats(r, w, stats.add, stats.del, stats.moves)
-        end
-      end)
-      if not fits then
-        local r2 = row():add(cont .. (folded and '▸ ' or '') .. ('%s · %s'):format(plural(stats.chunks, 'chunk'), plural(#stats.files, 'file')), 'SeamLabel')
-        add_stats(r2, w, stats.add, stats.del, stats.moves)
-        out[#out + 1] = r2
-        rows[#out] = item
+      M.add_wrapped(out, rows, item, prefix, 'SeamTitle', sec.title, 'SeamGoalTitle', cont, w - 2)
+      -- under its title what it holds: its files counted, the folder they are all under, said
+      -- here once and left off each of them, and what they added and removed; folded, its
+      -- groups counted too
+      local base = common_dir(stats.files)
+      local r2 = row():add(cont)
+      if folded then
+        r2:add('▸ ' .. plural(stats.groups, 'group') .. ' · ', 'SeamLabel')
       end
-
-      local entries = rdoc.section_chunks(sec)
-      local function chunk_item(en)
-        return {
-          kind = 'chunk',
-          si = si,
-          sec = sec,
-          gi = en.gi,
-          ci = en.ci,
-          group = en.group,
-          chunk = en.chunk,
-          key = ('chunk:%s:%d:%s'):format(en.group.id, en.ci, en.chunk.file),
-        }
+      r2:add(plural(#stats.files, 'file'), 'SeamLabel')
+      local under = not folded and base ~= '' and dir_tail(base, w - MARK - 2 - #stat_text(stats.add, stats.del) - 2 - r2.w - 4) or nil
+      if under then
+        r2:add(' in ', 'SeamLabel'):add(under, 'SeamPath')
+      else
+        base = ''
       end
-      local function chunk_row(en, indent, title)
-        local ch = en.chunk
-        local ca, cd = rdoc.chunk_stats(st.root, doc, ch)
-        local open = M.chunk_moves(doc, ch)
-        local s = stat_text(ca, cd)
-        local stop = w - MARK - 2 - #s - 2 -- where the names must end
-        local cr = row({ at = { path = ch.file, line = ch.lines and ch.lines[1] or 1 } }):add(indent)
-        add_chunk_label(cr, m, ch, math.max(12, stop - cr.w))
-        -- its group's title, dim, on the group's first row
-        local room = stop - cr.w - 2
-        if title and room >= 12 then
-          cr:add('  '):add(trunc(title, room), 'SeamLabel')
-        end
-        add_stats(cr, w, ca, cd, open)
-        out[#out + 1] = cr
-        rows[#out] = chunk_item(en)
-      end
+      add_stats(r2, w, stats.add, stats.del, stats.moves)
+      out[#out + 1] = r2
+      rows[#out] = item
 
       if not folded then
-        -- the paths as a tree: a folder said once, over what is in it; a folder with one
-        -- thing in it on that thing's row
-        local root = { kids = {}, order = {} }
-        for _, en in ipairs(entries) do
-          local node = root
-          local parts = vim.split(en.chunk.file, '/', { plain = true })
-          for i, part in ipairs(parts) do
-            local leaf = i == #parts
-            local k = (leaf and 'f:' or 'd:') .. part
-            local kid = node.kids[k]
-            if not kid then
-              kid = { name = part, file = leaf and en.chunk.file or nil, kids = {}, order = {}, list = {} }
-              node.kids[k] = kid
-              node.order[#node.order + 1] = kid
-            end
-            node = kid
-          end
-          table.insert(node.list, en)
-        end
-        local titled = {}
-        local function emit_file(f, indent, ahead)
-          local fr = row({ kind = 'file', path = f.file }):add(indent)
-          if ahead then
-            fr:add(ahead, 'SeamGoalDir')
-          end
-          fr:add(f.name, 'SeamGoalFile')
-          out[#out + 1] = fr
-          rows[#out] = { kind = 'gfile', si = si, sec = sec, file = f.file, first = chunk_item(f.list[1]), key = 'gf:' .. sec.id .. ':' .. f.file }
-          for _, en in ipairs(f.list) do
-            local title = not titled[en.group] and en.group.title or nil
-            titled[en.group] = true
-            chunk_row(en, indent .. '  ', title)
-          end
-        end
-        local function emit(node, indent)
-          for _, kid in ipairs(node.order) do
-            if kid.file then
-              emit_file(kid, indent)
-            else
-              local name, k = kid.name .. '/', kid
-              while #k.order == 1 and not k.order[1].file do
-                k = k.order[1]
-                name = name .. k.name .. '/'
-              end
-              local only = #k.order == 1 and k.order[1] or nil
-              if only and #indent + #name + #only.name <= w then
-                emit_file(only, indent, name)
-              else
-                out[#out + 1] = row():add(indent .. trunc(name, w - #indent), 'SeamGoalDir')
-                emit(k, indent .. '  ')
-              end
+        for gi, grp in ipairs(sec.groups or {}) do
+          -- a row of nothing over each group: a wrapped title and the members before it are two things
+          out[#out + 1] = row()
+          local gitem = { kind = 'group', si = si, sec = sec, gi = gi, group = grp, key = 'grp:' .. grp.id }
+          if rdoc.is_prose_group(grp) then
+            M.add_wrapped(out, rows, gitem, cont .. '¶ ', 'SeamTitle', grp.title or '', 'SeamBold', cont .. '  ', w)
+          else
+            M.add_wrapped(out, rows, gitem, cont, nil, grp.title or '', 'SeamBold', cont, w)
+            for ci, chunk in ipairs(grp.chunks) do
+              out[#out + 1] = member_row(doc, m, chunk, cont .. '  ', w, base)
+              rows[#out] = {
+                kind = 'chunk',
+                si = si,
+                sec = sec,
+                gi = gi,
+                ci = ci,
+                group = grp,
+                chunk = chunk,
+                key = ('chunk:%s:%d:%s'):format(grp.id, ci, chunk.file),
+              }
             end
           end
         end
-        emit(root, cont)
       end
     end
     out[#out + 1] = row()
@@ -403,7 +414,7 @@ function M.section()
         local stat_str = (ca > 0 and ('+' .. ca) or '') .. (cd > 0 and ((ca > 0 and ' ' or '') .. '-' .. cd) or '')
         local badge = mark and (' ' .. mark) or ''
         local lbl = chunk.label or rdoc.basename(chunk.file)
-        local cr = row { at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 } }
+        local cr = row { at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or rdoc.first_change(st.root, doc, chunk.file) or 1 } }
         cr:add '      '
         local bw = api.nvim_strwidth(badge)
         local room = math.max(12, w - 8 - #stat_str - bw)
@@ -423,9 +434,13 @@ function M.section()
         out[#out + 1] = cr
         rows[#out] = citem
 
+        -- under it its file and lines; under a file named by its own name, its folder
         local range_str = chunk.lines and (':' .. chunk.lines[1] .. '-' .. (chunk.lines[2] or chunk.lines[1])) or ''
-        out[#out + 1] = row():add('        ' .. rdoc.basename(chunk.file) .. range_str, 'SeamPath')
-        rows[#out] = citem
+        local under = (chunk.label or chunk.lines) and (rdoc.basename(chunk.file) .. range_str) or chunk.file:match '^(.*/)'
+        if under then
+          out[#out + 1] = row():add('        ' .. trunc(under, w - 8), 'SeamPath')
+          rows[#out] = citem
+        end
       end
 
       out[#out + 1] = row()
@@ -449,19 +464,11 @@ function M.has_open_thread(it)
   elseif it.kind == 'section' then
     return rdoc.open_count(rdoc.section_threads(doc, it.sec)) > 0
   elseif it.kind == 'chunk' then
-    local by_line = rdoc.threads_for_file(doc, it.chunk.file, it.chunk.lines)
-    for _, list in pairs(by_line) do
-      if rdoc.open_count(list) > 0 then
-        return true
-      end
-    end
+    return rdoc.open_count(rdoc.chunk_threads(doc, it.chunk)) > 0
   elseif it.kind == 'group' then
     for _, c in ipairs(it.group.chunks or {}) do
-      local by_line = rdoc.threads_for_file(doc, c.file, c.lines)
-      for _, list in pairs(by_line) do
-        if rdoc.open_count(list) > 0 then
-          return true
-        end
+      if rdoc.open_count(rdoc.chunk_threads(doc, c)) > 0 then
+        return true
       end
     end
   end

@@ -65,7 +65,8 @@ function M.open(m, o)
     if not s.g or s.g == grp.g then
       for _, en in ipairs(grp.entries) do
         local hit = false
-        for _, n in ipairs(outline.functions(m, en.file)) do
+        -- a whole file is its own row: its functions are not each opened to
+        for _, n in ipairs(en.whole and {} or outline.functions(m, en.file)) do
           if (n.end_line or n.line) >= en.s and n.line <= en.e then
             hit = outline.reveal(m, o, n.id) or hit
           end
