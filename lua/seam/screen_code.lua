@@ -822,6 +822,7 @@ function M.all_keys()
         { 'gp', 'the pane hidden, the code across the screen; again, back' },
         { ']n [n', 'with a review chosen: the next and previous place it says something of, what it says beside the code' },
         { 'zn', 'with a review chosen: its marks by the line numbers hidden, or shown again' },
+        { 'zT', 'with a review chosen: its threads under the lines of code hidden, or shown again' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },

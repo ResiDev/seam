@@ -443,6 +443,7 @@ function M.all_keys(back)
   if active.doc() then
     own[#own + 1] = { ']n [n', 'the next / previous line the review says something of, its note beside it' }
     own[#own + 1] = { 'zn', "the review's marks by the line numbers hidden, or shown again" }
+    own[#own + 1] = { 'zT', "the review's threads under the lines of code hidden, or shown again" }
   end
   return {
     { 'The pane', own },

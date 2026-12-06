@@ -481,6 +481,7 @@ function M.all_keys()
           { 'zR / zM / zC / zO', 'expand / collapse all chunks or inline threads' },
           { 'zm / zr', 'step inline thread fold level' },
           { 'zn', "the review's marks by the line numbers hidden, or shown again" },
+          { 'zT', 'every thread under the lines of code hidden, or shown again' },
         },
       },
       {

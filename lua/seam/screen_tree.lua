@@ -560,6 +560,7 @@ function M.all_keys()
         { 'gm', 'straight to the Map, and back' },
         { '<S-Tab>', 'the next display' },
         { 'D', 'the diff on or off, here and on the code screen, for the session' },
+        { 'zT', 'with a review chosen: its threads under the lines of code hidden, or shown again' },
         { 'T', 'the Map by folder: names only, or each signature' },
         { '<C-d> <C-u> <M-j> <M-k>', 'scroll it half a screen' },
         { '<C-e> <C-y>', 'scroll it a line' },
@@ -744,6 +745,9 @@ local function tree_keys(buf)
   end, o(buf))
   arrange.keys(buf)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
+  vim.keymap.set('n', 'zT', function()
+    require('seam.review.folds').toggle_threads()
+  end, o(buf))
   vim.keymap.set('n', 'gb', function()
     require('seam.review.screen').resume()
   end, o(buf))

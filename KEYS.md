@@ -69,6 +69,7 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `D` | the diff, on or off, for the whole session and both screens: Code and Types show what the range changed, the code screen's left too. With nothing to draw it says why, there and in the status line: `nothing changed from HEAD to the working tree, F picks the range`, or `no git repository here` |
 | `<C-d>` `<C-u>` `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the tree |
 | `<C-e>` `<C-y>` | scroll the pane a line |
+| `zT` | with a review chosen: every thread out of the code in the pane, no line under it and no mark left; again, back. The same key and the same switch as in the pane and on the code screen |
 | `gc` | only what changed in the range: its folders and files all open, whatever the tree had open, so every changed function is a row (a changed type or value when `t` `v` list them), and one closed there stays closed. Again, the tree as it was opened, the cursor on the row it was on. The status line says so |
 | `]c` `[c` | the next and previous row that changed, round the ends |
 | `L` `H` | the next and previous file's row among those shown, round the ends; a count goes that many (`3L`). With `gc` on, every changed file in turn, its diff in the pane |
