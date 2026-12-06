@@ -86,6 +86,10 @@ function M.switch(name)
   if not to or (to.needs_review and not active.doc()) then
     return
   end
+  -- off a thread: no place to look is under the cursor (seam.review.side)
+  if st.review then
+    st.review.look = nil
+  end
   local was = M.shown()
   -- the one shown again, or the review's other list: on the row it was left on
   if was and (was == to or (was.needs_review and to.needs_review)) then

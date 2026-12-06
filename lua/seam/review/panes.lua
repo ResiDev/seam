@@ -118,6 +118,56 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
   out[#out + 1] = r
 end
 
+-- A place to look, a chunk a thread's message brings, folded: one line, its number, its label
+-- in full, wrapped, then its file and lines dim. `za` opens its code here, `J` the code screen
+-- on it; with seam's pane beside the thread the pane is on its lines, its notes under them.
+local function add_place(out, doc, ch, ci, key, meta, pw, bar)
+  local fm = vim.tbl_extend('force', {
+    kind = 'msg_chunk_fold',
+    place = true,
+    chunk_key = key,
+    default_folded = true,
+    chunk = ch,
+    at = { path = ch.file, line = first_line(doc, ch) },
+  }, meta)
+  local num = ('%d  '):format(ci)
+  -- the file by its name, as a thread's place is said; an `index` file with its folder
+  local name = rdoc.basename(ch.file)
+  if name:match '^index%.' then
+    name = ch.file:match '([^/]+/[^/]+)$' or name
+  end
+  local lines = ch.lines and (':' .. ch.lines[1] .. (ch.lines[2] and ch.lines[2] ~= ch.lines[1] and ('-' .. ch.lines[2]) or '')) or ''
+  local loc = name .. lines
+  local w = math.min(math.max(32, pw - 12), 120) - #num
+  local label = rdraw.wrap_text(ch.label or rdoc.basename(ch.file), w)
+  for i, line in ipairs(label) do
+    local r = row(i == 1 and fm or vim.tbl_extend('force', {}, fm, { kind = 'msg_chunk_more' }))
+    r:add('  '):add(bar.prefix, bar.hl)
+    r:add(i == 1 and '▸ ' or '  ', 'SeamTitle')
+    r:add(i == 1 and num or string.rep(' ', #num), 'SeamTitle')
+    rdraw.add_inline(r, line, 'SeamText')
+    out[#out + 1] = r
+  end
+  -- where it is, after the label when the row has room, else under it
+  local last = out[#out]
+  if ch.label and last.w + 2 + api.nvim_strwidth(loc) > 6 + #num + w then
+    last = row(vim.tbl_extend('force', {}, fm, { kind = 'msg_chunk_more' }))
+    last:add('  '):add(bar.prefix, bar.hl):add(string.rep(' ', 2 + #num))
+    out[#out + 1] = last
+  elseif ch.label then
+    last:add '  '
+  end
+  if ch.label then
+    last:add(loc, 'SeamLabel')
+    local why = rdoc.unread(st.root, doc, ch.file)
+    if why then
+      last:add('  ' .. why, why == 'deleted' and 'SeamSignDelete' or 'SeamLabel')
+    end
+  elseif lines ~= '' then
+    last:add(lines, 'SeamLabel')
+  end
+end
+
 local function add_prose_group_block(out, grp, pw, quiet)
   local h = row { kind = 'prose_head', group_id = grp.id }
   h:add('  ¶ ', 'SeamTitle'):add(grp.title, 'SeamBold')
@@ -303,11 +353,16 @@ function M.thread(th, keep_view)
   local lbl_hl = rdraw.LABEL_HL[lbl] or 'SeamRange'
   local s, e = rdoc.thread_range(th)
   local at = th.file and { path = th.file, line = e or s or 1 } or nil
+  -- its chunks: the anchor's lines when no message brings them, and each message's places to
+  -- look (`place`), a line each until opened
   local tkeys = folds.thread_keys(th)
-  local n_chunks, n_folded = #tkeys, 0
+  local n_chunks, n_folded, n_places, n_shut = #tkeys, 0, 0, 0
   for _, tk in ipairs(tkeys) do
-    if folds.chunk_folded(tk.key, tk.default_folded) then
-      n_folded = n_folded + 1
+    local folded = folds.chunk_folded(tk.key, tk.default_folded)
+    n_folded = n_folded + (folded and 1 or 0)
+    if tk.place then
+      n_places = n_places + 1
+      n_shut = n_shut + (folded and 1 or 0)
     end
   end
 
@@ -332,7 +387,13 @@ function M.thread(th, keep_view)
   else
     tab:add('   general', 'SeamPath')
   end
-  if n_chunks > 0 then
+  if n_places > 0 then
+    if n_shut == n_places then
+      tab:add(('   ·   %s (<S-Tab> open)'):format(plural(n_places, 'place')), 'SeamDim')
+    else
+      tab:add(('   ·   %d/%d places open (<S-Tab> %s)'):format(n_places - n_shut, n_places, n_folded > 0 and 'open' or 'fold'), 'SeamRange')
+    end
+  elseif n_chunks > 0 then
     if n_folded > 0 then
       tab:add(('   ·   %d/%d chunks folded (<S-Tab> expand)'):format(n_folded, n_chunks), 'SeamRange')
     else
@@ -392,9 +453,8 @@ function M.thread(th, keep_view)
     out[#out + 1] = row()
   end
 
-  -- Conversation turns: each message gets rich markdown prose (with fenced diagrams) + attached chunk mini-tours!
-  -- Chunks attached to a message that has already been replied to (`mi < #msgs`) default to collapsed (`za` / `zR` expands).
-  local total_msgs = #(th.messages or {})
+  -- Conversation turns: each message its markdown (a Mermaid fence a diagram), then the places
+  -- to look it brings, its chunks, a line each until opened (`za`, `zR`)
   for mi, msg in ipairs(th.messages or {}) do
     if mi > 1 then
       out[#out + 1] = row()
@@ -432,22 +492,24 @@ function M.thread(th, keep_view)
 
     rdraw.add_markdown(out, msg.text or '', pw, '  ', body_meta, { prefix = '▎ ', hl = bar_hl })
 
-    -- Attached chunks (mini-tour inside the conversation; collapsed by default once replied to)
+    -- The places to look the message brings, its chunks: a line each, folded, under the
+    -- message's own bar; one opened (`za`) is its code here, as a section's chunk is drawn
     if msg.chunks and #msg.chunks > 0 then
-      local replied = mi < total_msgs
-      out[#out + 1] = row(head_meta)
+      local bar = { prefix = '▎ ', hl = bar_hl }
+      out[#out + 1] = row(head_meta):add('  '):add(bar.prefix, bar.hl)
+      out[#out + 1] = row(head_meta):add('  '):add(bar.prefix, bar.hl):add('Places to look', 'SeamSection')
+      local was_open = false
       for ci, ch in ipairs(msg.chunks) do
         local ckey = ('%d:%d:%d'):format(th.id, mi, ci)
-        if folds.chunk_folded(ckey, replied) then
-          add_folded_chunk_bar(out, doc, ch, ci, #msg.chunks, ckey, replied, {
-            thread_id = th.id,
-            msg_idx = mi,
-            thread_page = true,
-          }, next_fold_hint())
-        else
-          if ci > 1 then
+        if folds.chunk_folded(ckey, true) then
+          if was_open then
             out[#out + 1] = row(head_meta)
           end
+          was_open = false
+          add_place(out, doc, ch, ci, ckey, { thread_id = th.id, msg_idx = mi, thread_page = true }, pw, bar)
+        else
+          out[#out + 1] = row(head_meta)
+          was_open = true
           local start_idx = #out + 1
           local hl_range = (ch.file == th.file and s) and { s, e or s } or nil
           add_chunk_block(out, doc, nil, nil, ch, ci, #msg.chunks, {
@@ -456,7 +518,7 @@ function M.thread(th, keep_view)
             skip_threads = true,
             highlight_range = hl_range,
             chunk_key = ckey,
-            default_folded = replied,
+            default_folded = true,
           })
           for k = start_idx, #out do
             local m = out[k].meta
@@ -465,7 +527,7 @@ function M.thread(th, keep_view)
               m.msg_idx = mi
               m.thread_page = true
               m.chunk_key = ckey
-              m.default_folded = replied
+              m.default_folded = true
             end
           end
         end

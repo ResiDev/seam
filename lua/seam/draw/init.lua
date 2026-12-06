@@ -136,6 +136,10 @@ function M.put(buf, rows)
         api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], opts)
       end
     end
+    -- rows under this one that are no line of the buffer: a note shown in place under its code
+    if r.virt_lines then
+      api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { virt_lines = r.virt_lines })
+    end
     if r.line_hl then
       api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { line_hl_group = r.line_hl, priority = 90 })
     end

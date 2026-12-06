@@ -126,11 +126,10 @@ function M.thread_keys(th)
   if th.file and s and not M.covers_anchor(th) then
     keys[#keys + 1] = { key = th.id .. ':anchor', default_folded = false }
   end
-  local total_msgs = #(th.messages or {})
+  -- a message's chunks are its places to look: a line each until opened
   for mi, msg in ipairs(th.messages or {}) do
-    local replied = mi < total_msgs
     for ci = 1, #(msg.chunks or {}) do
-      keys[#keys + 1] = { key = ('%d:%d:%d'):format(th.id, mi, ci), default_folded = replied }
+      keys[#keys + 1] = { key = ('%d:%d:%d'):format(th.id, mi, ci), default_folded = true, place = true }
     end
   end
   return keys
@@ -269,12 +268,23 @@ function M.step_level(delta)
     M.all_chunks(delta > 0)
     return
   end
+  st.threads_hidden = nil
   local cur = b.fold_level or 0
   local nxt = math.max(0, math.min(3, cur + delta))
   b.fold_level = nxt
   b.folded = {}
   vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[nxt] or tostring(nxt)), vim.log.levels.INFO)
   active.refresh()
+end
+
+--- `zT`: every thread out of the code, no mark left, or back as they were folded. For the session,
+--- whichever review is chosen; the lists and the Threads tab keep them.
+function M.toggle_threads()
+  st.threads_hidden = not st.threads_hidden or nil
+  vim.notify(st.threads_hidden and 'seam: threads hidden in the code (zT shows them)' or 'seam: threads shown in the code', vim.log.levels.INFO)
+  if st.review then
+    active.refresh()
+  end
 end
 
 --- `zM` `zR`: every thread at `level` (0 open); at 0 the section's chunks open too.
@@ -288,6 +298,7 @@ function M.set_level(level)
     M.all_chunks(level > 0)
     return
   end
+  st.threads_hidden = nil
   b.fold_level = math.max(0, math.min(3, level))
   b.folded = {}
   if level == 0 then

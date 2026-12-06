@@ -46,6 +46,15 @@ local function key_of(list)
   return table.concat(k, '\0')
 end
 
+-- what is said of row `row` of `buf` that is shown beside it: a note shown in place under its
+-- lines (seam.review.said, `open`) is not shown beside them too
+local function said_at(buf, row)
+  local list = vim.tbl_filter(function(it)
+    return not it.open
+  end, draw.meta(buf, row).said or {})
+  return #list > 0 and list or nil
+end
+
 ---------------------------------------------------------------- what is said, as rows
 
 local function words(out, text, w)
@@ -297,7 +306,7 @@ end
 
 -- what is said of row `row` of `buf` in `win`, to be shown
 local function want_at(win, buf, row)
-  local list = draw.meta(buf, row).said
+  local list = said_at(buf, row)
   return list and { win = win, buf = buf, row = row, said = list, key = buf .. ':' .. key_of(list) } or nil
 end
 
@@ -330,7 +339,7 @@ function M.moved(buf)
         return
       end
       S.want = nil
-      if api.nvim_get_current_win() == w.win and api.nvim_win_get_cursor(w.win)[1] == w.row and key_of(draw.meta(w.buf, w.row).said) == key_of(w.said) then
+      if api.nvim_get_current_win() == w.win and api.nvim_win_get_cursor(w.win)[1] == w.row and key_of(said_at(w.buf, w.row)) == key_of(w.said) then
         show(w)
       end
     end)
@@ -344,7 +353,7 @@ function M.replace()
   if not sh then
     return
   end
-  if not (api.nvim_win_is_valid(sh.win) and api.nvim_win_get_buf(sh.win) == sh.buf and key_of(draw.meta(sh.buf, sh.row).said) == key_of(sh.said)) then
+  if not (api.nvim_win_is_valid(sh.win) and api.nvim_win_get_buf(sh.win) == sh.buf and key_of(said_at(sh.buf, sh.row)) == key_of(sh.said)) then
     return M.hide()
   end
   show(sh)

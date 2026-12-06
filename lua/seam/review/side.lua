@@ -3,7 +3,9 @@
 -- the thread's lines of code, or on the code a reference in its prose names; on a line of code
 -- with no name, on the function the line sits in; anywhere else, on the function the thread is
 -- anchored in, its file where it sits in none. A general thread with the cursor on no code
--- leaves it empty. Its windows are seam.review.screen's, its drawing and keys seam.pane's.
+-- leaves it empty. On a place to look, a chunk a message brings as one line, it is on that
+-- chunk's lines, the function that holds them all, else their file, the chunk's notes shown
+-- under their lines. Its windows are seam.review.screen's, its drawing and keys seam.pane's.
 local api = vim.api
 local code = require 'seam.code'
 local draw = require 'seam.draw'
@@ -25,9 +27,34 @@ function M.on()
   return st.screen == 'review' and st.rwin ~= nil and st.rwin.mode == 'side' and screen().valid()
 end
 
--- the function line `line` of `path` sits in, else the file; and that line, to scroll to
-local function place_row(m, path, line)
+--- The place to look the cursor is on in a thread, st.review.look: the chunk of a message it
+--- names in a line. While it is one, what the chunk's notes say is shown under their lines
+--- wherever its file is drawn (seam.review.said): seam's pane beside the thread, and the code
+--- screen `J` opens on it. Nil anywhere else.
+---@return table|nil chunk
+function M.look()
+  local b = st.review
+  if not b then
+    return nil
+  elseif not screen().valid() then
+    -- on the code screen, opened on the place: it is the one still
+    return b.look
+  end
+  local meta = {}
+  if require('seam.review.active').on_thread() then
+    meta = draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(st.rwin.pane)[1])
+  end
+  b.look = meta.place and meta.chunk or nil
+  return b.look
+end
+
+-- the function line `line` of `path` sits in, to `end_line` when given, else the file; and
+-- that line, to scroll to
+local function place_row(m, path, line, end_line)
   local node = m.graph and require('seam.here').enclosing(m.graph, path, line)
+  if node and end_line and math.max(node.end_line or node.line, node.line) < end_line then
+    node = nil
+  end
   local at = { path = path, line = line }
   if node then
     return { kind = 'fn', id = node.id, path = node.path, key = 'f:' .. node.path .. '\n' .. node.id }, at
@@ -67,6 +94,13 @@ local function under()
       end
     end
   end
+  if meta.place and meta.chunk and meta.at then
+    -- a place to look: its lines, drawn again for each, its notes being shown in place
+    local ch = meta.chunk
+    local x, at = place_row(m, ch.file, meta.at.line or 1, ch.lines and (ch.lines[2] or ch.lines[1]) or nil)
+    at.look = meta.chunk_key
+    return x, at
+  end
   if meta.at and meta.at.path and (meta.kind == 'chunk_head' or meta.kind == 'msg_chunk_fold') then
     return place_row(m, meta.at.path, meta.at.line or 1)
   end
@@ -79,11 +113,15 @@ end
 
 --- The cursor moved in the thread: the pane for what it is on now, drawn once it rests.
 function M.moved()
-  if not M.on() or st.drawing or api.nvim_get_current_win() ~= st.rwin.pane then
+  if st.drawing then
+    return
+  end
+  M.look()
+  if not M.on() or api.nvim_get_current_win() ~= st.rwin.pane then
     return
   end
   local x, at = under()
-  local key = x and (x.key .. (x.note or '')) or ''
+  local key = x and (x.key .. (x.note or '') .. (at and at.look or '')) or ''
   if key ~= shown then
     shown, subject, line_at = key, x, at
     require('seam.pane').follow(x)
@@ -103,8 +141,10 @@ function M.placed(win)
     local meta = draw.meta(buf, i)
     if meta.kind == 'code' and meta.lnum == at.line then
       api.nvim_win_set_cursor(win, { i, 0 })
+      -- a place to look starts near the pane's top, so more of its lines are in view
+      local over = at.look and 2 or 6
       api.nvim_win_call(win, function()
-        vim.fn.winrestview { topline = math.max(1, i - 6) }
+        vim.fn.winrestview { topline = math.max(1, i - over) }
       end)
       return
     end
@@ -113,6 +153,7 @@ end
 
 --- The thread was drawn again: the pane for where its cursor is, whatever it showed.
 function M.again()
+  M.look()
   if not M.on() then
     return
   end

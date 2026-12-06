@@ -59,6 +59,8 @@ function M.open(opts)
   if active and not active.done then
     return
   end
+  -- a thread being written is one you want to see: `zT`'s hiding ends here
+  require('seam.state').threads_hidden = nil
   local win, buf = opts.win, opts.buf
   if not (api.nvim_win_is_valid(win) and api.nvim_buf_is_valid(buf)) then
     return

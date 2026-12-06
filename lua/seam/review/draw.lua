@@ -317,7 +317,9 @@ function M.add_prose(out, text, width, bar_hl, text_hl, indent)
 end
 
 --- Render rich markdown prose: headings, bullets, blockquotes, bold/inline code,
---- AND fenced code/diagram/diff blocks (``` preserving exact spacing & box-drawing).
+--- AND fenced code/diagram/diff blocks (``` preserving exact spacing & box-drawing). A
+--- ```mermaid fence is drawn as a diagram, as wide as the room it has (seam.review.diagram);
+--- as written when there is no picture of it.
 ---@param out table[]
 ---@param text string
 ---@param width integer
@@ -341,29 +343,53 @@ function M.add_markdown(out, text, width, indent, row_meta, bar)
 
   local in_fence = false
   local fence_lang = ''
+  local function fenced(src)
+    local r = mk()
+    r:add('│ ', 'SeamSep')
+    if fence_lang == 'diff' and src:sub(1, 1) == '+' then
+      r:add(src, 'SeamSignAdd')
+      r.bg = 'SeamDiffAdd'
+    elseif fence_lang == 'diff' and src:sub(1, 1) == '-' then
+      r:add(src, 'SeamDiffDeleteFg')
+      r.bg = 'SeamDiffDelete'
+    else
+      r:add(src, fence_lang == '' and 'SeamPunct' or 'SeamText')
+    end
+    out[#out + 1] = r
+  end
+  -- a Mermaid fence's lines, held until it closes: its picture, else the lines as written
+  local held
+  local function picture(closed)
+    local lines = held
+    held = nil
+    local room = (width or 80) - api.nvim_strwidth(pad) - bar_w - 1
+    local pic = closed and require('seam.review.diagram').rows(lines, room, mk) or nil
+    if pic then
+      vim.list_extend(out, pic)
+    else
+      for _, l in ipairs(lines) do
+        fenced(l)
+      end
+    end
+  end
   for _, src in ipairs(raw) do
     local fence = src:match '^%s*```(.*)$'
     if fence ~= nil then
       if not in_fence then
         in_fence = true
         fence_lang = vim.trim(fence):lower()
+        held = fence_lang == 'mermaid' and {} or nil
       else
+        if held then
+          picture(true)
+        end
         in_fence = false
         fence_lang = ''
       end
+    elseif held then
+      held[#held + 1] = src
     elseif in_fence then
-      local r = mk()
-      r:add('│ ', 'SeamSep')
-      if fence_lang == 'diff' and src:sub(1, 1) == '+' then
-        r:add(src, 'SeamSignAdd')
-        r.bg = 'SeamDiffAdd'
-      elseif fence_lang == 'diff' and src:sub(1, 1) == '-' then
-        r:add(src, 'SeamDiffDeleteFg')
-        r.bg = 'SeamDiffDelete'
-      else
-        r:add(src, fence_lang == '' and 'SeamPunct' or 'SeamText')
-      end
-      out[#out + 1] = r
+      fenced(src)
     else
       local h2 = src:match '^##+%s+(.+)$'
       local bullet = src:match '^%s*[-*]%s+(.+)$'
@@ -398,6 +424,65 @@ function M.add_markdown(out, text, width, indent, row_meta, bar)
       end
     end
   end
+  if held then
+    picture(false)
+  end
+end
+
+--- A message's lead: its text above its first `##` heading, the whole of it when it has none
+--- or starts with one.
+---@param text string|nil
+---@return string
+function M.lead(text)
+  local lines, in_fence = {}, false
+  for _, l in ipairs(vim.split((text or ''):gsub('\r\n', '\n'), '\n', { plain = true })) do
+    if l:match '^%s*```' then
+      in_fence = not in_fence
+    elseif not in_fence and l:match '^##+%s+%S' then
+      break
+    end
+    lines[#lines + 1] = l
+  end
+  while #lines > 0 and vim.trim(lines[#lines]) == '' do
+    lines[#lines] = nil
+  end
+  return #lines > 0 and table.concat(lines, '\n') or (text or '')
+end
+
+--- What a thread has past the lead of its first message, counted in a line: each `##` section
+--- of that message by its heading (`example`, `the fix` as `fix`; one that holds a Mermaid
+--- fence, `diagram`), the places its messages bring, its replies. nil when it has none.
+---@param t table a thread
+---@return string|nil
+function M.more(t)
+  local msgs = t.messages or {}
+  local parts, in_fence, cur = {}, false, nil
+  for _, l in ipairs(vim.split(msgs[1] and msgs[1].text or '', '\n', { plain = true })) do
+    local fence = l:match '^%s*```(.*)$'
+    if fence then
+      if not in_fence and cur and vim.trim(fence):lower() == 'mermaid' then
+        parts[cur] = 'diagram'
+      end
+      in_fence = not in_fence
+    elseif not in_fence then
+      local h = l:match '^##+%s+(.-)%s*$'
+      if h and h ~= '' then
+        cur = #parts + 1
+        parts[cur] = draw.trunc((h:lower():gsub('^the%s+', '')), 24)
+      end
+    end
+  end
+  local places = 0
+  for _, msg in ipairs(msgs) do
+    places = places + #(msg.chunks or {})
+  end
+  if places > 0 then
+    parts[#parts + 1] = draw.plural(places, 'place')
+  end
+  if #msgs > 1 then
+    parts[#parts + 1] = (#msgs - 1) .. (#msgs == 2 and ' reply' or ' replies')
+  end
+  return #parts > 0 and table.concat(parts, ' · ') or nil
 end
 
 --- Effective fold display state for thread `t`: `'expanded' | 'compact' | 'gutter'`.
@@ -544,14 +629,18 @@ function M.thread_rows(t, width, indent, state)
   h:add(open and '   (J open · r reply · a accept)' or '   (accepted · J open · a reopen)', 'SeamDim')
   rows[#rows + 1] = h
 
+  -- under a line of code a thread is its point: the lead of its first message, what more it
+  -- has counted in a line, and its last reply, its lead too. `J` reads it whole
   local pad_w = api.nvim_strwidth(pad)
-  for mi, msg in ipairs(t.messages or {}) do
+  local msgs = t.messages or {}
+  local function message(mi)
+    local msg = msgs[mi]
     local who = msg.author or 'you'
     local prefix_w = pad_w + 5 + #who + 2
     local w = math.min(math.max(20, (width or 80) - prefix_w - 2), 78)
     -- In inline code bubbles, render concise wrapped prose (strip fence delimiters gracefully)
     local clean_lines = {}
-    for _, ln in ipairs(vim.split(msg.text or '', '\n', { plain = true })) do
+    for _, ln in ipairs(vim.split(M.lead(msg.text), '\n', { plain = true })) do
       if not ln:match '^%s*```' then
         clean_lines[#clean_lines + 1] = ln
       end
@@ -580,12 +669,20 @@ function M.thread_rows(t, width, indent, state)
       M.add_inline(r, line, 'SeamText')
       rows[#rows + 1] = r
     end
-    if msg.chunks and #msg.chunks > 0 then
-      local r = row(mmeta)
+    return mmeta
+  end
+  if msgs[1] then
+    local mmeta = message(1)
+    local more = M.more(t)
+    if more then
+      local r = row(vim.tbl_extend('force', { more = true }, mmeta))
       r:add(pad .. '   '):add('│ ', bar_hl)
-      r:add(('+%s attached (gc to view in Threads)'):format(draw.plural(#msg.chunks, 'chunk')), 'SeamPath')
+      r:add(more, 'SeamPath')
       rows[#rows + 1] = r
     end
+  end
+  if #msgs > 1 then
+    message(#msgs)
   end
   return rows
 end
@@ -598,9 +695,11 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
   opts = opts or {}
   local width = opts.width or 80
   local indent = opts.indent or '      '
-  require('seam.review.said').mark(out, start_idx, opts.said or {})
+  require('seam.review.said').mark(out, start_idx, opts.said or {}, width)
   local by_line, ranges = {}, {}
-  if doc and not opts.skip_threads then
+  -- `zT`: the code alone, no thread under a line, no mark of one
+  local hidden = require('seam.state').threads_hidden
+  if doc and not opts.skip_threads and not hidden then
     by_line, ranges = rdoc.threads_for_file(doc, path, opts.range)
   elseif opts.highlight_range then
     ranges = { { c = { status = 'open' }, s = opts.highlight_range[1], e = opts.highlight_range[2] } }

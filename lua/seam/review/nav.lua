@@ -169,6 +169,8 @@ function M.leave_pane()
   if not (b and screen.valid()) then
     return
   end
+  -- off the thread: no place to look is under the cursor
+  b.look = nil
   if b.level == 'prose' then
     local ret = b.prose_return or 'overview'
     b.prose_return = nil
@@ -392,6 +394,19 @@ function M.enter_from_pane()
   end
   local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
   local m = draw.meta(st.rbuf.pane, cur)
+  -- A place to look, a chunk a thread's message brings as a line: the code screen on its lines,
+  -- its notes under them (seam.review.side); a reference under the cursor in its label followed.
+  -- `za` opens its code here
+  if m.place and m.chunk then
+    local ref, exact = refs.at(st.rwin.pane, st.rbuf.pane)
+    if ref and exact then
+      refs.follow(ref)
+      return
+    end
+    require('seam.review.side').look()
+    stops.open_chunk(m.chunk)
+    return
+  end
   -- Expand a collapsed chunk in place on `<CR>` / `J`
   if m.kind == 'msg_chunk_fold' and m.chunk_key then
     folds.toggle_at(st.rwin.pane, st.rbuf.pane)

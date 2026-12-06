@@ -688,6 +688,9 @@ function M.keys(buf)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', require('seam.review.said').toggle, o(buf))
+  vim.keymap.set('n', 'zT', function()
+    require('seam.review.folds').toggle_threads()
+  end, o(buf))
   for _, k in ipairs { { ']n', 1 }, { '[n', -1 } } do
     vim.keymap.set('n', k[1], function()
       require('seam.review.beside').step(k[2])

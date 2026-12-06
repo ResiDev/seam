@@ -554,6 +554,234 @@ do
     "its group's row: the words, then the chunk"
   )
 
+  -- a thread in the new shape: a lead, then `##` sections, a Mermaid fence, places to look.
+  -- Read whole in the pane, its places a line each; under a line of code, its lead and a count
+  local rdraw = require 'seam.review.draw'
+  local diagram = require 'seam.review.diagram'
+  local text = table.concat({
+    'The point, for someone who does not know the code. Shall I?',
+    '',
+    '## Example',
+    '',
+    '```',
+    'one case',
+    '```',
+    '',
+    '## How',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A[first box] --> B[second box]',
+    '```',
+    '',
+    '## The fix',
+    '',
+    '```diff',
+    '+added',
+    '```',
+  }, '\n')
+  local claim = 'twelve() is the one line the range changed, and this claim about it is long enough to be wrapped onto a second row of the pane'
+  local tpath = repo .. '/.reviews/threads.json'
+  vim.fn.writefile({
+    vim.json.encode {
+      title = 'Threads',
+      sections = {},
+      threads = {
+        {
+          id = 1,
+          status = 'open',
+          label = 'bug',
+          title = 'A title',
+          file = 'src/app/lib/a.ts',
+          lines = { 12, 12 },
+          messages = {
+            {
+              author = 'agent',
+              text = text,
+              chunks = {
+                { file = 'src/app/lib/a.ts', lines = { 11, 13 }, label = claim, notes = { { line = 12, text = 'the note on twelve' } } },
+                { file = 'src/app/new.ts', lines = { 1, 2 }, label = 'new.ts is new' },
+              },
+            },
+            { author = 'you', text = 'A first reply.' },
+            { author = 'agent', text = 'The last reply, its lead.\n\n## The fix\n\nmore of it' },
+          },
+        },
+        {
+          id = 2,
+          status = 'open',
+          label = 'note',
+          file = 'src/app/new.ts',
+          lines = { 1, 1 },
+          messages = { { author = 'agent', text = 'Old shape.\n\nTwo paragraphs.' } },
+        },
+      },
+    },
+  }, tpath)
+  local tdoc = assert(rdoc.load(tpath))
+  local th, plain = tdoc.threads[1], tdoc.threads[2]
+  st.review = active.new_state(tdoc)
+  st.review.tab, st.review.thread_id = 'threads', 1
+
+  eq(rdraw.lead(text), 'The point, for someone who does not know the code. Shall I?', "a message's lead is its text above its first ## heading")
+  eq(rdraw.lead 'Old shape.\n\nTwo paragraphs.', 'Old shape.\n\nTwo paragraphs.', 'a message with no heading is all lead')
+  eq(
+    rdraw.more(th),
+    'example · diagram · fix · 2 places · 2 replies',
+    'what more a thread has: its sections, one with a Mermaid fence a diagram, places, replies'
+  )
+  eq(rdraw.more(plain), nil, 'a thread of one plain message has no more')
+
+  -- under a line of code: the head, the lead, the count, the last reply's lead
+  local under = vim.tbl_map(function(r)
+    return (r:text():gsub('^%s+', ''))
+  end, rdraw.thread_rows(th, 120, '  ', 'expanded'))
+  expect(under[1]:find('A title', 1, true) ~= nil, 'under a line a thread starts with its head', under[1])
+  eq({ under[2], under[3], under[4], #under }, {
+    '│ agent: The point, for someone who does not know the code. Shall I?',
+    '│ example · diagram · fix · 2 places · 2 replies',
+    '│ agent: The last reply, its lead.',
+    4,
+  }, 'then the lead of its first message, what more it has in a line, and its last reply cut to its lead')
+  eq(#rdraw.thread_rows(plain, 120, '  ', 'expanded'), 4, 'a thread in the old shape is its head and all of its one message')
+  eq(#rdraw.thread_rows(th, 120, '  ', 'compact'), 1, 'folded, a thread is one line as it was')
+
+  -- a Mermaid fence: a picture when dia is there, the source as written when it is not, when
+  -- dia cannot read it, and when the picture is wider than the room
+  local function md(body, width)
+    local rows = {}
+    rdraw.add_markdown(rows, body, width, '  ')
+    return vim.tbl_map(function(r)
+      return r:text()
+    end, rows)
+  end
+  local fence = '```mermaid\nflowchart LR\n  A[first box] --> B[second box]\n```'
+  local was_dia, was_pre = package.loaded.dia, package.preload.dia
+  package.loaded.dia, package.preload.dia = nil, function()
+    error 'no dia'
+  end
+  diagram.reset()
+  eq(md(fence, 100), { '  │ flowchart LR', '  │   A[first box] --> B[second box]' }, 'without dia a Mermaid fence is drawn as written')
+  package.loaded.dia, package.preload.dia = was_dia, was_pre
+  diagram.reset()
+  local up = root
+  for _ = 1, 4 do
+    up = vim.fn.fnamemodify(up, ':h')
+    if vim.uv.fs_stat(up .. '/dia.nvim/lua/dia/init.lua') then
+      vim.opt.runtimepath:append(up .. '/dia.nvim')
+      break
+    end
+  end
+  if vim.env.DIA and vim.env.DIA ~= '' then
+    vim.opt.runtimepath:append(vim.env.DIA)
+  end
+  if diagram.dia() then
+    local pic = table.concat(md(fence, 100), '\n')
+    expect(
+      pic:find('first box', 1, true) ~= nil and pic:find('╭', 1, true) ~= nil and pic:find('flowchart', 1, true) == nil,
+      'with dia a Mermaid fence is a picture of its boxes',
+      pic
+    )
+    eq(
+      md('```mermaid\nsequenceDiagram\n  A->>B: hi\n```', 100),
+      { '  │ sequenceDiagram', '  │   A->>B: hi' },
+      'a source dia cannot read is drawn as written'
+    )
+    local wide = '```mermaid\nflowchart LR\n  A[a first box with a long name] --> B[a second box with a long name]\n```'
+    local narrow = md(wide, 60)
+    local fits = true
+    for _, l in ipairs(narrow) do
+      fits = fits and api.nvim_strwidth(l) <= 60
+    end
+    expect(fits and table.concat(narrow, '\n'):find('flowchart', 1, true) == nil, 'a picture too wide as written is drawn the way that fits', narrow)
+    eq(md(fence, 14), { '  │ flowchart LR', '  │   A[first box] --> B[second box]' }, 'and as written when no way fits')
+  else
+    io.stdout:write 'review: dia.nvim not found, its pictures not checked\n'
+  end
+  eq(md('```mermaid\nflowchart LR', 100), { '  │ flowchart LR' }, 'a Mermaid fence never closed is drawn as written')
+
+  -- read whole: each place to look a line, its number, its label in full, its file and lines
+  eq(
+    vim.tbl_map(function(k)
+      return k.default_folded
+    end, folds.thread_keys(th)),
+    { true, true },
+    "a message's chunks are folded until opened, answered or not"
+  )
+  panes.thread(th, false)
+  lines = api.nvim_buf_get_lines(st.rbuf.pane, 0, -1, false)
+  local p1, p2 = at(lines, '▸ 1  twelve() is the one line'), at(lines, '▸ 2  new.ts is new  new.ts:1-2')
+  expect(p1 and p2 and p2 > p1, 'each place to look is a line: its number, its label, its file and lines', lines)
+  local shown_label = {}
+  for i = p1, p2 - 1 do
+    shown_label[#shown_label + 1] = vim.trim((lines[i]:gsub('^%s*▎%s*', ''):gsub('^▸ 1%s+', '')))
+  end
+  expect(#shown_label > 1, 'a long label is wrapped', shown_label)
+  eq((table.concat(shown_label, ' '):gsub('%s+', ' ')), claim .. ' a.ts:11-13', 'and never cut, its file and lines after it')
+  expect(at(lines, 'TWELVE') == nil, 'and its code is not drawn in the thread', lines)
+  local pm = draw.meta(st.rbuf.pane, p1)
+  expect(pm.place and pm.chunk == th.messages[1].chunks[1] and pm.at.line == 11, 'the line knows its chunk and where it starts', pm)
+  expect(
+    draw.meta(st.rbuf.pane, p1 + 1).place and draw.meta(st.rbuf.pane, p1 + 1).kind ~= 'msg_chunk_fold',
+    'a wrapped row of it is the same place, and no stop of its own'
+  )
+  expect(at(lines, 'Places to look') == p1 - 1, 'under a heading of their own', lines)
+  api.nvim_win_set_cursor(st.rwin.pane, { p1, 0 })
+  folds.toggle_at(st.rwin.pane, st.rbuf.pane)
+  panes.thread(th, false)
+  lines = api.nvim_buf_get_lines(st.rbuf.pane, 0, -1, false)
+  expect(at(lines, 'TWELVE') ~= nil and at(lines, '▸ 2  new.ts is new') ~= nil, 'za on a place opens its code there, the others as they were', lines)
+  folds.toggle_at(st.rwin.pane, st.rbuf.pane)
+
+  -- the place the cursor is on: its notes said of its file, shown under their lines
+  eq(said.of_file(tdoc, 'src/app/lib/a.ts'), {}, "a thread's chunks say nothing of the code while none is looked at")
+  st.review.look = th.messages[1].chunks[1]
+  local looked = said.of_file(tdoc, 'src/app/lib/a.ts')
+  eq(
+    { #looked, looked[1] and looked[1].s, looked[1] and looked[1].open },
+    { 1, 12, true },
+    'the notes of the place looked at are said of its file, to be shown in place'
+  )
+  eq(said.of_file(tdoc, 'src/app/new.ts'), {}, 'and of no other file')
+  local crows = {}
+  for l = 11, 13 do
+    crows[#crows + 1] = draw.row({ kind = 'code', lnum = l }):add((' %3d  '):format(l), 'SeamGutter'):add('line ' .. l, 'SeamText')
+  end
+  rdraw.splice_code_rows(crows, 1, 'src/app/lib/a.ts', tdoc, { said = looked, fold_level = 3, folded = {}, range = { 11, 13 }, width = 80 })
+  local vl = crows[2].virt_lines
+  local words = {}
+  for _, c in ipairs(vl and vl[1] or {}) do
+    words[#words + 1] = c[1]
+  end
+  expect(vl and #vl == 1 and table.concat(words):find('the note on twelve', 1, true) ~= nil, 'its words under its line, a row that is no line of the code', vl)
+  eq(#crows, 3, 'so the code keeps its rows')
+  st.review.look = nil
+
+  -- zT: every thread out of the code, no row under its line and no mark on it
+  do
+    local hdoc = {
+      sections = {},
+      threads = {
+        { id = 9, file = 'h.ts', lines = { 2, 2 }, status = 'open', label = 'question', title = 'T', messages = { { author = 'agent', text = 'why' } } },
+      },
+    }
+    local function hrows(level)
+      local rows = {}
+      for l = 1, 3 do
+        rows[#rows + 1] = draw.row({ kind = 'code', lnum = l }):add('line ' .. l, 'SeamText')
+      end
+      rdraw.splice_code_rows(rows, 1, 'h.ts', hdoc, { fold_level = level, folded = {}, range = { 1, 3 }, width = 80 })
+      return rows
+    end
+    expect(#hrows(0) > 3, 'a thread is rows under its line')
+    expect(hrows(3)[2].virt ~= nil, 'and folded to a mark, a mark on its line')
+    st.threads_hidden = true
+    local open, mark = hrows(0), hrows(3)
+    eq({ #open, open[2].virt, #mark, mark[2].virt }, { 3, nil, 3, nil }, 'hidden, the code keeps its rows and has no mark, however the threads are folded')
+    st.threads_hidden = nil
+    expect(#hrows(0) > 3, 'and shown again they are back')
+  end
+
   api.nvim_win_set_buf(0, api.nvim_create_buf(true, false))
   st.review, st.screen, st.root, code.root, st.models, st.cur, st.rwin, st.rbuf = was[1], was[2], was[3], was[4], was[5], was[6], was[7], was[8]
   code.reset()

@@ -1210,6 +1210,9 @@ local function code_keys(buf)
       folds.set_level(0)
     end
   end, o(buf))
+  vim.keymap.set('n', 'zT', function()
+    require('seam.review.folds').toggle_threads()
+  end, o(buf))
   vim.keymap.set('n', 'zn', function()
     if active_doc() then
       require('seam.review.said').toggle()

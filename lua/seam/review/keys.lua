@@ -268,6 +268,7 @@ function M.left(buf)
     folds.all_chunks(false)
   end, o(buf))
   vim.keymap.set('n', 'zn', said.toggle, o(buf))
+  vim.keymap.set('n', 'zT', folds.toggle_threads, o(buf))
   for _, k in ipairs { '<C-d>', '<C-u>', '<C-e>', '<C-y>' } do
     vim.keymap.set('n', k, scroll_pane(k), o(buf))
   end
@@ -399,6 +400,7 @@ function M.pane(buf)
     folds.all_chunks(false)
   end, o(buf))
   vim.keymap.set('n', 'zn', said.toggle, o(buf))
+  vim.keymap.set('n', 'zT', folds.toggle_threads, o(buf))
   vim.keymap.set('n', ']n', function()
     beside.step(1)
   end, o(buf))
@@ -474,7 +476,7 @@ function M.all_keys()
           { 'e / d', 'inline edit / delete your own message (deleted text -> " register)' },
           { 'a', 'accept (resolve) or reopen thread' },
           { 't', 'pick thread label (b/f/d/q/e/s/n)' },
-          { 'za / zc / zo / <Tab>', 'toggle / collapse / expand the chunk or thread under the cursor' },
+          { 'za / zc / zo / <Tab>', "toggle / collapse / expand the chunk or thread under the cursor; a thread's place to look, its code here" },
           { '<S-Tab>', 'toggle fold all / expand all chunks in current thread or section' },
           { 'zR / zM / zC / zO', 'expand / collapse all chunks or inline threads' },
           { 'zm / zr', 'step inline thread fold level' },
@@ -491,7 +493,7 @@ function M.all_keys()
           { 'gb', 'jump back to where you came from (e.g. Changes -> Thread)' },
           { 'gp', 'a thread with the pane beside it, on the name under the cursor; again, gone' },
           { '<M-j> <M-k>', 'scroll the pane beside the thread, the cursor staying in it' },
-          { 'J / <CR>', 'expand folded chunk, open thread full-screen, or open seam Code on this line' },
+          { 'J / <CR>', 'a place to look or a line of code: seam Code on it (K returns); a folded chunk opened; a thread full-screen' },
           { '2 / 3 / gc', 'switch to Changes / Threads tab' },
           { 'W', 'chunk vs whole file' },
           { '<Esc> / K', 'back to left pane / previous view' },
@@ -591,6 +593,14 @@ function M.status()
       local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
       local left = th and ('thread #%d %s · %s'):format(th.id, (rdraw.label(th.label)), rdoc.thread_loc(th, false)) or 'thread'
       local g2 = { { 'J', pref and trunc(pref.text, 22) or 'code' }, { ']r [r', 'ref' } }
+      -- on a place to look: the code screen on its lines, unless a reference is under the
+      -- cursor, and its code opened here
+      local cm = draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(st.rwin.pane)[1])
+      if cm.place then
+        local _, exact = refs.at(st.rwin.pane, st.rbuf.pane)
+        g2[1] = { 'J', exact and pref and trunc(pref.text, 22) or 'its code' }
+        table.insert(g2, 2, { 'za', 'open here' })
+      end
       -- a tour: more than one chunk to step through
       if th and #folds.thread_keys(th) > 1 then
         g2[#g2 + 1] = { '} {', 'step' }
@@ -606,7 +616,7 @@ function M.status()
         { { 'r', 'reply' }, { 'e/d', 'edit/del' }, { 'a', 'accept' }, { 't', 'label' } },
         g2,
         { { b.level == 'thread' and 'K / <Esc>' or '<Esc>', 'threads' }, { '?', 'keys' }, 'q' },
-        { { 'g', 'changes' }, { '<S-Tab>', 'chunks' } },
+        { { 'g', 'changes' }, { '<S-Tab>', 'places' } },
       }, 0)
     end
     if b.level == 'prose' then

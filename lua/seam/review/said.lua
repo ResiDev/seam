@@ -16,6 +16,7 @@ local M = {}
 ---@field e integer its last; `s` for one line
 ---@field at? integer prose: the function's first line, where its `¶` is
 ---@field text? string a note's words
+---@field open? boolean a note of the place to look the cursor is on in a thread: its words shown under its lines, not waited for
 ---@field parts? { title?: string, body?: string, sums: string[] }[] prose: each group's words on the function
 
 --- Are the marks shown: a review chosen, and `zn` not hiding them?
@@ -119,6 +120,19 @@ function M.of_file(doc, path, range)
   end
   local m = require('seam.index').model()
   local seen, prose = {}, {}
+  -- the place to look the cursor is on in a thread (seam.review.side): its notes, shown in place
+  local look = st.review and st.review.doc == doc and st.review.look or nil
+  if look and look.file == path then
+    for _, n in ipairs(look.notes or {}) do
+      local it = note_of(n, path)
+      local k = it and (it.s .. ':' .. it.e .. '\0' .. it.text)
+      if k and not seen[k] then
+        seen[k] = true
+        it.open = true
+        out[#out + 1] = it
+      end
+    end
+  end
   for _, sec in ipairs(doc.sections or {}) do
     for _, grp in ipairs(sec.groups or {}) do
       for _, ch in ipairs(grp.chunks or {}) do
@@ -222,13 +236,42 @@ end
 -- which mark wins on a row that has several
 local RANK = { ['¶'] = 4, ['•'] = 3, ['╭'] = 2, ['╰'] = 2, ['│'] = 1 }
 
+-- a drawn row as the chunks of a virtual line, each on `base`'s background
+local function chunks_of(r, base)
+  local hl_at = {}
+  for _, h in ipairs(r.h) do
+    hl_at[h[1]] = h[3]
+  end
+  local out, b = {}, 0
+  for _, t in ipairs(r.t) do
+    out[#out + 1] = { t, hl_at[b] and { base, hl_at[b] } or base }
+    b = b + #t
+  end
+  return out
+end
+
+-- a note shown in place: its words under row `r`, the last of its lines, as rows that are no
+-- line of the buffer, so the code's rows stay the code's. `at` the column its code starts at
+local function open_under(r, it, at, width)
+  local w = math.max(24, math.min(64, (width or 80) - at - 4))
+  r.virt_lines = r.virt_lines or {}
+  for _, nr in ipairs(require('seam.review.beside').rows({ it }, w)) do
+    local line = { { string.rep(' ', at) }, { '▎', 'SeamNoteMark' } }
+    vim.list_extend(line, chunks_of(nr, 'SeamNote'))
+    line[#line + 1] = { string.rep(' ', math.max(1, w + 2 - nr.w)), 'SeamNote' }
+    r.virt_lines[#r.virt_lines + 1] = line
+  end
+end
+
 --- What is said of the code rows `out[start_idx..]` put on them: each row its `meta.said`, the
 --- items covering its line, and its mark right of its number. A removed line inside a note's
---- lines is part of it.
+--- lines is part of it. A note that is `open` has its words under its last line too, wrapped
+--- for `width` columns.
 ---@param out table[]
 ---@param start_idx integer
 ---@param list seam.Said[]
-function M.mark(out, start_idx, list)
+---@param width? integer
+function M.mark(out, start_idx, list, width)
   if #list == 0 then
     return
   end
@@ -274,6 +317,11 @@ function M.mark(out, start_idx, list)
         r.virt = r.virt or {}
         r.virt[#r.virt + 1] = { b, g, 'SeamNoteMark', 'overlay', 220 }
       end
+    end
+  end
+  for _, it in ipairs(list) do
+    if it.open and last[it] then
+      open_under(out[last[it]], it, (col[it] or 4) + 2, width)
     end
   end
 end
