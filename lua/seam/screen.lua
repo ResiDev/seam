@@ -308,25 +308,32 @@ function M.ask_changes()
     -- the status line says it for as long as it lasts
     vim.cmd 'redrawstatus'
     index.refresh(root, function(ok)
+      local fine, err = true, nil
       if ok and st.root == root then
-        -- the pane as the cursor left it, drawn with the index it was asked of
-        require('seam.pane').flush()
-        -- the files the TypeScript server was shown are older than the index now
-        require('seam.lookup').stop()
-        local was = index.model()
-        index.load()
-        code.reset()
-        local now = index.model()
-        if was and now and was ~= now then
-          -- where you are, in the new index's words
-          local same = index.same(was, now)
-          if st.outline then
-            require('seam.outline').carry(st.outline, same, was)
+        fine, err = xpcall(function()
+          -- the pane as the cursor left it, drawn with the index it was asked of
+          require('seam.pane').flush()
+          -- the files the TypeScript server was shown are older than the index now
+          require('seam.lookup').stop()
+          local was = index.model()
+          index.load()
+          code.reset()
+          local now = index.model()
+          if was and now and was ~= now then
+            -- where you are, in the new index's words
+            local same = index.same(was, now)
+            if st.outline then
+              require('seam.outline').carry(st.outline, same, was)
+            end
+            require('seam.screen_code').carry(same)
           end
-          require('seam.screen_code').carry(same)
-        end
+        end, debug.traceback)
       end
+      -- whatever went wrong above, git's answer is not left held
       land()
+      if not fine then
+        vim.notify('seam: ' .. tostring(err), vim.log.levels.ERROR)
+      end
     end)
   end)
   vim.cmd 'redrawstatus'

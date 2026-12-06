@@ -1418,7 +1418,7 @@ lua/seam/
   here.lua          the word under the cursor in a file to the contract or function it names
   target.lua        a link's target: the string parsed, then resolved in a model to a row, its view and display, or why not
   state.lua         the one table every screen reads: repo, models, tab, windows, what is shown
-  index.lua         the model from a source's JSON, the filter applied, its types hung on, where indexes live, indexing; the index made again behind the screens when files are newer than it, put in place whole with its types, and where an id of the old one is in the new
+  index.lua         the model from a source's JSON, the filter applied, its types hung on, where indexes live, indexing; the index made again behind the screens when files are newer than it, put in place whole, its types asked for after and drawn when they land, and where an id of the old one is in the new
   theme.lua         highlight groups, hues
   filter.lua          the filter: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar
