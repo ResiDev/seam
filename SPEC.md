@@ -1588,7 +1588,10 @@ gone is said, never guessed. A step is read as a chunk (`review/doc.lua`),
 so threads, the walk with `L` `H`, Types and Map hold for it as they are,
 and it is saved as the step it was written as. Its code is the whole
 function, no line left out: a line cut is the one that explains another.
-What the step's lines lost is in its Diff, `<Tab>`.
+A function too long to
+read is the exception: a step may be the part of it from one quoted line to
+another, which its pane says, and `W` shows the rest. What the step's lines
+lost is in its Diff, `<Tab>`.
 
 The words said of a step's lines are in the margin, level with the line
 (`review/margin.lua`), the one place that departs from the marks below: the

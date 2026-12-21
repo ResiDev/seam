@@ -154,6 +154,26 @@ eq({ chunk.lines, chunk.missing }, { nil, { 'send' } }, 'so is a declaration tha
 eq(#rdoc.problems(doc), 2, 'both it and the type listed', rdoc.problems(doc))
 put(CODE)
 
+---------------------------------------------------------------- a part of a long declaration
+local part = review()
+part.sections[1].groups[1].steps[1] = {
+  title = 'P',
+  file = 'a.ts',
+  at = 'send',
+  from = 'await later(',
+  to = ');',
+  notes = { { on = 'row', text = 'n' }, { on = 'await save', text = 'outside it' } },
+}
+write(part)
+rdoc.reset_cache()
+local pc = rdoc.load(path).sections[1].groups[1].chunks[1]
+eq({ pc.lines, #pc.notes, pc.notes[1].line, pc.missing }, { { 9, 11 }, 1, 10, { 'await save' } }, 'from one line quoted to another, its notes within')
+part.sections[1].groups[1].steps[1].from = 'nowhere'
+write(part)
+rdoc.reset_cache()
+pc = rdoc.load(path).sections[1].groups[1].chunks[1]
+eq({ pc.lines, pc.missing }, { { 4, 13 }, { 'nowhere' } }, 'the whole of it when that line is gone, and said')
+
 ---------------------------------------------------------------- what is wrong with a review
 local bad = review()
 bad.sections[1].groups[1].steps[1] = vim.tbl_extend('force', {}, STEP, { changes = { { data = 'row', to = 'gone' }, { data = 'nobody', to = 'x' } } })

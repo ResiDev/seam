@@ -110,6 +110,8 @@ end
 ---@field title string what happens here, in a few words
 ---@field file string
 ---@field at? string the declaration it is, `sendMessage` or `outer.inner`; else `lines`
+---@field from? string text of the first line of the part of `at` it is, where that is too long to read whole
+---@field to? string text of that part's last line
 ---@field lines? integer[]
 ---@field runs? string where it runs, said once over the steps that run there
 ---@field body? string
@@ -150,6 +152,16 @@ local function anchor_step(root, chunk)
   elseif type(step.lines) == 'table' then
     s = tonumber(step.lines[1])
     e = tonumber(step.lines[2] or step.lines[1])
+  end
+  if s and type(step.from) == 'string' then
+    local first = where.line(root, step.file, step.from, s, e)
+    local last = first and (type(step.to) ~= 'string' and first or where.line(root, step.file, step.to, first, e))
+    if last then
+      s, e = first, last
+    else
+      -- the whole of it, rather than nothing
+      lost(first and step.to or step.from)
+    end
   end
   chunk.lines = s and { s, e } or nil
   chunk.notes = {}
@@ -567,7 +579,7 @@ function M.problems(doc)
       for _, c in ipairs(s.chunk.step.changes or {}) do
         local d = type(c.data) == 'string' and M.data_of(sec, c.data)
         if not d then
-          say('%s, step %d: changes %s, which the section has no data for', at, s.chunk.n, tostring(c.data))
+          say('%s, step %d: changes %s, which the section has no data for (each section has its own)', at, s.chunk.n, tostring(c.data))
         else
           for _, name in ipairs(type(c.to) == 'table' and c.to or { c.to }) do
             if not M.moment(d, name) then

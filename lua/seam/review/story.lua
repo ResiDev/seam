@@ -341,6 +341,10 @@ function M.step(out, sec, grp, chunk, width, whole)
   if not chunk.lines then
     return nil
   end
+  if not whole and chunk.step.from and chunk.step.at then
+    out[#out + 1] = row():add('  a part of ', 'SeamLabel'):add(chunk.step.at, 'SeamPunct')
+    out[#out + 1] = row()
+  end
   local first = M.add_code(out, doc, sec, grp, chunk, width, whole)
   return whole and first or nil
 end
