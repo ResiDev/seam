@@ -562,11 +562,16 @@ function M.problems(doc)
   local function say(...)
     out[#out + 1] = string.format(...)
   end
+  local root = root_of(doc)
+  local function near(file, name)
+    local found = root and type(file) == 'string' and type(name) == 'string' and where.near(root, file, name)
+    return found and (' (there is %s)'):format(found) or ''
+  end
   for si, sec in ipairs(doc.sections or {}) do
     local at = 'section ' .. si
     for _, d in ipairs(M.data(sec)) do
       if (d.file or d.at) and not M.data_place(doc, d) then
-        say('%s, data %s: no declaration %s in %s', at, d.name or d.id, tostring(d.at), tostring(d.file))
+        say('%s, data %s: no declaration %s in %s%s', at, d.name or d.id, tostring(d.at), tostring(d.file), near(d.file, d.at))
       end
       if #(d.moments or {}) == 0 then
         say('%s, data %s: no moments, so nothing shows it filled in', at, d.name or d.id)
@@ -574,7 +579,8 @@ function M.problems(doc)
     end
     for _, s in ipairs(M.steps(sec)) do
       for _, lost in ipairs(s.chunk.missing or {}) do
-        say('%s, step %d: not in %s: %s', at, s.chunk.n, s.chunk.file, lost)
+        local step = s.chunk.step
+        say('%s, step %d: not in %s: %s%s', at, s.chunk.n, step.file, lost, lost == step.at and near(step.file, step.at) or '')
       end
       for _, c in ipairs(s.chunk.step.changes or {}) do
         local d = type(c.data) == 'string' and M.data_of(sec, c.data)

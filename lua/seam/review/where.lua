@@ -153,6 +153,32 @@ function M.find(root, path, at)
   return F.found[at] or nil
 end
 
+--- The name of a declaration in `path` whose last part is that of `at`, for one that is not
+--- there as written: `M.thread` for `thread`.
+---@param root string
+---@param path string
+---@param at string
+---@return string|nil
+function M.near(root, path, at)
+  local F = read(root, path)
+  local want = at:match '[^.]+$'
+  local function look(node, outer)
+    for child in node:iter_children() do
+      local name = child:named() and name_of(child, F.text)
+      local full = name and (outer and outer .. '.' .. name or name) or outer
+      if name and full ~= at and name:match '[^.]+$' == want then
+        return full
+      end
+      local found = look(child, full)
+      if found then
+        return found
+      end
+    end
+  end
+  local top = F and want and root_of(F, path)
+  return top and look(top, nil) or nil
+end
+
 -- a comment's line, which names a thing without using it
 local function comment(line)
   return line:match '^%s*//' or line:match '^%s*/?%*' or line:match '^%s*%-%-'

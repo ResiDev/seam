@@ -75,6 +75,9 @@ eq(where.name(dir, 'a.ts', 'ro', 4, 13), nil, 'a whole word')
 vim.fn.writefile({ 'local M = {}', 'function M.find()', '  local function inner()', '  end', 'end', 'return M' }, dir .. '/b.lua')
 eq(where.find(dir, 'b.lua', 'M.find'), { s = 2, e = 5 }, 'a name with a dot of its own')
 eq(where.find(dir, 'b.lua', 'M.find.inner'), { s = 3, e = 4 }, 'and one inside it')
+eq(where.near(dir, 'b.lua', 'find'), 'M.find', 'the name meant, for one written without its table')
+eq(where.near(dir, 'a.ts', 'other.handler'), 'send.handler', 'or in the wrong place')
+eq(where.near(dir, 'a.ts', 'nothing'), nil, 'none for a name nothing has')
 
 ---------------------------------------------------------------- the review read
 local STEP = {
