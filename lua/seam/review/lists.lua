@@ -12,6 +12,7 @@ local rdoc = require 'seam.review.doc'
 local rdraw = require 'seam.review.draw'
 local rindex = require 'seam.review.index'
 local st = require 'seam.state'
+local story = require 'seam.review.story'
 local M = {}
 
 M.W = 54
@@ -176,8 +177,54 @@ local function member_row(doc, m, chunk, indent, w, base)
   return r
 end
 
+-- A section's shapes, a row each: its name, the moments it goes through dim after it.
+local function add_data(out, rows, si, sec, indent, w)
+  local data = rdoc.data(sec)
+  if #data == 0 then
+    return
+  end
+  out[#out + 1] = row()
+  out[#out + 1] = row():add(indent):add('Data', 'SeamSection')
+  for _, d in ipairs(data) do
+    local at = rdoc.data_place(active.doc(), d)
+    local r = row({ at = at or false }):add(indent .. '  '):add(trunc(d.name or d.id, w - #indent - 2), 'SeamPunct')
+    if #(d.moments or {}) > 0 and w - r.w - 2 >= 10 then
+      story.add_moments(r:add '  ', d, w - r.w - 2)
+    end
+    out[#out + 1] = r
+    rows[#out] = { kind = 'data', si = si, sec = sec, data = d, key = story.data_key(sec, d) }
+  end
+end
+
+-- A step's rows: its number and what happens, its open threads; under them what it leaves each
+-- shape in. What it added and removed only where it was there before: all of a new one is new.
+local function add_step(out, rows, item, sec, doc, indent, w)
+  local chunk = item.chunk
+  local num = ('%2d '):format(chunk.n)
+  local pad = indent .. string.rep(' ', #num)
+  local moves = M.chunk_moves(doc, chunk)
+  local first = #out + 1
+  local a, d = 0, 0
+  if chunk.lines then
+    a, d = rdoc.chunk_stats(st.root, doc, chunk)
+    if d == 0 and a >= chunk.lines[2] - chunk.lines[1] then
+      a = 0
+    end
+  end
+  local room = w - MARK - 1 - (a + d > 0 and #stat_text(a, d) + 2 or 0)
+  M.add_wrapped(out, rows, item, indent .. num, 'SeamTitle', chunk.label or '', chunk.missing and not chunk.lines and 'SeamGone' or 'SeamText', pad, room)
+  out[first].meta.at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 }
+  add_stats(out[first], w, a, d, moves)
+  for _, c in ipairs(rdoc.step_changes(sec, chunk)) do
+    local r = row({ at = out[first].meta.at }):add(pad)
+    out[#out + 1] = story.add_change(r, c, w)
+    rows[#out] = item
+  end
+end
+
 -- The `Changes` tab's left column: each section in the review's order; under a goal (a section
--- with chunks) each of its groups, its title in full as a heading over its members.
+-- with chunks) the shapes it is about, then each of its groups, its title in full as a heading
+-- over its members, files or the steps of what happens.
 function M.changes()
   local b = st.review
   local doc = b.doc
@@ -208,6 +255,10 @@ function M.changes()
       if folded then
         r2:add('▸ ' .. plural(stats.groups, 'group') .. ' · ', 'SeamLabel')
       end
+      local n_steps = #rdoc.steps(sec)
+      if n_steps > 0 then
+        r2:add(plural(n_steps, 'step') .. ' · ', 'SeamLabel')
+      end
       r2:add(plural(#stats.files, 'file'), 'SeamLabel')
       local under = not folded and base ~= '' and dir_tail(base, w - MARK - 2 - #stat_text(stats.add, stats.del) - 2 - r2.w - 4) or nil
       if under then
@@ -220,6 +271,7 @@ function M.changes()
       rows[#out] = item
 
       if not folded then
+        add_data(out, rows, si, sec, cont, w)
         for gi, grp in ipairs(sec.groups or {}) do
           -- a row of nothing over each group: a wrapped title and the members before it are two things
           out[#out + 1] = row()
@@ -228,9 +280,9 @@ function M.changes()
             M.add_wrapped(out, rows, gitem, cont .. '¶ ', 'SeamTitle', grp.title or '', 'SeamBold', cont .. '  ', w)
           else
             M.add_wrapped(out, rows, gitem, cont, nil, grp.title or '', 'SeamBold', cont, w)
+            local runs
             for ci, chunk in ipairs(grp.chunks) do
-              out[#out + 1] = member_row(doc, m, chunk, cont .. '  ', w, base)
-              rows[#out] = {
+              local citem = {
                 kind = 'chunk',
                 si = si,
                 sec = sec,
@@ -240,6 +292,20 @@ function M.changes()
                 chunk = chunk,
                 key = ('chunk:%s:%d:%s'):format(grp.id, ci, chunk.file),
               }
+              if chunk.step then
+                -- where it runs, said over the steps that run there
+                if chunk.step.runs and chunk.step.runs ~= runs then
+                  runs = chunk.step.runs
+                  out[#out + 1] = row():add(cont .. trunc(runs, w - #cont), 'SeamLabel')
+                end
+                add_step(out, rows, citem, sec, doc, cont, w)
+              else
+                if ci > 1 and grp.chunks[ci - 1].step then
+                  out[#out + 1] = row():add(cont .. 'the files', 'SeamLabel')
+                end
+                out[#out + 1] = member_row(doc, m, chunk, cont .. '  ', w, base)
+                rows[#out] = citem
+              end
             end
           end
         end

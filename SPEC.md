@@ -1569,6 +1569,34 @@ the change. The list of one goal alone (`J` on its row, `review/lists.lua`
 `section`) is the same groups and members under another bar, kept as it
 was.
 
+**How something happens is told by its data and its steps** (2026-12-21,
+`design/mocks/story-overview.png`, `story-data.png`, `story-step.png`,
+`story-step-names.png`).
+Grouped files answer what changed and not what the code does: a reader who
+has not seen it had the words of a group, then diffs of files in no order.
+A section may have `data`, the shapes it is about, each filled in at named
+moments, and a group may have `steps`, the places the code runs through, in
+order, each saying the moment it leaves a shape in. Its shapes come first
+because the code is read against them. Files are listed as before, in the
+same section or alone, for a change that has no order.
+
+A step is a declaration by name, and a note on it quotes the line it is
+about; neither is a line number (`review/where.lua`). They are looked up in
+the file on disk when the review is read, and again when that file changes,
+so a review of code an agent is still editing does not go stale; what is
+gone is said, never guessed. A step is read as a chunk (`review/doc.lua`),
+so threads, the walk with `L` `H`, Types and Map hold for it as they are,
+and it is saved as the step it was written as. Its code is the whole
+function, no line left out: a line cut is the one that explains another.
+What the step's lines lost is in its Diff, `<Tab>`.
+
+The words said of a step's lines are in the margin, level with the line
+(`review/margin.lua`), the one place that departs from the marks below: the
+code still reads straight down with nothing among its lines, and the words
+are there when a line raises a question. A note with no room keeps its mark
+and its window. What differs between two moments of a shape is lit
+(`review/story.lua`).
+
 **What it says of the code is marked, never drawn among it** (decided
 2026-12-02, `design/mocks/review-marks.png`, `review-note-*.png`). Notes
 written between the lines of code broke it up until it was hard to read, and
@@ -1651,6 +1679,9 @@ lua/seam/
   review/lit.lua      the goal lit on the tree: one goal of the active review (and one claim of it) chosen with ]g ]G, its rows lit and the rest dim, and why a row changed, said in the pane's head
   review/draw.lua     what turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with its backticked references, the threads spliced into code and the notes marked on it, the colours of each
   review/lists.lua    the rows of the review's left column: the Changes tab (each goal over its groups, a group's title over its files or chunks), the Threads tab and a section's groups and chunks, and by line the item a row stands for
+  review/story.lua    how something happens: the pane of a section told by its data and steps, of one shape filled in, of one step with its code
+  review/where.lua    where a declaration, a quoted line or a name is in a file as it is on disk now
+  review/margin.lua   what is said of a step's lines, written right of the code, level with them
   review/tabs.lua     the two arrangements a review adds to the left column, Changes and Threads: what the cursor is on in either as a place, and each shown on its best row for one
   review/screen.lua   the review's screen: its buffers and windows, what is drawn in them for where the review is (its level, tab, section, thread), the cursor moved in them
   review/panes.lua    what the review draws right of its list: the head over the screen, the pane with its own head for a section, a group, one of its members and a thread, the block a chunk or a listed file is drawn as

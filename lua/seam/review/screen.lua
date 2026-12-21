@@ -106,6 +106,7 @@ function M.update_pane(keep_view)
     tostring(b.marks_off),
     tostring(b.told_n or 0),
     tostring(b.rev or 0),
+    tostring(b.doc._anchored or 0),
     tostring(M.in_pane()),
   }, '|')
   if b.shown_key == key then
@@ -121,7 +122,7 @@ function M.update_pane(keep_view)
     b.sec_idx = item.si
     b.goal_key = item.key
     panes.head()
-    if item.kind == 'chunk' or item.kind == 'group' then
+    if item.kind == 'chunk' or item.kind == 'group' or item.kind == 'data' then
       -- a group's row of the Changes tab shows the group, a member's row that member alone,
       -- as the section's list does
       panes.section(item, keep_view)
@@ -513,6 +514,7 @@ function M.show(doc, opts)
     rdoc.reset_cache()
     st.reviews_cache = nil
     st.review = active.new_state(doc)
+    active.watch()
     local base = rdoc.base_ref(doc)
     if base and base ~= '' then
       st.range = { from = base }
@@ -535,6 +537,22 @@ function M.show(doc, opts)
       panes.restore_view(saved)
       S().paint()
     end
+  end
+end
+
+--- The Changes list on the row `key` stands for, the pane on it, the cursor in the list.
+---@param key string
+function M.go(key)
+  local b = st.review
+  for _, sec in ipairs(b.doc.sections or {}) do
+    if key:find(sec.id, 1, true) and b.goal_folds then
+      b.goal_folds[sec.id] = nil
+    end
+  end
+  b.level, b.tab, b.goal_key, b.pane_mode, b.shown_key = 'overview', 'changes', key, 'Explain', nil
+  M.redraw(true, false)
+  if M.valid() and st.rwin.left and api.nvim_win_is_valid(st.rwin.left) then
+    api.nvim_set_current_win(st.rwin.left)
   end
 end
 

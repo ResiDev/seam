@@ -16,6 +16,8 @@ local M = {}
 ---@field e integer its last; `s` for one line
 ---@field at? integer prose: the function's first line, where its `¶` is
 ---@field text? string a note's words
+---@field name? string a note on a name: the name
+---@field margin? boolean its words are in the margin right of its line (seam.review.margin), so not shown beside the code too
 ---@field open? boolean a note of the place to look the cursor is on in a thread: its words shown under its lines, not waited for
 ---@field parts? { title?: string, body?: string, sums: string[] }[] prose: each group's words on the function
 
@@ -51,7 +53,7 @@ local function note_of(n, path)
   if e < s then
     s, e = e, s
   end
-  return { kind = 'note', path = path, s = s, e = e, text = n.text }
+  return { kind = 'note', path = path, s = s, e = e, text = n.text, name = n.name }
 end
 
 local function by_line(a, b)

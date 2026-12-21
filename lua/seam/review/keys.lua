@@ -33,9 +33,26 @@ local function toggle_whole_file()
   if not b then
     return
   end
+  local item = screen.item()
+  local on_step = item and item.kind == 'chunk' and item.chunk.step ~= nil
+  -- a step's rows are its file's when whole and its own when not, so the line read is kept by its
+  -- number, never by the pane's scroll
+  local pane = st.rwin.pane
+  local at = on_step and draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(pane)[1])
+  local lnum = at and at.kind == 'code' and at.lnum
   b.whole_file = not b.whole_file
   b.shown_key = nil
-  screen.update_pane(true)
+  screen.update_pane(not on_step)
+  for i = 1, lnum and api.nvim_buf_line_count(st.rbuf.pane) or 0 do
+    local m = draw.meta(st.rbuf.pane, i)
+    if m and m.kind == 'code' and m.lnum == lnum then
+      api.nvim_win_set_cursor(pane, { i, 0 })
+      api.nvim_win_call(pane, function()
+        vim.cmd 'normal! zz'
+      end)
+      break
+    end
+  end
 end
 
 local function step_pane_mode()
@@ -45,7 +62,7 @@ local function step_pane_mode()
     return
   end
   local orow = rindex.chunk_row(index.model(), item.chunk)
-  local modes = panes.chunk_modes(orow)
+  local modes = panes.chunk_modes(orow, item.chunk)
   local idx = vim.fn.index(modes, b.pane_mode) + 1
   b.pane_mode = modes[(idx % #modes) + 1]
   b.shown_key = nil
@@ -494,6 +511,7 @@ function M.all_keys()
           { 'gb', 'jump back to where you came from (e.g. Changes -> Thread)' },
           { 'gp', 'a thread with the pane beside it, on the name under the cursor; again, gone' },
           { '<M-j> <M-k>', 'scroll the pane beside the thread, the cursor staying in it' },
+          { 'J / <CR>', 'on a step or data named in words: the list on it (gb back)' },
           { 'J / <CR>', 'a place to look or a line of code: seam Code on it (K returns); a folded chunk opened; a thread full-screen' },
           { '2 / 3 / gc', 'switch to Changes / Threads tab' },
           { 'W', 'chunk vs whole file' },
@@ -530,9 +548,10 @@ function M.all_keys()
       {
         'Changes Tab',
         {
-          { 'j k', 'move across sections, groups and their files or chunks (the row shows live on right)' },
+          { 'j k', 'move across sections, their data, their steps and files (the row shows live on right)' },
           { 'l / <CR>', 'enter right pane to read & start/reply to inline threads; <CR> on a file or chunk as J' },
-          { 'J', 'a file or chunk: seam Code on it (K returns); a group: on its first; a section: its Groups & Chunks' },
+          { 'J', "a step, file or chunk: seam Code on it (K returns); data: its type's declaration; a group: on its first; a section: its Groups & Chunks" },
+          { '<Tab> / W', "a step's Explain, its Diff, Types, Map · only its code or its whole file" },
           { '} {', 'next / previous group or section' },
           { '3 / gc', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
@@ -680,8 +699,12 @@ function M.status()
     local left = ('changes · %s'):format(trunc(title, 34))
     local on_group = item and item.kind == 'group'
     local on_code = item and (item.kind == 'chunk' or (on_group and not rdoc.is_prose_group(item.group)))
+    local on_told = item and item.kind == 'section' and rdoc.is_told(item.sec)
     local g1 = {
-      { item and item.kind == 'chunk' and 'J / <CR>' or 'J', on_code and 'code' or (is_prose or on_group) and 'read' or 'groups' },
+      {
+        item and item.kind == 'chunk' and 'J / <CR>' or 'J',
+        on_code and 'code' or item and item.kind == 'data' and 'its type' or (is_prose or on_group or on_told) and 'read' or 'groups',
+      },
       { 'l', 'pane' },
       { 'za', 'fold' },
     }

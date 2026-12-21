@@ -46,6 +46,9 @@ end
 local function item_place(item)
   if item.kind == 'chunk' then
     return chunk_place(item.chunk, item.key)
+  elseif item.kind == 'data' then
+    local at = rdoc.data_place(active.doc(), item.data)
+    return at and line_place(at.path, at.line) or nil
   elseif item.kind == 'group' and item.group.chunks and item.group.chunks[1] then
     return chunk_place(item.group.chunks[1])
   elseif item.kind == 'section' then
@@ -53,7 +56,7 @@ local function item_place(item)
     if first and rdoc.whole(first.chunk) then
       return { path = first.chunk.file }
     end
-    return first and line_place(first.chunk.file, first.chunk.lines[1]) or nil
+    return first and first.chunk.lines and line_place(first.chunk.file, first.chunk.lines[1]) or nil
   elseif item.kind == 'thread_item' and item.thread and item.thread.file then
     return line_place(item.thread.file, (rdoc.thread_range(item.thread)) or 1)
   end

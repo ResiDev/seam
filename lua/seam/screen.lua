@@ -318,6 +318,9 @@ function M.ask_changes()
           local was = index.model()
           index.load()
           code.reset()
+          if st.review and st.review.doc then
+            require('seam.review.doc').anchor(st.review.doc)
+          end
           local now = index.model()
           if was and now and was ~= now then
             -- where you are, in the new index's words

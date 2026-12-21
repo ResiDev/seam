@@ -346,6 +346,17 @@ function M.enter()
     screen.redraw(true, false)
     return
   end
+  if item.kind == 'data' then
+    -- a shape: where its type is declared
+    local place = rdoc.data_place(b.doc, item.data)
+    if not place then
+      vim.notify(('seam: %s has no type in the code to open'):format(item.data.name or item.data.id), vim.log.levels.INFO)
+      return
+    end
+    b.sec_idx, b.goal_key = item.si, item.key
+    stops.open_code(place.path, place.line, place.end_line)
+    return
+  end
   if item.kind == 'chunk' or item.kind == 'group' then
     -- a member's row on the code screen, a group's row on its first member; K comes back here
     local ci = item.kind == 'chunk' and item.ci or 1
@@ -368,6 +379,11 @@ function M.enter()
     return
   end
   if b.level == 'overview' then
+    if rdoc.is_told(item.sec) then
+      -- its data and its steps are all on the list already: into the pane, over them all
+      M.enter_pane(false)
+      return
+    end
     if rdoc.is_prose_section(item.sec) then
       b.sec_idx = item.si
       b.prose_return = 'overview'
@@ -394,6 +410,12 @@ function M.enter_from_pane()
   end
   local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
   local m = draw.meta(st.rbuf.pane, cur)
+  -- a shape or a step named on a row: the list on it, `gb` back
+  if m.goto_key then
+    push_nav()
+    screen.go(m.goto_key)
+    return
+  end
   -- A place to look, a chunk a thread's message brings as a line: the code screen on its lines,
   -- its notes under them (seam.review.side); a reference under the cursor in its label followed.
   -- `za` opens its code here
@@ -512,6 +534,9 @@ function M.step_section(d)
     local nxt = active.section()
     if nxt and rdoc.is_prose_section(nxt) then
       b.level = 'prose'
+    elseif rdoc.is_told(nxt) then
+      screen.go('sec:' .. nxt.id)
+      return
     else
       b.level = 'section'
       b.pane_mode = 'Explain'

@@ -47,10 +47,10 @@ local function key_of(list)
 end
 
 -- what is said of row `row` of `buf` that is shown beside it: a note shown in place under its
--- lines (seam.review.said, `open`) is not shown beside them too
+-- lines (seam.review.said, `open`), or in the margin of a step, is not shown beside them too
 local function said_at(buf, row)
   local list = vim.tbl_filter(function(it)
-    return not it.open
+    return not it.open and not it.margin
   end, draw.meta(buf, row).said or {})
   return #list > 0 and list or nil
 end
@@ -79,7 +79,7 @@ function M.rows(list, w)
       out[#out + 1] = draw.row()
     end
     if it.kind == 'note' then
-      words(out, it.text, w)
+      words(out, it.name and ('**%s**: %s'):format(it.name, it.text) or it.text, w)
     else
       for pi, p in ipairs(it.parts) do
         if pi > 1 then

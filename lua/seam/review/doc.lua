@@ -7,9 +7,15 @@
 -- file with a label, a summary and notes; a file a group lists under `files` is read as a chunk
 -- of that path alone, `{ file = path }`, with no `lines`: the whole file's diff. So a chunk may
 -- have no `lines`, and everything that asks for them says what it does without.
+--
+-- A group may tell how something happens instead: its `steps`, in the order they run. A step is
+-- read as a chunk too, `{ file, lines, label, summary, notes, step = … }`, its lines looked up
+-- from the declaration it names (`at`) each time the review is read, so an edit above them moves
+-- nothing. A section may have `data`: the shapes the steps change, each filled in at a few moments.
 local changes = require 'seam.changes'
 local code = require 'seam.code'
 local diff = require 'seam.diff'
+local where = require 'seam.review.where'
 local M = {}
 
 local old_cache = {}
@@ -80,14 +86,15 @@ function M.whole(chunk)
 end
 
 -- a group's `files` as members after its chunks: a chunk of the path alone for each file no
--- chunk of the group names. `_file` marks the ones made here, which the file does not hold
+-- chunk of the group names. A step in the file is one part of it told, so the file is a member
+-- all the same: its whole diff. `_file` marks the ones made here, which the file does not hold
 local function add_files(grp)
   if type(grp.files) ~= 'table' then
     return
   end
   local named = {}
   for _, chunk in ipairs(grp.chunks) do
-    if chunk.file then
+    if chunk.file and not chunk.step then
       named[chunk.file] = true
     end
   end
@@ -97,6 +104,138 @@ local function add_files(grp)
       grp.chunks[#grp.chunks + 1] = { file = path, notes = {}, _file = true }
     end
   end
+end
+
+---@class seam.Step one place the code runs through, of a group's `steps`
+---@field title string what happens here, in a few words
+---@field file string
+---@field at? string the declaration it is, `sendMessage` or `outer.inner`; else `lines`
+---@field lines? integer[]
+---@field runs? string where it runs, said once over the steps that run there
+---@field body? string
+---@field changes? { data: string, to: string|string[] }[] the moment each shape of `data` is in after it, a list where it is one or another; the same shape twice where it goes through both
+---@field names? table<string, string> what a name in its code stands for, shown where it is first used
+---@field notes? { on: string, to?: string, text: string }[] said of the first line holding `on`
+
+---@class seam.Data a shape the steps of a section change
+---@field id string
+---@field name string as the code says it, `chat.reply`
+---@field what? string what it is for, in one line
+---@field file? string where its type is declared
+---@field at? string
+---@field moments? { name: string, value?: string, note?: string }[] the shape filled in, in the order it changes
+
+local function root_of(doc)
+  local dir = doc._path and vim.fs.dirname(doc._path)
+  return dir and vim.fs.dirname(dir) or nil
+end
+
+-- where a step's code and what is said of it are in the files as they are now. `missing` lists
+-- what is no longer there, as the review wrote it
+local function anchor_step(root, chunk)
+  local step = chunk.step
+  chunk.missing = nil
+  local function lost(what)
+    chunk.missing = chunk.missing or {}
+    table.insert(chunk.missing, what)
+  end
+  local s, e
+  if step.at then
+    local found = where.find(root, step.file, step.at)
+    if found then
+      s, e = found.s, found.e
+    else
+      lost(step.at)
+    end
+  elseif type(step.lines) == 'table' then
+    s = tonumber(step.lines[1])
+    e = tonumber(step.lines[2] or step.lines[1])
+  end
+  chunk.lines = s and { s, e } or nil
+  chunk.notes = {}
+  if not s then
+    return
+  end
+  for _, n in ipairs(type(step.notes) == 'table' and step.notes or {}) do
+    local l = type(n.on) == 'string' and where.line(root, step.file, n.on, s, e) or nil
+    if l and type(n.text) == 'string' then
+      local z = type(n.to) == 'string' and where.line(root, step.file, n.to, l, e) or l
+      table.insert(chunk.notes, { line = l, lines = { l, z }, text = n.text })
+    else
+      lost(tostring(n.on))
+    end
+  end
+  for name, text in pairs(type(step.names) == 'table' and step.names or {}) do
+    local l = where.name(root, step.file, name, s, e)
+    if l then
+      table.insert(chunk.notes, { line = l, text = text, name = name })
+    else
+      lost(name)
+    end
+  end
+  table.sort(chunk.notes, function(a, b)
+    if a.line ~= b.line then
+      return a.line < b.line
+    end
+    return (a.name or '') < (b.name or '')
+  end)
+end
+
+-- a group's `steps` as its members, before its chunks and files. `step` marks the ones made here,
+-- which the file does not hold
+local function add_steps(grp)
+  local out = {}
+  for _, step in ipairs(type(grp.steps) == 'table' and grp.steps or {}) do
+    if type(step.file) == 'string' and step.file ~= '' then
+      out[#out + 1] = { file = step.file, label = step.title or step.at, summary = step.body, notes = {}, step = step }
+    end
+  end
+  grp.chunks = vim.list_extend(out, grp.chunks)
+end
+
+--- The lines of every step looked up in the files as they are now. `_anchored` counts the times,
+--- so a pane drawn before the last of them is known to be old.
+---@param doc table
+function M.anchor(doc)
+  local root = root_of(doc)
+  if not root then
+    return
+  end
+  doc._anchored = (doc._anchored or 0) + 1
+  for _, sec in ipairs(doc.sections or {}) do
+    local n = 0
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, chunk in ipairs(grp.chunks or {}) do
+        if chunk.step then
+          n = n + 1
+          chunk.n = n
+          anchor_step(root, chunk)
+        end
+      end
+    end
+  end
+end
+
+--- Did a file the review's steps or shapes are in change on disk since they were looked up?
+---@param doc table
+---@return boolean
+function M.moved(doc)
+  local root = root_of(doc)
+  for _, sec in ipairs(root and doc.sections or {}) do
+    for _, d in ipairs(type(sec.data) == 'table' and sec.data or {}) do
+      if type(d.file) == 'string' and where.changed(root, d.file) then
+        return true
+      end
+    end
+    for _, grp in ipairs(sec.groups or {}) do
+      for _, chunk in ipairs(grp.chunks or {}) do
+        if chunk.step and where.changed(root, chunk.file) then
+          return true
+        end
+      end
+    end
+  end
+  return false
 end
 
 --- Normalize a thread (canonical `threads`, legacy `comments`) to flat format:
@@ -254,9 +393,11 @@ function M.load(path)
       for _, chunk in ipairs(grp.chunks) do
         normalize_chunk(chunk)
       end
+      add_steps(grp)
       add_files(grp)
     end
   end
+  M.anchor(data)
 
   for i, t in ipairs(data.threads) do
     normalize_thread(t, i)
@@ -290,6 +431,156 @@ function M.sync(doc)
   return true
 end
 
+---------------------------------------------------------------- the data and the steps
+
+--- A section's shapes, those with an id or a name.
+---@param sec table|nil
+---@return seam.Data[]
+function M.data(sec)
+  local out = {}
+  for _, d in ipairs(sec and type(sec.data) == 'table' and sec.data or {}) do
+    if type(d) == 'table' and (d.id or d.name) then
+      out[#out + 1] = d
+    end
+  end
+  return out
+end
+
+--- The shape of a section `id` names, by its id or its name.
+---@param sec table|nil
+---@param id string
+---@return seam.Data|nil
+function M.data_of(sec, id)
+  for _, d in ipairs(M.data(sec)) do
+    if d.id == id or d.name == id then
+      return d
+    end
+  end
+end
+
+--- The moment of a shape that `name` names, and its place among them.
+---@param data seam.Data|nil
+---@param name string
+---@return table|nil, integer|nil
+function M.moment(data, name)
+  for i, m in ipairs(data and data.moments or {}) do
+    if m.name == name then
+      return m, i
+    end
+  end
+end
+
+--- Where a shape's type is declared, as the file is now.
+---@param doc table
+---@param data seam.Data
+---@return { path: string, line: integer, end_line: integer }|nil
+function M.data_place(doc, data)
+  local root = root_of(doc)
+  if not (root and data.file and data.at) then
+    return nil
+  end
+  local w = where.find(root, data.file, data.at)
+  return w and { path = data.file, line = w.s, end_line = w.e } or nil
+end
+
+---@class seam.Change what a step does to one shape
+---@field data seam.Data
+---@field to string[] what it goes through, `idle or failed` where it ends in one or the other
+---@field moments table[] every moment named there
+
+---@class seam.StepAt a step where the review has it
+---@field chunk table
+---@field group table
+---@field ci integer
+---@field key string its row's key on the lists
+
+--- A section's steps in the order they run, those of one group when it is given.
+---@param sec table|nil
+---@param only? table a group
+---@return seam.StepAt[]
+function M.steps(sec, only)
+  local out = {}
+  for _, grp in ipairs(sec and sec.groups or {}) do
+    if not only or grp == only then
+      for ci, chunk in ipairs(grp.chunks or {}) do
+        if chunk.step then
+          out[#out + 1] = { chunk = chunk, group = grp, ci = ci, key = ('chunk:%s:%d:%s'):format(grp.id, ci, chunk.file) }
+        end
+      end
+    end
+  end
+  return out
+end
+
+--- What a step changes: each shape and the moment it is in after it, those the section has.
+---@param sec table|nil
+---@param chunk table
+---@return seam.Change[]
+function M.step_changes(sec, chunk)
+  local out, of = {}, {}
+  for _, c in ipairs(chunk.step and type(chunk.step.changes) == 'table' and chunk.step.changes or {}) do
+    local d = type(c.data) == 'string' and M.data_of(sec, c.data)
+    if d then
+      local names = type(c.to) == 'table' and c.to or { tostring(c.to or '') }
+      if not of[d] then
+        of[d] = { data = d, to = {}, moments = {} }
+        out[#out + 1] = of[d]
+      end
+      table.insert(of[d].to, table.concat(names, ' or '))
+      for _, name in ipairs(names) do
+        table.insert(of[d].moments, (M.moment(d, name)))
+      end
+    end
+  end
+  return out
+end
+
+--- Does the section explain how something happens, with data or steps?
+---@param sec table|nil
+---@return boolean
+function M.is_told(sec)
+  return #M.data(sec) > 0 or #M.steps(sec) > 0
+end
+
+--- Everything in the review the code does not bear out, a line each, for whoever writes it.
+---@param doc table
+---@return string[]
+function M.problems(doc)
+  local out = {}
+  local function say(...)
+    out[#out + 1] = string.format(...)
+  end
+  for si, sec in ipairs(doc.sections or {}) do
+    local at = 'section ' .. si
+    for _, d in ipairs(M.data(sec)) do
+      if (d.file or d.at) and not M.data_place(doc, d) then
+        say('%s, data %s: no declaration %s in %s', at, d.name or d.id, tostring(d.at), tostring(d.file))
+      end
+      if #(d.moments or {}) == 0 then
+        say('%s, data %s: no moments, so nothing shows it filled in', at, d.name or d.id)
+      end
+    end
+    for _, s in ipairs(M.steps(sec)) do
+      for _, lost in ipairs(s.chunk.missing or {}) do
+        say('%s, step %d: not in %s: %s', at, s.chunk.n, s.chunk.file, lost)
+      end
+      for _, c in ipairs(s.chunk.step.changes or {}) do
+        local d = type(c.data) == 'string' and M.data_of(sec, c.data)
+        if not d then
+          say('%s, step %d: changes %s, which the section has no data for', at, s.chunk.n, tostring(c.data))
+        else
+          for _, name in ipairs(type(c.to) == 'table' and c.to or { c.to }) do
+            if not M.moment(d, name) then
+              say('%s, step %d: %s has no moment %s', at, s.chunk.n, d.name or d.id, tostring(name))
+            end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
 --- Save a review JSON back to disk in the clean normalized schema.
 ---@param doc table
 ---@return boolean
@@ -303,13 +594,13 @@ function M.save(doc)
       copy[k] = v
     end
   end
-  -- a group's files stay its `files`: the chunks read from them are not written
+  -- a group's files and steps stay as they were written: the chunks read from them are not
   copy.sections = vim.tbl_map(function(sec)
     local s = vim.tbl_extend('force', {}, sec)
     s.groups = vim.tbl_map(function(grp)
       local g = vim.tbl_extend('force', {}, grp)
       g.chunks = vim.tbl_filter(function(chunk)
-        return not chunk._file
+        return not chunk._file and not chunk.step
       end, grp.chunks or {})
       return g
     end, sec.groups or {})
@@ -444,7 +735,7 @@ function M.section_chunks(sec)
 end
 
 function M.is_prose_section(sec)
-  return #M.section_chunks(sec) == 0
+  return #M.section_chunks(sec) == 0 and #M.data(sec) == 0
 end
 
 function M.is_prose_group(grp)
@@ -893,7 +1184,7 @@ function M.section_stats(root, doc, sec)
     del = del,
     open_threads = M.open_count(ts),
     moves = M.move_counts(ts),
-    prose_only = chunks == 0,
+    prose_only = chunks == 0 and #M.data(sec) == 0,
   }
 end
 

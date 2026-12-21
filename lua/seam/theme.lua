@@ -41,6 +41,9 @@ function M.setup()
   -- what a review says of the code: its mark by the line number, the note beside on a float of
   -- its own colour, the lines it is said of lit faintly while it shows
   s('SeamNoteMark', { fg = '#bb9af7', bold = true })
+  -- a step's words in the margin right of its code, the name one is about before it
+  s('SeamMargin', { fg = '#9aa5ce' })
+  s('SeamMarginName', { fg = '#c0caf5', bold = true })
   s('SeamNote', { fg = '#c0caf5', bg = '#1f2335' })
   s('SeamNoteBorder', { fg = '#565f89', bg = '#1f2335' })
   s('SeamNoteRange', { bg = '#2a2540' })

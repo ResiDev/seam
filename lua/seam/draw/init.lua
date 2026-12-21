@@ -126,7 +126,7 @@ function M.put(buf, rows)
     end
     for _, v in ipairs(r.virt or {}) do
       if v[1] <= #lines[i] then
-        local opts = { virt_text = { { v[2], v[3] or 'SeamVirt' } }, virt_text_pos = v[4] or 'inline' }
+        local opts = { virt_text = type(v[2]) == 'table' and v[2] or { { v[2], v[3] or 'SeamVirt' } }, virt_text_pos = v[4] or 'inline' }
         if v[5] then
           opts.priority = v[5]
         end

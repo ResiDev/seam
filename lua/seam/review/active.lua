@@ -107,10 +107,20 @@ function M.refresh()
 end
 
 --- The review read again when its file changed under seam (an agent answering), and the screen
---- shown drawn again; not under an open composer, which the redraw would close.
+--- shown drawn again; not under an open composer, which the redraw would close. The same when a
+--- file its steps are in changed: their lines are looked up again in the file as it is now.
 function M.sync()
   local doc = M.doc()
-  if doc and not require('seam.review.compose').is_open() and rdoc.sync(doc) then
+  if not doc or require('seam.review.compose').is_open() then
+    return
+  end
+  local moved = rdoc.moved(doc)
+  if moved then
+    require('seam.code').reset()
+    rdoc.reset_cache()
+    rdoc.anchor(doc)
+  end
+  if rdoc.sync(doc) or moved then
     M.refresh()
   end
 end
@@ -167,6 +177,19 @@ function M.head_badge(r)
   end
 end
 
+--- Watch the review's file and the files its steps are in from now on: back in the editor, or
+--- idle, what an agent wrote meanwhile is shown. For whatever makes a review the active one.
+function M.watch()
+  vim.api.nvim_create_autocmd({ 'FocusGained', 'CursorHold' }, {
+    group = vim.api.nvim_create_augroup('seam.review.sync', { clear = true }),
+    callback = function()
+      if st.tab and vim.api.nvim_get_current_tabpage() == st.tab then
+        M.sync()
+      end
+    end,
+  })
+end
+
 --- Make `doc` the active review for this Seam session without changing screens.
 ---@param doc table
 function M.activate(doc)
@@ -192,15 +215,7 @@ function M.activate(doc)
     st.review.told = {}
     st.review.hushed = nil
   end
-  -- back in the editor, or idle: has the agent written to the file?
-  vim.api.nvim_create_autocmd({ 'FocusGained', 'CursorHold' }, {
-    group = vim.api.nvim_create_augroup('seam.review.sync', { clear = true }),
-    callback = function()
-      if st.tab and vim.api.nvim_get_current_tabpage() == st.tab then
-        M.sync()
-      end
-    end,
-  })
+  M.watch()
   M.refresh()
 end
 

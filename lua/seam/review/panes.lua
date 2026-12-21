@@ -12,6 +12,7 @@ local rdoc = require 'seam.review.doc'
 local rdraw = require 'seam.review.draw'
 local rindex = require 'seam.review.index'
 local st = require 'seam.state'
+local story = require 'seam.review.story'
 local views = require 'seam.views'
 local M = {}
 
@@ -555,6 +556,61 @@ local function add_fold_hints(t)
   end
 end
 
+--- The pane of a section that tells how something happens, or of one group of its steps: its
+--- words, the shapes, the steps in order; then the groups of files it has beside them, by title.
+---@param sec table
+---@param grp table|nil
+---@param keep_view boolean|nil
+function M.told(sec, grp, keep_view)
+  local doc = st.review.doc
+  local pw = api.nvim_win_get_width(st.rwin.pane)
+  local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
+  local stats = rdoc.section_stats(st.root, doc, sec)
+  local h = row():add(' ' .. ((grp or sec).title or ''), 'SeamBold')
+  if not grp then
+    rdraw.add_open(h, stats.moves, '   ')
+  end
+  local t = row():add(' '):add(' Overview ', 'SeamTab')
+  local steps = rdoc.steps(sec, grp)
+  t:add(('   ·   %s   ·   J on a row goes to it'):format(plural(#steps, 'step')), 'SeamLabel')
+  if #(st.review.nav_stack or {}) > 0 then
+    t:add('   ·   gb back', 'SeamTitle')
+  end
+  draw.put(st.rbuf.phead, { h, row(), t })
+  local out = {}
+  story.told(out, sec, grp, pw)
+  for _, g in ipairs(sec.groups or {}) do
+    if not grp and #rdoc.steps(sec, g) == 0 then
+      local r = row({ goto_key = 'grp:' .. g.id, at = false }):add '  '
+      rdraw.add_inline(r, g.title or '', 'SeamSection')
+      out[#out + 1] = r:add(#(g.chunks or {}) > 0 and ('   ' .. rdoc.members_text(g.chunks)) or '', 'SeamLabel')
+    end
+  end
+  out[#out + 1] = row()
+  draw.put(st.rbuf.pane, out)
+  vim.wo[st.rwin.pane].wrap = true
+  M.restore_view(saved_view)
+  S().paint()
+end
+
+--- The pane of one shape of a section.
+---@param sec table
+---@param data seam.Data
+---@param keep_view boolean|nil
+function M.data(sec, data, keep_view)
+  local pw = api.nvim_win_get_width(st.rwin.pane)
+  local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
+  local head, out = story.data(sec, data, pw)
+  if #(st.review.nav_stack or {}) > 0 then
+    head[3]:add('   ·   gb back', 'SeamTitle')
+  end
+  draw.put(st.rbuf.phead, head)
+  draw.put(st.rbuf.pane, out)
+  vim.wo[st.rwin.pane].wrap = true
+  M.restore_view(saved_view)
+  S().paint()
+end
+
 -- Level 1 right pane (`Changes` tab): full prose for prose-only sections, OR all chunks stacked.
 function M.overview(sec, keep_view)
   local b = st.review
@@ -603,6 +659,10 @@ function M.overview(sec, keep_view)
     M.restore_view(saved_view)
     S().paint()
     return
+  end
+
+  if rdoc.is_told(sec) then
+    return M.told(sec, nil, keep_view)
   end
 
   local chunks = rdoc.section_chunks(sec)
@@ -724,9 +784,16 @@ function M.prose_group(grp, keep_view)
   S().paint()
 end
 
--- Which seam views (`Types`, `Map`) apply to `orow`.
-function M.chunk_modes(orow)
+-- Which seam views (`Types`, `Map`) apply to `orow`; before them, for a step whose code was
+-- there before the range or lost lines to it, its diff, which its own view does not draw.
+function M.chunk_modes(orow, chunk)
   local modes = { 'Explain' }
+  if chunk and chunk.step and chunk.lines then
+    local a, d = rdoc.chunk_stats(st.root, st.review.doc, chunk)
+    if a + d > 0 then
+      modes[2] = 'Diff'
+    end
+  end
   for _, v in ipairs(views.of(orow)) do
     if v.name == 'Types' or v.name == 'Map' then
       modes[#modes + 1] = v.name
@@ -749,6 +816,10 @@ function M.section(item, keep_view)
 
   if item.kind == 'sec_head' then
     return M.overview(sec, keep_view)
+  elseif item.kind == 'data' then
+    return M.data(sec, item.data, keep_view)
+  elseif item.kind == 'group' and #rdoc.steps(sec, item.group) > 0 then
+    return M.told(sec, item.group, keep_view)
   end
 
   local saved_view = keep_view and api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview) or nil
@@ -831,12 +902,15 @@ function M.section(item, keep_view)
   local grp, chunk = item.group, item.chunk
   local m = index.model()
   local orow = rindex.chunk_row(m, chunk)
-  local modes = M.chunk_modes(orow)
+  local modes = M.chunk_modes(orow, chunk)
   if not vim.tbl_contains(modes, b.pane_mode) then
     b.pane_mode = 'Explain'
   end
 
   local h = row():add ' '
+  if chunk.step then
+    h:add(chunk.n .. '  ', 'SeamTitle')
+  end
   h:add(chunk.label or rdoc.basename(chunk.file), 'SeamBold')
   if chunk.label or chunk.lines then
     h:add('   in ', 'SeamLabel')
@@ -866,7 +940,17 @@ function M.section(item, keep_view)
       t:add(name, 'SeamLabel')
     end
   end
-  if b.pane_mode == 'Explain' then
+  if chunk.step and (b.pane_mode == 'Explain' or b.pane_mode == 'Diff') then
+    add_fold_hints(t)
+    t:add(('   ·   step %d of %d'):format(chunk.n, #rdoc.steps(sec)), 'SeamLabel')
+    if chunk.step.runs then
+      t:add('   ·   ' .. chunk.step.runs, 'SeamRange')
+    end
+    local hint = b.whole_file and '   ·   W only this' or '   ·   W whole file'
+    if t.w + api.nvim_strwidth(hint) < pw then
+      t:add(hint, 'SeamDim')
+    end
+  elseif b.pane_mode == 'Explain' then
     add_fold_hints(t)
     -- a chunk's own lines or its file's diff; a file's changed lines or every line of it
     local shown = chunk.lines and (b.whole_file and 'whole file' or 'chunk only') or (b.whole_file and 'every line' or 'changed lines')
@@ -877,7 +961,12 @@ function M.section(item, keep_view)
   draw.put(st.rbuf.phead, { h, row(), t })
 
   local out = {}
-  if b.pane_mode == 'Explain' then
+  local top
+  if chunk.step and b.pane_mode == 'Explain' then
+    top = story.step(out, sec, grp, chunk, pw, b.whole_file)
+    draw.put(st.rbuf.pane, out)
+    vim.wo[st.rwin.pane].wrap = true
+  elseif b.pane_mode == 'Explain' or b.pane_mode == 'Diff' then
     out[#out + 1] = row()
     add_chunk_block(out, doc, sec, grp, chunk, nil, nil, {
       pane_w = pw,
@@ -909,7 +998,8 @@ function M.section(item, keep_view)
     draw.put(st.rbuf.pane, out)
     vim.wo[st.rwin.pane].wrap = not (v and v.nowrap)
   end
-  M.restore_view(saved_view)
+  -- a step in its whole file opens on the step
+  M.restore_view(saved_view or top and { topline = math.max(1, top - 3), lnum = top, col = 0 } or nil)
   S().paint()
 end
 
