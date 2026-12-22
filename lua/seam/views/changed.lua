@@ -1,8 +1,9 @@
 -- The diff, on D for the session: the Code view of a function's or a
 -- type's lines alone, a file whole, a folder's changed files one after
--- another, as the range changed them: removed lines where they were,
--- unnumbered on red; added lines on green; the words that changed on a line
--- lit stronger. Changes only, every run of unchanged lines folded three
+-- another, as the range changed them: added lines on green, and where
+-- lines were removed how many, at a line's end, so the code reads as it is;
+-- or, D again, the removed lines where they were, unnumbered on red, the
+-- words that changed on a line lit stronger. Changes only, every run of unchanged lines folded three
 -- lines from a change; or whole. For the Types view, a type's own lines and
 -- a function's line as it was.
 local changes = require 'seam.changes'
@@ -87,9 +88,72 @@ function M.on()
   return st.diff == true and changes.get() ~= nil
 end
 
---- `D`: the diff on or off, for the session.
+--- Does the diff show the removed lines, not only how many there were?
+---@return boolean
+function M.removed()
+  return st.removed == true
+end
+
+--- The removed lines shown with the added ones, or not.
+---@param on boolean
+function M.show_removed(on)
+  st.removed = on or nil
+end
+
+--- `D`, for the session: the added lines; the removed ones with them; the diff off.
 function M.toggle()
-  st.diff = not st.diff or nil
+  if not st.diff then
+    st.diff, st.removed = true, nil
+  elseif not st.removed then
+    st.removed = true
+  else
+    st.diff, st.removed = nil, nil
+  end
+end
+
+--- What the diff shows, for the status line, and what `D` does next.
+---@return string shows, string next
+function M.says()
+  if not st.diff then
+    return '', 'diff'
+  elseif not st.removed then
+    return 'added lines', 'and removed'
+  end
+  return 'added and removed lines', 'diff off'
+end
+
+--- `items` without their removed lines: each run of them counted on the line after it, `gone`,
+--- where ]c then stops, or past the last line on that one. All removed, they are what there is.
+---@param items seam.DiffItem[]
+---@return seam.DiffItem[]
+function M.added(items)
+  local out, n = {}, 0
+  for _, it in ipairs(items) do
+    if it.kind == 'del' then
+      n = n + 1
+    else
+      if n > 0 then
+        it = vim.tbl_extend('force', it, { gone = n, start = true })
+        n = 0
+      end
+      out[#out + 1] = it
+    end
+  end
+  if #out == 0 then
+    return items
+  elseif n > 0 then
+    local last = out[#out]
+    out[#out] = vim.tbl_extend('force', last, { gone = (last.gone or 0) + n, start = true })
+  end
+  return out
+end
+
+--- `−12` at the end of row `r`: so many lines were removed there.
+---@param r table
+---@param n integer
+function M.add_gone(r, n)
+  r.virt = r.virt or {}
+  r.virt[#r.virt + 1] = { 0, '  −' .. n, 'SeamDiffGone', 'eol', 160, 'combine' }
 end
 
 --- Does the row show anything in the range: changed, new, gone, or (but
@@ -196,14 +260,18 @@ function M.del_row(text, spans, indent, at, change)
   return r
 end
 
---- An added line's row on green, the words that changed on it lit
---- stronger, its code starting at byte `start`.
+--- An added line's row on green, its number in the added colour, its code starting at byte
+--- `start`. With the removed lines shown the words that changed on it are lit stronger; without
+--- them there is no line beside it to compare those with.
 ---@param r table
 ---@param start integer
 ---@param spans integer[][]|nil
 function M.add_lit(r, start, spans)
   r.bg = 'SeamDiffAdd'
-  lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
+  r.h[#r.h + 1] = { 0, start, 'SeamDiffAddNr', 150 }
+  if M.removed() then
+    lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
+  end
 end
 
 --- Rows of laid-out lines: an added or unchanged line numbered, as code;
@@ -219,7 +287,13 @@ end
 function M.lines(out, items, ka, kb, path, a0, b0)
   local A = changes.lines(ka)
   local last = 1
+  if not M.removed() then
+    items = M.added(items)
+  end
+  -- a file all new has nothing to tell its lines from: numbered as added, on no green
+  local all_new = #items > 0
   for _, it in ipairs(items) do
+    all_new = all_new and it.kind == 'add' and not it.gone
     last = math.max(last, b0 + (it.b or 0))
   end
   local gw = math.max(4, #tostring(last))
@@ -236,8 +310,13 @@ function M.lines(out, items, ka, kb, path, a0, b0)
       code.add(r, kb, l)
       if it.kind == 'add' then
         M.add_lit(r, start, it.spans)
+        r.bg = not all_new and r.bg or nil
       end
       out[#out + 1] = r
+    end
+    if it.gone then
+      out[#out].meta.change = true
+      M.add_gone(out[#out], it.gone)
     end
   end
 end
@@ -272,14 +351,15 @@ end
 -- a changed file in its folder's diff: its path, then its lines, changes only; made once a range
 local function folder_file(C, p)
   C.rows = C.rows or {}
-  local out = C.rows[p]
+  local key = (M.removed() and '-' or '+') .. p
+  local out = C.rows[key]
   if not out then
     local s = C.files[p]
     out = {
       row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
     }
     file_rows(out, C, p, true)
-    C.rows[p] = out
+    C.rows[key] = out
   end
   return out
 end
@@ -305,7 +385,7 @@ function M.block_diff(d, lines)
   for _, it in ipairs(diff.items(slice(A, dc.from), slice(changes.lines(d.path), dc.to))) do
     if it.kind == 'add' then
       added[b0 + it.b] = true
-    elseif it.kind == 'del' then
+    elseif it.kind == 'del' and M.removed() then
       local at = b0 + it.b
       before[at] = before[at] or {}
       table.insert(before[at], { id = 'd' .. (a0 + it.a), names = {}, kind = 'del', text = A[a0 + it.a] or '' })
@@ -463,7 +543,7 @@ function M.draw(out, x, m, display, ctx)
         indent = '       ',
         range = range,
         said = said.on() and said.of_file(doc, path, range) or nil,
-        fold_level = fo.fold_level,
+        all_open = fo.all_open,
         folded = fo.folded,
       })
     end

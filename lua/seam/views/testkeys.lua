@@ -46,7 +46,7 @@ local function drawn_at(win, key)
   draw.cursor_line(win)
 end
 
-local ALL = { ['-'] = false, zm = false, zM = false, ['+'] = true, zr = true, zR = true }
+local ALL = { ['-'] = false, ['+'] = true }
 
 --- A key of the pane on the Tests tab: true when it acted.
 ---@param k string

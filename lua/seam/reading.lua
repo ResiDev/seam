@@ -1,4 +1,4 @@
--- The reading list, `gx`: every file the range changed, once, in the order
+-- The reading list, `gc`: every file the range changed, once, in the order
 -- worth reading: the code that changed most and is used most first, then
 -- tests, the files that are not TypeScript, those a tool writes, and those
 -- where only comments or blank lines changed. Nothing git names is left

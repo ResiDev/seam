@@ -20,7 +20,6 @@ local M = {}
 ---@class seam.View
 ---@field name string its tab, or its name in the head when aside
 ---@field tab boolean|nil a tab on every screen; else a tab beside the tree only, aside on its key on the code screen
----@field key string|nil the key that shows it aside
 ---@field displays string[] the ways it can be shown, the first by default
 ---@field displays_of fun(row: seam.ORow): string[]|nil the ways it can be shown for this row, when they depend on it
 ---@field has fun(row: seam.ORow): boolean
@@ -137,7 +136,6 @@ M.list = {
   },
   {
     name = 'Map',
-    key = 'gm',
     displays = map_view.DISPLAYS,
     displays_of = map_view.displays,
     -- the head lists them all, the one shown bold
@@ -336,21 +334,6 @@ end
 function M.has(row, name)
   local v = find(M.of(row), name)
   return v and not v.tab and v or nil
-end
-
---- `gm`: the view aside called `name`, or when it is shown, back
---- to the tab chosen. False when the row has no such view.
----@param row seam.ORow|nil
----@param sv seam.ViewState
----@param name string
----@return boolean
-function M.aside(row, sv, name)
-  if not M.has(row, name) then
-    return false
-  end
-  local v = M.shown(row, sv)
-  sv.aside = not (v and v.name == name) and name or nil
-  return true
 end
 
 --- The view's next display, or the one before. False when it has one.

@@ -145,7 +145,7 @@ do
     sections = { { id = 's1', groups = { { id = 'g1', title = 'Why it changed', body = 'The body of the group.', chunks = { chunk } } } } },
     threads = {},
   }
-  st.review = { doc = doc, folded = {}, fold_level = 0 }
+  st.review = { doc = doc, folded = {}, all_open = true }
   st.screen = 'tree'
 
   local list = said.of_file(doc, 'a.ts', { 1, 9 })
@@ -169,7 +169,7 @@ do
     for l, text in ipairs(src) do
       out[#out + 1] = draw.row({ kind = 'code', lnum = l }):add((' %3d  '):format(l), 'SeamGutter'):add(text, 'SeamText')
     end
-    rdraw.splice_code_rows(out, 1, 'a.ts', doc, { said = with, fold_level = 0, folded = {}, range = { 1, 9 } })
+    rdraw.splice_code_rows(out, 1, 'a.ts', doc, { said = with, all_open = true, folded = {}, range = { 1, 9 } })
     return out
   end
   local buf = draw.scratch 'code'
@@ -635,7 +635,7 @@ do
   -- under a line of code: the head, the lead, the count, the last reply's lead
   local under = vim.tbl_map(function(r)
     return (r:text():gsub('^%s+', ''))
-  end, rdraw.thread_rows(th, 120, '  ', 'expanded'))
+  end, rdraw.thread_rows(th, 120, '  '))
   expect(under[1]:find('A title', 1, true) ~= nil, 'under a line a thread starts with its head', under[1])
   eq({ under[2], under[3], under[4], #under }, {
     '│ agent: The point, for someone who does not know the code. Shall I?',
@@ -643,8 +643,7 @@ do
     '│ agent: The last reply, its lead.',
     4,
   }, 'then the lead of its first message, what more it has in a line, and its last reply cut to its lead')
-  eq(#rdraw.thread_rows(plain, 120, '  ', 'expanded'), 4, 'a thread in the old shape is its head and all of its one message')
-  eq(#rdraw.thread_rows(th, 120, '  ', 'compact'), 1, 'folded, a thread is one line as it was')
+  eq(#rdraw.thread_rows(plain, 120, '  '), 4, 'a thread in the old shape is its head and all of its one message')
 
   -- a Mermaid fence: a picture when dia is there, the source as written when it is not, when
   -- dia cannot read it, and when the picture is wider than the room
@@ -747,7 +746,7 @@ do
   for l = 11, 13 do
     crows[#crows + 1] = draw.row({ kind = 'code', lnum = l }):add((' %3d  '):format(l), 'SeamGutter'):add('line ' .. l, 'SeamText')
   end
-  rdraw.splice_code_rows(crows, 1, 'src/app/lib/a.ts', tdoc, { said = looked, fold_level = 3, folded = {}, range = { 11, 13 }, width = 80 })
+  rdraw.splice_code_rows(crows, 1, 'src/app/lib/a.ts', tdoc, { said = looked, folded = {}, range = { 11, 13 }, width = 80 })
   local vl = crows[2].virt_lines
   local words = {}
   for _, c in ipairs(vl and vl[1] or {}) do
@@ -757,7 +756,7 @@ do
   eq(#crows, 3, 'so the code keeps its rows')
   st.review.look = nil
 
-  -- zT: every thread out of the code, no row under its line and no mark on it
+  -- a thread in the code: its envelope by the line, its rows once it is asked for
   do
     local hdoc = {
       sections = {},
@@ -765,39 +764,34 @@ do
         { id = 9, file = 'h.ts', lines = { 2, 2 }, status = 'open', label = 'question', title = 'T', messages = { { author = 'agent', text = 'why' } } },
       },
     }
-    local function hrows(level)
+    local function hrows(all_open)
       local rows = {}
       for l = 1, 3 do
         rows[#rows + 1] = draw.row({ kind = 'code', lnum = l }):add('line ' .. l, 'SeamText')
       end
-      rdraw.splice_code_rows(rows, 1, 'h.ts', hdoc, { fold_level = level, folded = {}, range = { 1, 3 }, width = 80 })
+      rdraw.splice_code_rows(rows, 1, 'h.ts', hdoc, { all_open = all_open, folded = {}, range = { 1, 3 }, width = 80 })
       return rows
     end
-    expect(#hrows(0) > 3, 'a thread is rows under its line')
-    local folded = hrows(rdraw.FOLDED)
+    expect(#hrows(true) > 3, 'a thread is rows under its line')
+    local folded = hrows(false)
     eq(
       { #folded, folded[2].meta.envelope, #folded[2].virt, folded[2].virt[1][2] },
       { 3, { 9 }, 1, (rdraw.move 'you') },
       'folded, its envelope by the number and nothing else'
     )
-    eq(active.new_state(hdoc).fold_level, rdraw.FOLDED, 'which is how a review opens')
+    eq(active.new_state(hdoc).all_open, false, 'which is how a review opens')
     -- a thread on a range: its envelope on the first line, no bracket down the others
     hdoc.threads[1].lines = { 1, 3 }
-    folded = hrows(rdraw.FOLDED)
+    folded = hrows(false)
     eq({ #folded, folded[1].meta.envelope, folded[2].virt, folded[3].virt }, { 3, { 9 }, nil, nil }, 'on a range, on its first line alone')
-    expect(hrows(0)[2].virt ~= nil, 'and open, its bracket down its lines')
+    expect(hrows(true)[2].virt ~= nil, 'and open, its bracket down its lines')
     hdoc.threads[1].lines = { 2, 2 }
     local one = {}
     for l = 1, 3 do
       one[l] = draw.row({ kind = 'code', lnum = l }):add('line ' .. l, 'SeamText')
     end
-    rdraw.splice_code_rows(one, 1, 'h.ts', hdoc, { fold_level = rdraw.FOLDED, folded = { [9] = false }, range = { 1, 3 }, width = 80 })
+    rdraw.splice_code_rows(one, 1, 'h.ts', hdoc, { folded = { [9] = false }, range = { 1, 3 }, width = 80 })
     eq({ #one > 3, one[2].meta.envelope }, { true, nil }, 'asked for, it opens under its line, and the envelope is gone')
-    st.threads_hidden = true
-    local open, mark = hrows(0), hrows(3)
-    eq({ #open, open[2].virt, #mark, mark[2].virt }, { 3, nil, 3, nil }, 'hidden, the code keeps its rows and has no mark, however the threads are folded')
-    st.threads_hidden = nil
-    expect(#hrows(0) > 3, 'and shown again they are back')
   end
 
   api.nvim_win_set_buf(0, api.nvim_create_buf(true, false))

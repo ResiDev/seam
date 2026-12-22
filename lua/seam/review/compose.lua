@@ -59,10 +59,6 @@ function M.open(opts)
   if active and not active.done then
     return
   end
-  -- a thread being written is one you want to see: `zT`'s hiding ends here, unless it is dropped
-  local S = require 'seam.state'
-  local were_hidden = S.threads_hidden
-  S.threads_hidden = nil
   local win, buf = opts.win, opts.buf
   if not (api.nvim_win_is_valid(win) and api.nvim_buf_is_valid(buf)) then
     return
@@ -258,9 +254,6 @@ function M.open(opts)
     vim.cmd 'stopinsert'
     if api.nvim_win_is_valid(win) then
       api.nvim_set_current_win(win)
-    end
-    if not (save and body ~= '') then
-      S.threads_hidden = were_hidden
     end
     if save then
       if body ~= '' then

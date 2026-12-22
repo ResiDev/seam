@@ -26,7 +26,7 @@ eq(keylist.split 'v / V then c', {}, 'no one key to press')
 local GROUPS = {
   { 'This row', { { 'l', 'open it: a folder, a file' }, { 'L H', "the next or previous file's row" }, { 'gu', 'its uses' } } },
   { 'Fold the tree', { { '-', 'close a layer everywhere' }, { 'zM zR', 'close every folder' } } },
-  { 'The tree', { { ']c [c', 'the next and previous change' }, { 'gc', 'only what changed' } } },
+  { 'The tree', { { ']c [c', 'the next and previous change' }, { 'gc', 'the changes to read' } } },
 }
 local entries = keylist.entries(GROUPS)
 local function found(q)

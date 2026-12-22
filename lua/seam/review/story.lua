@@ -290,7 +290,7 @@ function M.add_code(out, doc, sec, grp, chunk, width, whole)
   local fo = folds.opts()
   rdraw.splice_code_rows(out, first, chunk.file, doc, {
     said = list,
-    fold_level = fo.fold_level,
+    all_open = fo.all_open,
     folded = fo.folded,
     width = width,
     indent = '       ',

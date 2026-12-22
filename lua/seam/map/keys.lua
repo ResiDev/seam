@@ -73,21 +73,15 @@ function M.under_name()
   end
 end
 
--- does T act: the folder display, each signature or names only
-local function typed_display(_, d)
-  return d == 'folder'
-end
-
 --- What each of the Map's keys would do where the pane's cursor is, nil where nothing.
----@return { l: string|nil, h: 'close'|'back'|nil, za: string|nil, T: boolean, J: table|nil }
+---@return { l: string|nil, h: 'close'|'back'|nil, za: string|nil, J: table|nil }
 function M.acts()
-  local x, d = shown()
-  local out = { T = false }
+  local x = shown()
+  local out = {}
   if not x then
     return out
   end
   local m = index.model()
-  out.T = typed_display(x, d)
   local it = M.under()
   out.h = st.screen == 'tree' and st.ptype and st.ptype.pane_at and 'back' or nil
   if not it then
@@ -140,24 +134,22 @@ local function cursor_to(key)
   end
 end
 
--- every group closed; or open, as many as fit, and pressed again, or with
--- `whole`, all of them: on every row, those opened and closed by hand
--- forgotten
+-- every group closed; or open, as many as fit, and pressed again all of
+-- them: on every row, those opened and closed by hand forgotten
 ---@param all 'open'|'shut'
----@param whole boolean|nil
-local function fold_all(all, whole)
+local function fold_all(all)
   local kept = map_view.kept()
-  if all == 'open' and not whole and kept.all == 'shut' then
+  if all == 'open' and kept.all == 'shut' then
     all = nil
   end
   kept.all, kept.rows = all, {}
 end
 
-local ALL = { ['-'] = { 'shut' }, zm = { 'shut' }, zM = { 'shut' }, ['+'] = { 'open' }, zr = { 'open' }, zR = { 'open', true } }
+local ALL = { ['-'] = 'shut', ['+'] = 'open' }
 
 --- The keys that act on the Map in the pane and are something else, or
 --- nothing, on its other views.
-M.OWN = { 'l', 'h', 'T', 'J', 's', 'za', '-', '+', 'zm', 'zr', 'zM', 'zR' }
+M.OWN = { 'l', 'h', 'J', 's', 'za', '-', '+' }
 
 --- A Map key, one of `OWN`, where the pane's cursor is: true when it acted.
 ---@param k string
@@ -189,7 +181,7 @@ function M.key(k)
     if k == 's' then
       map_view.kept().by_name = not map_view.kept().by_name
     else
-      fold_all(unpack(ALL[k]))
+      fold_all(ALL[k])
     end
     require('seam.pane').redraw()
     if a.za then
@@ -205,8 +197,6 @@ function M.key(k)
   elseif k == 'l' and a.l == 'show' then
     show_in_tree(it)
     return true
-  elseif k == 'T' and a.T then
-    st.map.types = not map_view.types_on()
   elseif k == 'J' and a.J then
     local sc = require 'seam.screen_code'
     if st.screen == 'code' then
@@ -239,26 +229,20 @@ function M.hints()
   if shown() then
     vim.list_extend(out, { { '- +', 'fold all' }, 's' })
   end
-  if a.T then
-    out[#out + 1] = 'T'
-  end
   if a.J then
     out[#out + 1] = 'J'
   end
   return out
 end
 
---- What the status line adds after the view on the Map: ` · types` with
---- T on where it acts, ` · A–Z` in that order, and in the pane the name under the cursor.
+--- What the status line adds after the view on the Map: ` · A–Z` in that order, and in the pane the name under the cursor.
 ---@param inside boolean the cursor is in the pane
 ---@return string
 function M.status(inside)
-  local x, d = shown()
-  if not x then
+  if not shown() then
     return ''
   end
-  local out = (map_view.types_on() and typed_display(x, d)) and ' · types' or ''
-  out = out .. (map_view.kept().by_name and ' · A–Z' or '')
+  local out = (map_view.kept().by_name and ' · A–Z' or '')
   local name = inside and M.under_name()
   return out .. (name and ('   › ' .. name) or '')
 end

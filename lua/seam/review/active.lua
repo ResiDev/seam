@@ -39,7 +39,7 @@ function M.new_state(doc)
     sec_cursors = {},
     pane_mode = 'Explain',
     whole_file = false,
-    fold_level = require('seam.review.draw').FOLDED,
+    all_open = false,
     folded = {},
     chunk_folds = {},
     nav_stack = {},

@@ -485,36 +485,19 @@ function M.more(t)
   return #parts > 0 and table.concat(parts, ' · ') or nil
 end
 
---- How far the threads in the code are folded when a review is chosen: each its envelope by its
---- line's number and nothing else, so the code reads as code until one is asked for.
-M.FOLDED = 3
-
---- Effective fold display state for thread `t`: `'expanded' | 'compact' | 'gutter'`.
-function M.thread_state(t, fold_opts)
-  fold_opts = fold_opts or {}
-  local ov = fold_opts.folded and fold_opts.folded[t.id]
-  local lv = fold_opts.fold_level or 0
-  if ov == false then
-    return 'expanded'
-  elseif ov == true then
-    return lv >= 3 and 'gutter' or 'compact'
+--- Is thread `t` open under its code: as `za` left it, else as `zR` or `zM` left them all. When a
+--- review is chosen none is: each is its envelope by its line's number and nothing else, so the
+--- code reads as code until one is asked for.
+---@param t table
+---@param opts { folded: table<integer, boolean>|nil, all_open: boolean|nil }|nil
+---@return boolean
+function M.thread_open(t, opts)
+  local folded = opts and opts.folded and opts.folded[t.id]
+  if folded ~= nil then
+    return not folded
   end
-  if lv >= 3 then
-    return 'gutter'
-  elseif lv == 2 then
-    return 'compact'
-  elseif lv == 1 and (t.status or 'open') == 'resolved' then
-    return 'compact'
-  end
-  return 'expanded'
+  return opts ~= nil and opts.all_open == true
 end
-
-M.FOLD_LABELS = {
-  [0] = 'all open',
-  [1] = 'open only',
-  [2] = 'compact',
-  [3] = 'gutter',
-}
 
 -- Whose move a thread is, as a shape: thread.nvim's for the same three
 -- states (its `draw/labels.lua` `state`), Nerd Font first and the plain
@@ -576,8 +559,8 @@ function M.move_badge(t)
   return g .. ' ', hl, MOVE_WORD[mv]
 end
 
---- Render one inline thread bubble (expanded or 1-line compact, sits BELOW its anchored line/range).
-function M.thread_rows(t, width, indent, state)
+--- The rows of a thread open in the code, under the last of its lines.
+function M.thread_rows(t, width, indent)
   local pad = indent or '      '
   local open = (t.status or 'open') == 'open'
   local glyph, badge_hl = M.move_badge(t)
@@ -594,25 +577,8 @@ function M.thread_rows(t, width, indent, state)
   local hmeta = {
     kind = 'thread',
     thread_id = t.id,
-    compact = state == 'compact',
     at = at,
   }
-
-  if state == 'compact' then
-    local h = row(hmeta)
-    h:add(pad)
-    h:add('╰─ ', bar_hl)
-    h:add(glyph, badge_hl)
-    h:add('#' .. tostring(t.id), 'SeamLabel')
-    if lbl ~= 'note' then
-      h:add(' ' .. M.label(lbl), lbl_hl)
-    end
-    local preview = has_title and t.title or rdoc.thread_title(t)
-    local room = math.max(16, (width or 80) - h.w - 22)
-    h:add(' ' .. draw.trunc(preview, room), open and 'SeamText' or 'SeamPath')
-    h:add(('  (%s · <Tab>)'):format(draw.plural(nmsg, 'msg')), 'SeamDim')
-    return { h }
-  end
 
   local rows = {}
   local h = row(hmeta)
@@ -704,7 +670,7 @@ function M.thread_on(m)
   return m.envelope and m.envelope[1] or nil
 end
 
---- Splice the threads into code rows `out[start_idx..]`: each open or compact thread under its last
+--- Splice the threads into code rows `out[start_idx..]`: each open thread under its last
 --- line, its range's bracket `┏ ┃ ┗` left of the numbers; a folded one its envelope there, on its
 --- first line, that row's `meta.envelope` the threads it stands for; and what the review says of the lines, `opts.said`, as marks by their numbers
 --- (seam.review.said), never as rows of their own.
@@ -714,9 +680,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
   local indent = opts.indent or '      '
   require('seam.review.said').mark(out, start_idx, opts.said or {}, width)
   local by_line, ranges = {}, {}
-  -- `zT`: the code alone, no thread under a line, no mark of one
-  local hidden = require('seam.state').threads_hidden
-  if doc and not opts.skip_threads and not hidden then
+  if doc and not opts.skip_threads then
     by_line, ranges = rdoc.threads_for_file(doc, path, opts.range)
   elseif opts.highlight_range then
     ranges = { { c = { status = 'open' }, s = opts.highlight_range[1], e = opts.highlight_range[2] } }
@@ -738,7 +702,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
   local envelopes = {} -- by row: the threads folded there, and the move that asks most among them
   for _, threads in pairs(by_line) do
     for _, c in ipairs(threads) do
-      if M.thread_state(c, opts) == 'gutter' then
+      if not M.thread_open(c, opts) then
         local s, e = rdoc.thread_range(c)
         while s < math.min(e, last) and not first[s] do
           s = s + 1
@@ -766,7 +730,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
 
   local range_glyph = {}
   for _, rg in ipairs(ranges) do
-    if rg.c.id and M.thread_state(rg.c, opts) == 'gutter' then
+    if rg.c.id and not M.thread_open(rg.c, opts) then
       goto continue
     end
     local hl = (rg.c.status or 'open') == 'open' and 'SeamRangeMark' or 'SeamLabel'
@@ -803,9 +767,8 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     if lnum and by_line[lnum] then
       local drawn_any = false
       for _, c in ipairs(by_line[lnum]) do
-        local st_mode = M.thread_state(c, opts)
-        if st_mode ~= 'gutter' then
-          for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
+        if M.thread_open(c, opts) then
+          for _, cr in ipairs(M.thread_rows(c, width, indent)) do
             spliced[#spliced + 1] = cr
           end
           drawn_any = true
@@ -824,13 +787,12 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     if not placed_thread[l] then
       local added = false
       for _, c in ipairs(by_line[l]) do
-        local st_mode = M.thread_state(c, opts)
-        if st_mode ~= 'gutter' then
+        if M.thread_open(c, opts) then
           if not added then
             push_blank()
             added = true
           end
-          for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
+          for _, cr in ipairs(M.thread_rows(c, width, indent)) do
             spliced[#spliced + 1] = cr
           end
         end

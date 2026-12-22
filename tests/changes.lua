@@ -266,6 +266,36 @@ eq(lit 'storageFailed', { 8, 9 }, 'the diff on a changed function: its own lines
 eq(lit(nil), marked, 'the diff on a file: every line the range marks')
 eq(lit '', marked, "the diff under a name the file declares nothing by: the file's lines, not none")
 eq(lit 'same', marked, "the diff on a function that did not change: the file's lines")
+-- D: the added lines, the removed ones with them, off
+local cv = require 'seam.views.changed'
+st.diff, st.removed = nil, nil
+local states = {}
+for i = 1, 3 do
+  cv.toggle()
+  states[i] = { cv.on(), cv.removed(), cv.says() }
+end
+eq(states, {
+  { true, false, 'added lines', 'and removed' },
+  { true, true, 'added and removed lines', 'diff off' },
+  { false, false, '', 'diff' },
+}, 'D: what is shown, and what the next press does')
+
+-- the removed lines out: how many on the line after them, or on the last; nothing else there, as they are
+local function kinds(items)
+  return vim.tbl_map(function(it)
+    return it.kind .. (it.gone and -it.gone or '') .. (it.start and ' start' or '')
+  end, items)
+end
+local function it(kind, start)
+  return { kind = kind, start = start }
+end
+eq(
+  kinds(cv.added { it 'same', it('del', true), it 'del', it 'add', it 'same', it('del', true) }),
+  { 'same', 'add-2 start', 'same-1 start' },
+  'removed lines counted on the line after, those at the end on the last'
+)
+eq(kinds(cv.added { it('add', true), it 'add' }), { 'add start', 'add' }, 'only added lines: as they were')
+eq(kinds(cv.added { it('del', true), it 'del' }), { 'del start', 'del' }, 'all of it removed: the lines there are')
 st.diff, st.changes = nil, nil
 
 -- git asked, the answer kept from the screens until its gate lets it land

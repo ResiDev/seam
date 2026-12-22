@@ -4,6 +4,8 @@
 local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 vim.opt.runtimepath:prepend(here)
 vim.opt.runtimepath:append(vim.fn.stdpath 'data' .. '/site')
+-- what a drive ticks off as read is not read by you
+vim.env.XDG_STATE_HOME = vim.fn.tempname()
 vim.g.mapleader = ' '
 vim.o.termguicolors = true
 vim.cmd 'filetype plugin indent on'

@@ -158,6 +158,14 @@ local function toggle_goal_fold()
   screen.redraw(true, false)
 end
 
+-- `D`: the removed lines with the added ones, or how many there were alone. A review's code is
+-- always its diff, so the third state `D` has beside the tree is not one here.
+local function toggle_removed()
+  local changed = require 'seam.views.changed'
+  changed.show_removed(not changed.removed())
+  active.refresh()
+end
+
 --- The keys of the list.
 ---@param buf integer
 function M.left(buf)
@@ -191,15 +199,11 @@ function M.left(buf)
   vim.keymap.set('n', 'za', toggle_goal_fold, o(buf))
   vim.keymap.set('n', 'J', nav.enter, o(buf))
   vim.keymap.set('n', 'K', nav.up, o(buf))
-  vim.keymap.set('n', '<BS>', nav.up, o(buf))
   vim.keymap.set('n', 'L', function()
     nav.step_section(1)
   end, o(buf))
   vim.keymap.set('n', 'H', function()
     nav.step_section(-1)
-  end, o(buf))
-  vim.keymap.set('n', 'gc', function()
-    nav.threads_tab()
   end, o(buf))
   vim.keymap.set('n', 'gb', nav.back, o(buf))
   vim.keymap.set('n', 'f', nav.cycle_filter, o(buf))
@@ -266,29 +270,14 @@ function M.left(buf)
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
   vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
-  vim.keymap.set('n', 'zm', function()
-    folds.step_level(1)
-  end, o(buf))
-  vim.keymap.set('n', 'zr', function()
-    folds.step_level(-1)
-  end, o(buf))
+  vim.keymap.set('n', 'D', toggle_removed, o(buf))
   vim.keymap.set('n', 'zM', function()
-    folds.set_level(3)
+    folds.all_threads(false)
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
-    folds.set_level(0)
-  end, o(buf))
-  vim.keymap.set('n', 'zC', function()
-    folds.all_chunks(true)
-  end, o(buf))
-  vim.keymap.set('n', 'zO', function()
-    folds.all_chunks(false)
+    folds.all_threads(true)
   end, o(buf))
   vim.keymap.set('n', 'zn', said.toggle, o(buf))
-  vim.keymap.set('n', 'zT', folds.toggle_threads, o(buf))
-  for _, k in ipairs { '<C-d>', '<C-u>', '<C-e>', '<C-y>' } do
-    vim.keymap.set('n', k, scroll_pane(k), o(buf))
-  end
   vim.keymap.set('n', '<M-j>', scroll_pane '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', scroll_pane '<C-u>', o(buf))
   vim.keymap.set('n', 'gh', function()
@@ -316,7 +305,6 @@ function M.pane(buf)
       end
     end, o(buf))
   end
-  vim.keymap.set('n', '<BS>', nav.up, o(buf))
   vim.keymap.set('n', 'K', nav.up, o(buf))
   vim.keymap.set('n', 'J', nav.enter_from_pane, o(buf))
   vim.keymap.set('n', '<CR>', nav.enter_from_pane, o(buf))
@@ -336,10 +324,6 @@ function M.pane(buf)
     if th then
       nav.threads_tab(th.id)
     end
-  end, o(buf))
-  vim.keymap.set('n', 'gc', function()
-    local th = inline.target_at(st.rwin.pane, st.rbuf.pane)
-    nav.threads_tab(th and th.id or nil)
   end, o(buf))
   vim.keymap.set('n', 'gb', nav.back, o(buf))
   vim.keymap.set('n', 'gp', function()
@@ -389,35 +373,17 @@ function M.pane(buf)
   end, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
   vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
+  vim.keymap.set('n', 'D', toggle_removed, o(buf))
   vim.keymap.set('n', 'za', function()
     folds.toggle_at(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
-  vim.keymap.set('n', 'zc', function()
-    folds.set_at(st.rwin.pane, st.rbuf.pane, true)
-  end, o(buf))
-  vim.keymap.set('n', 'zo', function()
-    folds.set_at(st.rwin.pane, st.rbuf.pane, false)
-  end, o(buf))
-  vim.keymap.set('n', 'zm', function()
-    folds.step_level(1)
-  end, o(buf))
-  vim.keymap.set('n', 'zr', function()
-    folds.step_level(-1)
-  end, o(buf))
   vim.keymap.set('n', 'zM', function()
-    folds.set_level(3)
+    folds.all_threads(false)
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
-    folds.set_level(0)
-  end, o(buf))
-  vim.keymap.set('n', 'zC', function()
-    folds.all_chunks(true)
-  end, o(buf))
-  vim.keymap.set('n', 'zO', function()
-    folds.all_chunks(false)
+    folds.all_threads(true)
   end, o(buf))
   vim.keymap.set('n', 'zn', said.toggle, o(buf))
-  vim.keymap.set('n', 'zT', folds.toggle_threads, o(buf))
   vim.keymap.set('n', ']n', function()
     beside.step(1)
   end, o(buf))
@@ -491,12 +457,11 @@ function M.all_keys()
           { 'e / d', 'inline edit / delete your own message (deleted text -> " register)' },
           { 'a', 'accept (resolve) or reopen thread' },
           { 't', 'pick thread label (b/f/d/q/e/s/n)' },
-          { 'za / zc / zo / <Tab>', "toggle / collapse / expand the chunk or thread under the cursor; a thread's place to look, its code here" },
+          { 'za / <Tab>', "open or fold the chunk or thread under the cursor; a thread's place to look, its code here" },
           { '<S-Tab>', 'toggle fold all / expand all chunks in current thread or section' },
-          { 'zR / zM / zC / zO', 'expand / collapse all chunks or inline threads' },
-          { 'zm / zr', 'step inline thread fold level' },
+          { 'zR / zM', 'every thread open under its code, or folded to its envelope' },
+          { 'D', 'the removed lines with the added ones, or how many there were' },
           { 'zn', "the review's marks by the line numbers hidden, or shown again" },
-          { 'zT', 'every thread under the lines of code hidden, or shown again' },
         },
       },
       {
@@ -511,7 +476,7 @@ function M.all_keys()
           { '<M-j> <M-k>', 'scroll the pane beside the thread, the cursor staying in it' },
           { 'J / <CR>', 'on a step or data named in words: the list on it (gb back)' },
           { 'J / <CR>', 'a place to look or a line of code: seam Code on it (K returns); a folded chunk opened; a thread full-screen' },
-          { '2 / 3 / gc', 'switch to Changes / Threads tab' },
+          { '2 / 3', 'switch to Changes / Threads tab' },
           { 'W', 'chunk vs whole file' },
           { '<Esc> / K', 'back to left pane / previous view' },
         },
@@ -551,19 +516,19 @@ function M.all_keys()
           { 'J', "a step, file or chunk: seam Code on it (K returns); data: its type's declaration; a group: on its first; a section: its Groups & Chunks" },
           { '<Tab> / W', "a step's Explain, its Diff, Types, Map · only its code or its whole file" },
           { '} {', 'next / previous group or section' },
-          { '3 / gc', 'switch to Threads tab' },
+          { '3', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
           { 'za', 'fold the section the row is in to one line, or open it' },
           { 'gr', 'the reviews: choose or clear the active one' },
           { 's', "a group's explanation: on its own row hidden or shown again, on a file or chunk shown or hidden" },
-          { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
+          { 'zn / zR / zM', 'the marks by the line numbers hidden or shown · every thread open or folded' },
           { ']t [t', 'jump to next / previous row with open threads' },
         },
       },
       {
         'Pane & Seam',
         {
-          { '<C-d> <C-u> <M-j> <M-k>', 'scroll the right pane' },
+          { '<M-j> <M-k>', 'scroll the right pane' },
           { '1 / gh', 'switch to seam Tree screen (gb returns here); in the pane gh is left to your own keys' },
           { 'gf', 'open file in your code tab' },
           { 'q', 'close seam' },
@@ -579,12 +544,12 @@ function M.all_keys()
         { '} {', 'jump to next / previous group' },
         { 'l', 'enter right pane to start/reply to inline threads on any line or range' },
         { 'J / <CR>', 'open seam Code screen on this chunk (K returns here)' },
-        { 'K / <BS>', 'back to Changes tab' },
+        { 'K', 'back to Changes tab' },
         { 'L H', 'next / previous section' },
         { '<Tab>', 'cycle right pane: Explain · Types · Map' },
-        { 'gc / 3', 'switch to Threads tab' },
+        { '3', 'switch to Threads tab' },
         { 's', "on a group's row its words hidden or shown · on a member's, the group's words over it" },
-        { 'zn / zm / zr', 'the marks by the line numbers hidden or shown · fold threads' },
+        { 'zn / zR / zM', 'the marks by the line numbers hidden or shown · every thread open or folded' },
         { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
     },
@@ -660,18 +625,15 @@ function M.status()
     end
     local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
     local loc = anchor and anchor.file and (rdoc.basename(anchor.file) .. (anchor.lines and (':' .. anchor.lines[1]) or '')) or 'prose'
-    local fl = rdraw.FOLD_LABELS[b.fold_level or 0] or ''
-    local left = ('pane · %s'):format(loc) .. (b.fold_level and b.fold_level ~= rdraw.FOLDED and ('  [threads %s]'):format(fl) or '')
+    local left = ('pane · %s'):format(loc)
     local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
     if #said.stops(st.rbuf.pane) > 0 then
       table.insert(g2, 1, { ']n [n', 'note' })
     elseif b.marks_off then
       table.insert(g2, 1, { 'zn', 'notes' })
     end
-    if st.threads_hidden then
-      table.insert(g2, 1, { 'zT', 'threads hidden' })
-    end
     table.insert(g2, 1, { 's', 'explain' })
+    table.insert(g2, 2, { 'D', require('seam.views.changed').removed() and 'added only' or 'and removed' })
     if draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(st.rwin.pane)[1]).envelope then
       table.insert(g2, 1, { 'za', 'thread' })
     end
@@ -723,7 +685,7 @@ function M.status()
   local left = ('section %d/%d · %s'):format(b.sec_idx, #b.doc.sections, trunc(where, 30))
   return hints.status(left, {
     { { 'l', 'pane' }, { 'J', 'code' }, { 'K', 'changes' }, { 'L H', 'section' } },
-    { { '<Tab>', 'view' }, { '3', 'threads' }, { 'zm/zr', 'fold' } },
+    { { '<Tab>', 'view' }, { '3', 'threads' } },
     { { 'gh', 'tree' }, { '?', 'keys' }, 'q' },
   }, 0)
 end

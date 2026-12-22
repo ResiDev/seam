@@ -1,10 +1,12 @@
 -- The Map view: two displays on every kind of row, folder and type, each
--- what the row calls above, the row, its callers below (seam.map.flow),
--- drawn from the call graph and the types; folder with T off today's both
--- ways, names only (seam.map.both); and on a function, a file or a folder
--- a third, library: each library it takes from above, its names, where. Each row's groups opened and closed by
--- hand, all of them open or closed, their order and T kept in st.map; the keys that act on it, l T J, and what is under the cursor
--- (seam.map.keys); the name under the cursor told at the foot (seam.foot).
+-- what the row calls above, the row, its callers below, drawn from the call
+-- graph and the types: folder names only, both ways side by side
+-- (seam.map.both), type each with its signature (seam.map.flow); and on a
+-- function, a file or a folder a third, library: each library it takes from
+-- above, its names, where. Each row's groups opened and closed by hand, all
+-- of them open or closed, and their order kept in st.map; the keys that act
+-- on it, and what is under the cursor (seam.map.keys); the name under the
+-- cursor told at the foot (seam.foot).
 local api = vim.api
 local data = require 'seam.map.data'
 local draw = require 'seam.draw'
@@ -61,9 +63,9 @@ end
 --- What the Map keeps for the session: each row's groups; `types`, T;
 --- `all`, every group open or closed on every row, nil as many open as
 --- fit; `by_name`, the groups A to Z, not the most names first.
----@return { rows: table<string, table>, types: boolean, all: 'open'|'shut'|nil, by_name: boolean|nil }
+---@return { rows: table<string, table>, all: 'open'|'shut'|nil, by_name: boolean|nil }
 function M.kept()
-  st.map = st.map or { rows = {}, types = false }
+  st.map = st.map or { rows = {} }
   return st.map
 end
 
@@ -85,13 +87,6 @@ local function budget(ctx)
     return nil
   end
   return ctx.height - math.ceil(ctx.height * require('seam.foot').SHARE)
-end
-
---- Is T on: the folder display with each signature, or names only, as it
---- opens?
----@return boolean
-function M.types_on()
-  return st.map ~= nil and st.map.types == true
 end
 
 ---------------------------------------------------------------- facts
@@ -324,8 +319,10 @@ local NAMES = 3
 
 --- folder and type: the row's calls above, gathered under a folder or the
 --- type each gives, the row, its callers below gathered the same way.
-local function flow_display(x, m, ctx, C, by, top, bottom, centre_name, bare)
+local function flow_display(x, m, ctx, C, by, top, bottom, centre_name)
   local flow = require 'seam.map.flow'
+  -- by folder it is the names alone
+  local bare = by == 'folder'
   local s = M.state(x)
   local home = home_of(x, m)
   local fn = x.kind == 'fn'
@@ -650,12 +647,12 @@ function M.draw(out, x, m, display, ctx)
     label = x.kind == 'dir' and dir_label(x) or data.short(m, x.path, x.path)
   end
   local rows
-  if display == 'folder' and not M.types_on() then
+  if display == 'folder' then
     local hl = x.kind == 'fn' and 'SeamMapFnBold' or x.kind == 'type' and 'SeamTypeBold' or 'SeamBold'
-    rows = names_display(x, m, ctx, top, bottom, { { label, hl } }) or flow_display(x, m, ctx, nil, 'folder', top, bottom, label, true)
+    rows = names_display(x, m, ctx, top, bottom, { { label, hl } }) or flow_display(x, m, ctx, nil, 'folder', top, bottom, label)
   else
     local C = types_view.context(m, ctx, x.kind == 'dir' and dir_of(x) or x.path)
-    rows = flow_display(x, m, ctx, C, display == 'type' and 'type' or 'folder', top, bottom, label)
+    rows = flow_display(x, m, ctx, C, 'type', top, bottom, label)
   end
   vim.list_extend(out, rows)
   for _ = 1, require('seam.foot').MAX do

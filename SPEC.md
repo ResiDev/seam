@@ -95,9 +95,9 @@ raf's `Readonly<{…}>` aliases, so it gives the shape, never the name.
 
 Every row in the tree, and every name in the code, has the same views on the
 right. Two are tabs, **Code** and **Types**, what you read most; `<Tab>`
-flips between them. The **Map** is aside, on `gm`, the same on the tree,
-the code screen and in the pane; the same key again, or `<Tab>`, goes back
-to the tab you were on. The one chosen stays as the cursor moves. What changed is not a
+flips between them. The **Map** and **Tests** are tabs beside the tree; on
+the code screen the Map is what the pane shows of the code on the left, so
+`J` on a name is the way to its Map. The one chosen stays as the cursor moves. What changed is not a
 view: `D` turns the diff on in Code and Types (What changed, below).
 
 | View | A folder | A file | A function | A type |
@@ -119,12 +119,10 @@ view: `D` turns the diff on in Code and Types (What changed, below).
   others aside** (decided 2026-11-01). Beside the tree the head has all the
   tabs the row has, Code, Types and Map, the one shown
   lit (`design/mocks/keys-tree-a.png`, its Changed tab now the diff on `D`);
-  `<Tab>` `<S-Tab>` step through them, and `gm` goes straight to the Map
-  and back. On the code screen, where the code is read, the head has the two
+  `<Tab>` steps through them. On the code screen, where the code is read, the head has the two
   tabs, Code and Types, the one shown lit (`design/mocks/tabs-aside.png`). An aside view shown
   is named after them, lit, a gap between, and the two tabs both dim; its
-  display after it. The status line's pane group has `gm` there
-  only where the row has the Map; beside the tree it is left to `?`. A row with neither Code nor Types shows the
+  display after it. A row with neither Code nor Types shows the
   first aside view it has, named in the head; every row has one or the
   other (a folder has Types, a row gone has Code), so this is a fallback.
 - **The pane never says the left over again.** On the code screen, the
@@ -201,9 +199,8 @@ Decided 2026-10-31, from the mocks `design/mocks/types-view-*.png`:
   - Built from, as signature lines of what it calls, in the order it calls
     them, then the types it names (`design/mocks/built-from-c.png`).
   - Tests sort after the rest in every display.
-- **Scroll the pane from the left.** With the cursor in the tree, `<C-d>`
-  and `<C-u>` scroll the pane half a screen, `<C-e>` and `<C-y>` a line, as
-  they scroll a window in Vim and a preview in Telescope. In the pane they
+- **Scroll the pane from the left.** With the cursor in the tree, `<M-j>`
+  and `<M-k>` scroll the pane half a screen. In the pane they
   scroll the pane as usual. Every screen with a pane does the same.
 - **A value's type follows its name, dim, upright** (`design/mocks/code-types-a.png`).
   An arrow function gets its return after its parameters. Nothing is added
@@ -501,26 +498,17 @@ seam in its worktree, and pick its start with `f`. Then:
   before them. With the tree's counts on (`#`) they sit
   before those, the tree that much wider
   (`design/mocks/changed-lines.png`, added 2026-11-30).
-- **`gc` keeps only what changed** in the tree: the changed rows and the
-  folders and files above them, every one of those open whatever the tree
-  had open, so each changed function is a row at once (a changed type or
-  value when `t` `v` list them); one closed there stays closed. The tree
-  keeps its own folds for when `gc` is off again, the cursor then on the row
-  it was on, its folders opened (`design/mocks/changed-lines-only.png`; it
-  was `changed-signs-only.png`, the rows as the tree had them open). It works
-  on the tree whatever view is shown.
-  When the changed rows are more than the window holds it opens as many
-  layers of them as fit: a range fifty commits back is its folders, not
-  two thousand rows. `+` opens the next layer, `zR` all of it.
-- **`gC` picks where the range starts** without the filter, and shows only
-  what changed since, at once. The range ends at the working tree, so a
-  branch only says where it was left, its merge base with HEAD: the list has
-  a row for each such commit, not for each branch, and opens to the commits
-  since. On synapse 59 refs are 8 rows. They go by the last commit made in
-  the branch, not by where it was left: the one worked on last is on top.
-  `/` finds a branch, a tag or a commit by name.
-- **`gx` lists the range to read** (a trial, 2026-12-22): every file git
-  names, once, in the tree's place, with the diff on and Code in the pane.
+- **`gc` is the one key to the changes** (decided 2026-12-22; it was `gc`,
+  only the changed rows of the tree, `gx`, the list, and `gC`, since when).
+  Every file git names, once, in the tree's place, with the added lines on
+  and Code in the pane; `gc` again is the tree as it was, the cursor on the
+  file read last. `s` shows the same files in their folders and back, the
+  choice kept for the session: as many layers open as the window holds, so a
+  range fifty commits back is its folders, not two thousand rows. Since when
+  is `F` `f`: the range ends at the working tree, so a branch only says
+  where it was left, its merge base with HEAD, and the list has a row for
+  each such commit, not for each branch, opening to the commits since. They
+  go by the last commit made in the branch, the one worked on last on top.
   Its parts, in order: code, tests, not TypeScript, written by a tool (lock
   files, `*.gen.ts`, `_generated/`), only comments or blank lines. In a part
   the first is the one with the most lines of code changed times one more
@@ -530,8 +518,7 @@ seam in its worktree, and pick its start with `f`. Then:
   hides, and the bar counts that. `x` ticks a file as read, kept in
   `stdpath('state')/seam/read/`, one file a repo, by its path, git's blob at
   the range's start and a hash of its text now, so a file changed since is
-  to be read again; ticks go after 90 days. `n` goes down the pane, then on
-  to the next file not read. On a long range the list is worked out in
+  to be read again; ticks go after 90 days. On a long range the list is worked out in
   pieces of 60 ms, the bar saying how far it is.
 - **The Tests tab** (a trial, 2026-12-22) says what tests a function: the
   tests by their titles that call it, or that call a helper of their own file
@@ -554,10 +541,14 @@ seam in its worktree, and pick its start with `f`. Then:
   the diff shown. Your gitsigns keys.
 - **The diff is a toggle, `D`, not a view** (decided 2026-11-01,
   `design/mocks/diff-code.png`, `diff-types.png`; it was the Changed tab).
-  Off when seam opens; on or off for the whole session, for both sides at
-  once: the code screen's left, its code and its types, and the pane's
-  Code and Types, beside the tree too. The status line starts `diff on`
-  while it is. It diffs the filter's range. A row or file the range left
+  Off when seam opens; then, a press each, the added lines, the removed
+  ones with them, off again (2026-12-22: removed code between the lines
+  stops the reading, and most reading is of what is there now). In the added
+  lines a line's end says how many were removed there, `−4`, no words are
+  lit, there being nothing beside them to compare, and a file all new is on
+  no green. It holds for the whole session, for both sides at once: the code screen's left, its code and its types, and the pane's
+  Code and Types, beside the tree too. The status line starts `added
+  lines` or `added and removed lines` while it is. It diffs the filter's range. A row or file the range left
   alone shows as it is.
 - **Code with the diff is CodeDiff's inline diff,** drawn into the pane:
   codediff.nvim's `compute_diff`, which works on any lines. Without
@@ -575,8 +566,7 @@ seam in its worktree, and pick its start with `f`. Then:
   folders with no open folder in them, then the ones those are in; `+`
   opens every closed folder shown, one level a press, then the files.
   Every press shows, wherever the tree was, and the row under the cursor
-  keeps its line in the window. `zM` `zR` do it all at once, `zC` `zO` for
-  one row and all under it.
+  keeps its line in the window. `zM` `zR` do it all at once.
 - **On a function or type,** Code with the diff is its lines alone; on a
   file, the file; on a folder, its changed files one after another, all of them; on a
   row gone, its lines as they were, all removed, diff or not (a row gone
@@ -1127,17 +1117,15 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `gs` | the code, or its types, on the code screen |
 | `+` `-` | open and close the type under the cursor, one level a press |
 | `>` `<` | a level more or less, in the Map |
-| `T` | names only, as it opens, or each signature, in the Map by folder |
-| `n` `N` | the next and previous import in the code |
+| `D` | the added lines, the removed ones with them, or no diff |
 | `]c` `[c` | the next and previous change |
-| `gc` | only what changed in the tree, and back |
-| `gx` | the changed files as a list to read, most changed and used first, and back |
+| `gc` | the changes to read, as a list or (`s`) in their folders, and back |
 | `x` | in the tree, the changed file read or not |
 | `s` | the tree's order: by folder, or every name in one list, most used or built from most first |
 | `#` | the tree's counts, used by and built from, on or off |
 | `/` | search the names |
 | `F` | the filter: the range of changes and the rules |
-| `<C-d>` `<C-u>` `<C-e>` `<C-y>` | scroll the pane from the tree |
+| `<M-j>` `<M-k>` | scroll the pane from the left |
 | `gf` `gd` | that place in your own code |
 | `R` | ask again |
 | `q` | close |
@@ -1145,6 +1133,13 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 Gone from today's keys: `b` `u` (Built from and Used by are views), `c` `C`
 `t` (the tree and the Types view hold them), `d` `D` (the filter does that),
 `v` (`<C-Tab>`), `~` (Used by is a view), `O` `H` (`>` `<` in the Map).
+
+Gone 2026-12-22, there being too many to hold: `gm` (the Map is a tab), `T`
+(the Map's type display has the signatures), `gx` `gC` (`gc`), `n` in the
+tree (`Alt-j`, then `x`), `n` `N` in the code (`]c`, or `J` on a name), `zT`
+(threads are envelopes until opened), `zm` `zr` `zc` `zo` `zC` `zO` `=`
+(`-` `+` `za` `zM` `zR`), `<BS>` (`K`), `<C-d>` `<C-u>` `<C-e>` `<C-y>` on
+the left (`Alt-j` `Alt-k`), `gc` in a review (`3`).
 
 - **Into the pane and back** are Vim's own window keys; seam maps none, so
   the user's own (`gl` `gh`) work. `<Esc>` in the pane goes back to the tree
@@ -1519,7 +1514,7 @@ lua/seam/
   codetypes.lua     the types the code does not write: after a value's name, after a function's parameters; the code's types display
   pane.lua          the pane beside the tree and the code: drawing it, its keys, the foot following its cursor
   foot.lua          the foot: the name under the pane's cursor in full, beside the tree only, in every view; a function's signature and the line that calls it, a type's declaration as written, flat or in full (`=`), a package's type once looked up, a value's type the server says
-  screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K n N, a walk's stop
+  screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K, a walk's stop
   walk.lua          a walk on the code screen: the places L H step through, which it is on, its head, starting one with gu
   uses.lua          where a function, a value or a type is used, as a walk's stops, from the index alone
   views/uses.lua    the Uses view: a walk's uses by folder and file, the one shown lit

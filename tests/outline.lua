@@ -533,10 +533,6 @@ do
   eq(open(), { 'd:pa', 'd:pb' }, '+ again: the top folders')
 
   eq({ press 'zR', open() }, { 'redraw', files }, 'zR: all of it at once')
-  eq({ press('zC', 'd:pa'), open() }, { 'redraw', { 'd:pb', 'f:pb/c.ts' } }, "zC: the row's folder and all under it")
-  fo.open['d:pa'] = true
-  eq(open(), { 'd:pa', 'd:pb', 'f:pb/c.ts' }, 'what is under it is closed too')
-  eq({ press('zO', subk), open() }, { 'redraw', { 'd:pa', subk, 'f:pa/src/sub/d.ts', 'd:pb', 'f:pb/c.ts' } }, 'zO: the row and all under it, no more')
   eq({ press 'zM', open() }, { 'redraw', {} }, 'zM: everything closed')
 
   -- a file open in a folder closed over it is closed with the files

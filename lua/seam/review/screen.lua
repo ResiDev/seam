@@ -102,7 +102,7 @@ function M.update_pane(keep_view)
     item.key,
     b.pane_mode,
     tostring(b.whole_file),
-    tostring(b.fold_level or 0),
+    tostring(b.all_open),
     tostring(b.marks_off),
     tostring(b.told_n or 0),
     tostring(b.rev or 0),

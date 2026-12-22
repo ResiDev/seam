@@ -263,7 +263,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     end
     rdraw.splice_code_rows(out, start_idx, chunk.file, doc, {
       said = list,
-      fold_level = fo.fold_level,
+      all_open = fo.all_open,
       folded = fo.folded,
       skip_threads = opts.skip_threads,
       highlight_range = opts.highlight_range,
@@ -548,8 +548,8 @@ end
 
 local function add_fold_hints(t)
   local fo = folds.opts()
-  if fo.fold_level ~= rdraw.FOLDED then
-    t:add('   ·   threads: ', 'SeamLabel'):add(rdraw.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
+  if fo.all_open then
+    t:add('   ·   threads open (zM)', 'SeamRange')
   end
   if st.review and st.review.marks_off then
     t:add('   ·   notes hidden (zn)', 'SeamRange')

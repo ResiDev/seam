@@ -189,23 +189,8 @@ function M.step(d, display)
   end
 end
 
--- the views aside and their keys
-M.ASIDE = { gm = 'Map' }
-M.ASIDE_KEYS = { 'gm' }
-
---- `gm`: the view aside on the key in the pane, or back.
----@param k string
----@return fun()
-function M.aside(k)
-  return function()
-    local x = M.subject()
-    if views.aside(x, st.view, M.ASIDE[k]) then
-      shown_again(x)
-    end
-  end
-end
-
---- `D`: the diff on or off, for the session, both sides drawn again.
+--- `D`: the diff's added lines, the removed ones with them, or off, for the session, both
+--- sides drawn again.
 function M.toggle_diff()
   require('seam.views.changed').toggle()
   local why = st.diff and M.diff_empty()
@@ -236,20 +221,13 @@ function M.can_diff()
   return st.diff == true or require('seam.changes').any()
 end
 
---- The keys for the pane's views where they act on `x`: `<Tab>`, `gm`
---- where the row has the Map on the code screen (beside the tree
---- they are tabs, the keys in `?`), `o` with more than one display.
+--- The keys for the pane's views where they act on `x`: `<Tab>`, and `o` with more than one display.
 ---@param x seam.ORow|nil
 ---@return string[]
 function M.view_hints(x)
   local out = {}
   if views.can_step(x, st.view) then
     out[#out + 1] = '<Tab>'
-  end
-  for _, k in ipairs(st.screen == 'code' and M.ASIDE_KEYS or {}) do
-    if views.has(x, M.ASIDE[k]) then
-      out[#out + 1] = k
-    end
   end
   local v = views.shown(x, st.view)
   if v and #views.displays(v, x) > 1 then
@@ -288,7 +266,7 @@ function M.said(left)
     return left
   end
   local why = M.diff_empty()
-  return 'diff on' .. (why and (' · ' .. why) or '') .. '   ' .. left
+  return require('seam.views.changed').says() .. (why and (' · ' .. why) or '') .. '   ' .. left
 end
 
 --- Scroll the pane from the left, as the key scrolls a window.
@@ -449,9 +427,8 @@ function M.all_keys(back)
     { '=', 'the type at the foot as written, flat, or in full; the choice stays' },
     { ']c [c', 'the next and previous change, with the diff on' },
     { '<Tab>', st.screen == 'code' and 'Code or Types; from a view aside, back' or 'the next tab' },
-    { 'gm', 'the Map, and back' },
     { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
-    { 'D', 'the diff on or off, both sides, for the session' },
+    { 'D', 'the diff: the added lines, the removed ones with them, or off; both sides, for the session' },
     { 'gu', 'walk the uses of what the pane is on, as from the left' },
   }
   if require('seam.walk').listed() then
@@ -460,7 +437,8 @@ function M.all_keys(back)
   if active.doc() then
     own[#own + 1] = { ']n [n', 'the next / previous line the review says something of, its note beside it' }
     own[#own + 1] = { 'zn', "the review's marks by the line numbers hidden, or shown again" }
-    own[#own + 1] = { 'zT', "the review's threads under the lines of code hidden, or shown again" }
+    own[#own + 1] = { 'za', 'a thread, its envelope by the line, open under its code or folded' }
+    own[#own + 1] = { 'zR zM', 'every thread open, or folded' }
   end
   return {
     { 'The pane', own },
@@ -471,9 +449,8 @@ function M.all_keys(back)
         { 'h', "on a group's head, close it; on a type l showed, back" },
         { 'za', 'close the group the cursor is in, or open it' },
         { '-', 'close them all' },
-        { '+', 'open them, as many as fit; again, or zR, all of them' },
+        { '+', 'open them, as many as fit; again, all of them' },
         { 's', 'the order: most first, or A to Z' },
-        { 'T', 'folder: names only, or each signature; the choice stays' },
         { 'J', 'the code screen on the name under the cursor' },
       },
     },
@@ -495,13 +472,10 @@ local function o(buf)
   return { buffer = buf, nowait = true, silent = true }
 end
 
---- `gm`, `D` and `o` in `buf`, the same on every screen. `o` is `<S-Tab>`
+--- `D` and `o` in `buf`, the same on every screen. `o` is `<S-Tab>`
 --- on a plain key: some terminals keep `<S-Tab>` for themselves.
 ---@param buf integer
 function M.view_keys(buf)
-  for _, k in ipairs(M.ASIDE_KEYS) do
-    vim.keymap.set('n', k, M.aside(k), o(buf))
-  end
   vim.keymap.set('n', 'D', M.toggle_diff, o(buf))
   vim.keymap.set('n', 'o', M.step(1, true), o(buf))
 end
@@ -574,10 +548,6 @@ function M.keys(buf)
         folds.toggle_at(w.pane, st.obuf.pane, pane_file())
       end
     end),
-    zm = threads(folds.step_level, 1),
-    zr = threads(folds.step_level, -1),
-    zM = threads(folds.set_level, 3),
-    zR = threads(folds.set_level, 0),
   }
   for _, k in ipairs(mk.OWN) do
     vim.keymap.set('n', k, function()
@@ -727,9 +697,8 @@ function M.keys(buf)
     inline.pick_label(c.id)
   end, o(buf))
   vim.keymap.set('n', 'zn', require('seam.review.said').toggle, o(buf))
-  vim.keymap.set('n', 'zT', function()
-    require('seam.review.folds').toggle_threads()
-  end, o(buf))
+  vim.keymap.set('n', 'zM', threads(folds.all_threads, false), o(buf))
+  vim.keymap.set('n', 'zR', threads(folds.all_threads, true), o(buf))
   for _, k in ipairs { { ']n', 1 }, { '[n', -1 } } do
     vim.keymap.set('n', k[1], function()
       require('seam.review.beside').step(k[2])

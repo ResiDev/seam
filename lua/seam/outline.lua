@@ -19,9 +19,10 @@ end
 ---@class seam.Outline
 ---@field order 'tree'|'used'|'calls'|'read' 'read' the reading list, whose rows are seam.reading's
 ---@field open table<string, boolean> a row's key -> opened (true) or closed (false); nil is its default
----@field only_changed boolean|nil `gc`: only the rows the range changed, their folders and files open until closed
----@field open_tree table<string, boolean>|nil while `gc` is on, the tree's own `open`, put back when it is off
----@field opened (fun(it: table): boolean|nil)|nil while `gc` is on: is a folder or file (a tree.walk item) open until closed? nil, as the tree has it
+---@field only_changed boolean|nil `gc` in folders: only the rows the range changed, their folders and files open until closed
+---@field folders boolean|nil `s` while the changes are read: the files in their folders, not the list; kept for the session
+---@field before table|nil while the changes are read (`gc`): the tree, the diff and the pane's tab as they were, and `from`, the range's start it was drawn for
+---@field opened (fun(it: table): boolean|nil)|nil with `only_changed`: is a folder or file (a tree.walk item) open until closed? nil, as the tree has it
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
 ---@field covered boolean|nil `C`: each row the chosen review's Changes cover ends with the sections that do, `§1·3`
@@ -704,15 +705,14 @@ end
 --- then the folders with no open folder in them, then the ones those are
 --- in, up to the top; `+` opens the outermost, every folder shown closed,
 --- then, once no folder is, every file. All at once: `zM` closes every
---- folder and file, `zR` opens them; `zC` `zO` the same for the row alone
---- and what is under it. No key here opens a function's calls, which have
+--- folder and file, `zR` opens them. No key here opens a function's calls, which have
 --- no end: `l` does. The cursor stays on its row, or goes to the nearest
 --- above it still shown. Nil when there was nothing to do.
 ---@param m table
 ---@param o seam.Outline
 ---@param rows seam.ORow[]
 ---@param i integer
----@param k '-'|'+'|'zM'|'zR'|'zC'|'zO'
+---@param k '-'|'+'|'zM'|'zR'
 ---@return 'redraw'|nil
 function M.fold(m, o, rows, i, k)
   local row = rows[i]
@@ -736,30 +736,16 @@ function M.fold(m, o, rows, i, k)
       end
     end
   else
-    local to = k == 'zR' or k == 'zO'
-    local under = (k == 'zC' or k == 'zO') and row
-    -- with only what changed shown, only that is opened
-    local function takes(it)
-      if under then
-        local full = under.kind == 'dir' and M.full(under.item) or under.path
-        if it.path ~= under.path and it.path:sub(1, #full + 1) ~= full .. '/' then
-          return false
-        end
-      end
-      return not to or not o.opened or o.opened(it) == true
-    end
-    if o.order == 'tree' and not (under and under.kind ~= 'dir' and under.kind ~= 'file') then
-      for _, it in ipairs(walk(m)) do
-        if takes(it) then
-          o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
-        end
+    local to = k == 'zR'
+    for _, it in ipairs(o.order == 'tree' and walk(m) or {}) do
+      -- with only what changed shown, only that is opened
+      if not to or not o.opened or o.opened(it) == true then
+        o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
       end
     end
-    if not to then
-      for _, r in ipairs(rows) do
-        if r.kind == 'fn' and r.open and (not under or r.key:sub(1, #under.key) == under.key) then
-          o.open[r.key] = false
-        end
+    for _, r in ipairs(to and {} or rows) do
+      if r.kind == 'fn' and r.open then
+        o.open[r.key] = false
       end
     end
   end

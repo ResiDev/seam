@@ -1,5 +1,4 @@
--- Choosing where the range of changes starts, `gC` on the tree and `f` in the
--- filter: a float with a row a place other branches were left at, the last worked
+-- Choosing where the range of changes starts, `f` in the filter: a float with a row a place other branches were left at, the last worked
 -- on first, opening to the commits made here since. With the cursor on one of those,
 -- the ones before it, which the range does not hold, are dim. `/` types one by name.
 local api = vim.api
@@ -391,7 +390,7 @@ function M.open(root, range, done, closed)
   map('<Left>', shut)
   map('-', shut_all)
   map('/', type_one)
-  for _, k in ipairs { 'q', '<Esc>', 'gC' } do
+  for _, k in ipairs { 'q', '<Esc>' } do
     map(k, M.close)
   end
   api.nvim_create_autocmd('CursorMoved', { buffer = p.buf, callback = dim })

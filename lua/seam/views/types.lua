@@ -291,7 +291,7 @@ local function columns(C, fs, max)
     pw = math.max(pw, width(f.takes))
     -- with the diff on, room for what it took too
     local d = C.diff and require('seam.views.changed').fn_state(f.node)
-    local was = d and d.state == 'signature' and require('seam.views.changed').was_sig(f.node, d)
+    local was = d and d.state == 'signature' and st.removed and require('seam.views.changed').was_sig(f.node, d)
     if was then
       pw = math.max(pw, width(tv.takes(was)))
     end
@@ -310,7 +310,8 @@ local function fn_rows(out, C, f, cols, kept, top)
   local open, parts, close = tv.opened(f.sig)
   -- with the diff on, a sign column: its line as it was over it when its signature changed, + new or changed
   local d = C.diff and require('seam.views.changed').fn_state(node)
-  if d and d.state == 'signature' then
+  local was = d and d.state == 'signature' and st.removed
+  if d and was then
     out[#out + 1] = require('seam.views.changed').was_row(node, d, f.gives, cols)
   end
   local r = row { at = { path = node.path, line = math.max(1, node.line), name = node.name } }
@@ -319,7 +320,7 @@ local function fn_rows(out, C, f, cols, kept, top)
   if C.diff then
     r:add(d and '+' or ' ', d and 'SeamSignAdd' or nil)
     r.bg = d and 'SeamDiffAdd' or nil
-    r.meta.change = (d and d.state == 'new') or nil
+    r.meta.change = (d and not was) or nil
   end
   r:add ' '
   typed(r, is_written and open or tv.cut(f.takes, cols.pw), C.known, names, C.lit)

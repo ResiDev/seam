@@ -80,6 +80,8 @@ return function(t)
   end
   changes.env = { GIT_DIR = tmp .. '/.git', GIT_WORK_TREE = repo }
   local function ask()
+    -- the answer waited for is this one, not what seam asked as it opened
+    st.changes = nil
     screen.ask_changes()
     vim.wait(20000, function()
       return changes.get() ~= nil
@@ -174,14 +176,25 @@ return function(t)
   t.where 'changed gc'
   local all = #st.orows
   key 'gc'
+  if not (st.outline.order == 'read' and st.diff) then
+    fail 'gc did not show the list of the changes, the diff on'
+  end
+  key 's'
+  if not st.outline.only_changed then
+    fail 's did not show the changes in their folders'
+  end
   -- all of it, past what the window holds too
   key 'zR'
   if #st.orows ~= signed then
     fail(('gc kept %d rows, not the %d that changed'):format(#st.orows, signed))
   end
+  key 's'
+  if st.outline.order ~= 'read' then
+    fail 's again did not go back to the list'
+  end
   key 'gc'
-  if #st.orows ~= all then
-    fail 'gc again did not show every row'
+  if #st.orows ~= all or st.diff then
+    fail 'gc again did not show every row as it was, the diff off'
   end
   t.where 'changed ]c'
   key '1G'
@@ -213,11 +226,27 @@ return function(t)
   end
   key 'D'
   local v, d = views.shown(tree_screen.at(), st.view)
-  if not st.diff or not tree_screen.status():find('diff on', 1, true) then
+  if not st.diff or not tree_screen.status():find('added lines', 1, true) then
     fail 'D did not turn the diff on, said in the status line'
   elseif not (v and v.name == 'Code' and d == 'changes only') then
     fail(('with the diff on the function shows %s %s, not Code changes only'):format(tostring(v and v.name), tostring(d)))
   else
+    -- the added lines first: the code as it is, how many lines were removed on the one after them
+    local counted
+    for i, l in ipairs(api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)) do
+      local meta = draw.meta(st.obuf.pane, i)
+      if l:find('seamWas: number', 1, true) then
+        fail 'the first D shows a removed line'
+      end
+      counted = counted or (meta.change and meta.lnum == n1.line)
+    end
+    if not counted then
+      fail 'the line after a removed one is not where ]c stops'
+    end
+    key 'D'
+    if not (st.diff and st.removed) then
+      fail 'D again did not show the removed lines too'
+    end
     local pane = api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)
     local del, add
     for i, l in ipairs(pane) do
@@ -233,7 +262,7 @@ return function(t)
       fail 'the removed line and the line now are not there'
     end
     local head = table.concat(api.nvim_buf_get_lines(st.obuf.phead, 0, -1, false), ' ')
-    if not head:find('signature changed', 1, true) or not head:find('Map    changes only', 1, true) then
+    if not head:find('signature changed', 1, true) or not head:find('changes only', 1, true) then
       fail('the head does not say the signature changed, or name the display: ' .. head)
     end
     -- ]c in the pane: the change
@@ -294,7 +323,8 @@ return function(t)
     local _, i = row(function(r)
       return r.kind == 'gone' and r.name == 'seamCheckGone'
     end)
-    key(i .. 'G')
+    api.nvim_win_set_cursor(st.owin.tree, { i, 0 })
+    key '<Ignore>'
     local pane = api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)
     if not (pane[1] and pane[1]:find('seamCheckGone', 1, true)) then
       fail('the gone function does not show its lines: ' .. tostring(pane[1]))
@@ -317,13 +347,14 @@ return function(t)
       if meta.lnum or not text:find('seamWas: number', 1, true) or require('seam.draw').meta(st.cbuf.code, i + 1).lnum ~= n1.line then
         fail(']c on the code screen with the diff is not on the removed line before ' .. n1.line .. ': ' .. text)
       end
-      -- the lines removed are the function's own, as the pane's Code has them, not the file's laid inside it
+      -- the lines removed are the file's, whose code the screen shows
       local C = changes.get()
-      local items, ka, _, a0 = require('seam.views.changed').decl_items(C, path, n1.name, false)
+      local ka = changes.key(C, path, 'from')
+      local items = require('seam.diff').items(changes.lines(ka), require('seam.code').file(path).lines)
       local want, got = {}, {}
       for _, it in ipairs(items or {}) do
         if it.kind == 'del' then
-          want[#want + 1] = vim.trim(changes.lines(ka)[it.a + a0] or '')
+          want[#want + 1] = vim.trim(changes.lines(ka)[it.a] or '')
         end
       end
       for r = 1, api.nvim_buf_line_count(st.cbuf.code) do
@@ -333,7 +364,7 @@ return function(t)
         end
       end
       if not vim.deep_equal(got, want) then
-        fail(('the code screen removed %d lines, the function its own %d'):format(#got, #want))
+        fail(('the code screen removed %d lines, the file %d'):format(#got, #want))
       end
       -- its types: the function's line as it was over it
       key 'gs'
@@ -361,7 +392,7 @@ return function(t)
   -- the filter: the range on its first row; a range picked, the head naming it, no signs
   t.where 'changed filter'
   api.nvim_set_current_win(st.owin.tree)
-  key 'L'
+  key 'F'
   local filter = api.nvim_buf_get_lines(api.nvim_get_current_buf(), 0, 3, false)
   if not (filter[2] or ''):find('changes   from  HEAD   to  the working tree', 1, true) then
     fail('the filter does not start with the range: ' .. tostring(filter[2]))
@@ -376,7 +407,7 @@ return function(t)
   ask()
   tree_screen.redraw(true)
   local hl = api.nvim_buf_get_lines(st.obuf.head, 0, 1, false)[1] or ''
-  if not hl:find('changes ' .. head .. ' → now', 1, true) then
+  if not hl:find('changes ' .. head:sub(1, 7) .. ' → now', 1, true) then
     fail('the head does not name the range: ' .. hl)
   end
   for _, r in ipairs(st.orows) do
@@ -385,7 +416,7 @@ return function(t)
       break
     end
   end
-  key 'L'
+  key 'F'
   key 'x'
   key 'q'
   if not changes.is_default(changes.range()) then

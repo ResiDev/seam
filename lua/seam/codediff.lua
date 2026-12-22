@@ -1,6 +1,6 @@
 -- The range's changes on the code shown: the lines it changed numbered in
--- the signs' colours; with the diff on, drawn inline, removed lines where
--- they were, unnumbered on red, added ones on green; ]c [c from change to
+-- the signs' colours; with the diff on, drawn inline, added lines on green
+-- and, when the diff shows them, removed ones where they were on red; ]c [c from change to
 -- change, in the code screen's code and its types.
 local changed = require 'seam.views.changed'
 local changes = require 'seam.changes'
@@ -165,18 +165,44 @@ function M.inline(out, first, d, path, s, e, own)
       end
     end
   end
+  -- how many of the lines removed before line `l` are told here, as `dels` draws them
+  local function gone(l, edge)
+    local n = 0
+    for _, x in ipairs(d.del[l] or {}) do
+      n = n + ((not edge or (own and x.a >= own.s and x.a <= own.e)) and 1 or 0)
+    end
+    return n
+  end
+  local all = changed.removed()
+  -- all of it new: numbered as added, on no green (seam.views.changed)
+  local all_new = not next(d.del)
+  for _, r in ipairs(rows) do
+    all_new = all_new and (not r.meta.lnum or d.add[r.meta.lnum] ~= nil)
+  end
   for _, r in ipairs(rows) do
     local l = r.meta.lnum
-    if l then
+    if l and all then
       dels(l, l == s and s > 1)
     end
     if l and d.add[l] then
       changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil)
-      r.meta.change = (d.start[l] and not (d.del[l] and #d.del[l] > 0)) or nil
+      r.bg = not all_new and r.bg or nil
+      r.meta.change = (d.start[l] and not (all and d.del[l] and #d.del[l] > 0)) or nil
+    end
+    local n = l and not all and gone(l, l == s and s > 1) or 0
+    if n > 0 then
+      changed.add_gone(r, n)
+      r.meta.change = true
     end
     out[#out + 1] = r
   end
-  dels(e + 1, e < #code.file(path).lines)
+  local past = e < #code.file(path).lines
+  if all then
+    dels(e + 1, past)
+  elseif gone(e + 1, past) > 0 and #out >= first then
+    changed.add_gone(out[#out], gone(e + 1, past))
+    out[#out].meta.change = true
+  end
 end
 
 return M

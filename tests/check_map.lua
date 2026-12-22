@@ -57,10 +57,7 @@ return function(t)
   local function displays(what)
     t.where('map displays ' .. what)
     tree_win()
-    -- gm from the tree, the Map aside
-    if (views.shown(pane.subject(), st.view) or {}).name ~= 'Map' then
-      key 'gm'
-    end
+    st.view.at, st.view.aside = 'Map', nil
     local ds = map_view.displays(pane.subject())
     local first = ds[1]
     st.view.display.Map = first
@@ -190,9 +187,10 @@ return function(t)
     api.nvim_set_current_win(st.owin.pane)
     key '-'
     local shut = heads()
-    key 'zR'
+    key '+'
+    key '+'
     if shut == 0 or heads() ~= 0 then
-      fail(('%s: - left %d groups closed, zR %d'):format(what, shut, heads()))
+      fail(('%s: - left %d groups closed, + + %d'):format(what, shut, heads()))
     end
     local most = table.concat(lines(), '\n')
     key 's'
@@ -214,23 +212,9 @@ return function(t)
     pane.redraw()
   end
 
-  -- the function, and T on its folder display: each signature, and back
+  -- the function
   tree_screen.show(f.id)
   displays('function ' .. f.name)
-  t.where 'map T'
-  tree_win()
-  st.view.display.Map = 'folder'
-  pane.redraw()
-  local before = table.concat(lines(), '\n')
-  key 'T'
-  if not map_view.types_on() or table.concat(lines(), '\n') == before then
-    fail 'T did not give the signatures'
-  end
-  key 'T'
-  if map_view.types_on() or table.concat(lines(), '\n') ~= before then
-    fail 'T again did not take the signatures away'
-  end
-
   -- its file, and the folder above it
   tree_screen.reveal(f.path)
   if (tree_screen.at() or {}).kind ~= 'file' then

@@ -141,13 +141,12 @@ function M.redraw(keep, at, still)
     return
   end
   local m, o = index.model(), st.outline
-  if o.since and require('seam.changes').get() then
-    o.since = nil
+  -- the range read is another than was: the changes again from the top
+  local from = o.before and changes.get() and changes.range().from
+  if from and from ~= o.before.from then
+    o.before.from = from
     if o.order == 'read' then
-      -- another range picked over the reading list: its own list, from the top
       o.cursor = nil
-    elseif not o.only_changed then
-      return M.only_changed()
     else
       o.open = {}
       M.fit()
@@ -206,20 +205,25 @@ function M.redraw(keep, at, still)
   S().paint()
 end
 
--- the reading list on `target`'s file when it holds it, else the tree again.
+-- while the changes are read, `target`'s file among them: the list on it, or the folders to go to
+-- it in; a file that did not change is in the tree, so that is back. True when it is shown.
 local function read_on(target)
   local o = st.outline
-  if o.order ~= 'read' then
+  if not o.before then
     return false
   end
   local path = target:match '^(.*):%d+:' or target
-  for _, x in ipairs(st.orows or {}) do
-    if x.path == path and x.depth == 0 then
-      o.cursor = x.key
-      return true
+  if o.order == 'read' then
+    for _, x in ipairs(st.orows or {}) do
+      if x.path == path and x.depth == 0 then
+        o.cursor = x.key
+        return true
+      end
     end
+  elseif reading.path_of { key = 'f:' .. path } then
+    return false
   end
-  M.leave_reading()
+  M.leave_changes()
   return false
 end
 
@@ -288,46 +292,79 @@ function M.reveal(target)
   return true
 end
 
---- `gx`: the reading list (seam.reading), the diff on and Code in the
---- pane; again, the tree as it was.
-function M.read()
-  local o = st.outline
-  if o.order == 'read' then
-    M.leave_reading()
+--- `gc`: the changes to read, the diff on and Code in the pane: every changed file as a list
+--- (seam.reading), or in their folders, whichever `s` left; again, the tree as it was, on the
+--- file read last.
+function M.changes()
+  local o, x = st.outline, M.at()
+  if o.before then
+    local file, id = reading.path_of(x), x and x.id
+    local was = o.before.cursor
+    M.leave_changes()
+    if file and not (was and vim.startswith(was .. '\n', 'f:' .. file .. '\n')) then
+      outline.reveal(index.model(), o, id or file)
+    end
     return M.redraw(false)
   end
-  local x = M.at()
   o.before = {
     order = o.order,
     open = o.open,
-    open_tree = o.open_tree,
-    opened = o.opened,
-    only_changed = o.only_changed,
     cursor = o.cursor,
     diff = st.diff,
     at = st.view.at,
     aside = st.view.aside,
+    from = changes.range().from,
   }
-  local path = reading.path_of(x)
-  o.order, o.open, o.open_tree, o.opened, o.only_changed = 'read', {}, nil, nil, nil
   -- the file the cursor was on, else the first
-  o.cursor = path and x.kind ~= 'dir' and ('f:' .. path) or nil
+  local path = reading.path_of(x)
+  o.cursor = path and 'f:' .. path or nil
   st.diff, st.view.at, st.view.aside = true, 'Code', nil
+  o.open = {}
+  if o.folders then
+    M.in_folders()
+  else
+    o.order = 'read'
+  end
   M.redraw(false)
 end
 
---- The tree as it was before the reading list, not drawn yet.
-function M.leave_reading()
+--- The changed files in their folders, as much of it open as the window holds; not drawn yet.
+function M.in_folders()
+  local o = st.outline
+  o.order, o.only_changed, o.open = 'tree', true, {}
+  o.opened = function(it)
+    return signs.touched(index.model(), it) or nil
+  end
+  M.fit()
+end
+
+--- `s` while the changes are read: the list by what there is to check, or the files in their
+--- folders; the choice stays. The cursor stays on its file.
+function M.sort_changes()
+  local o, x = st.outline, M.at()
+  local path = reading.path_of(x)
+  o.folders = not o.folders or nil
+  if o.folders then
+    M.in_folders()
+    if path then
+      outline.reveal(index.model(), o, path)
+    end
+  else
+    o.order, o.only_changed, o.opened, o.open = 'read', nil, nil, {}
+    o.cursor = path and 'f:' .. path or nil
+  end
+  M.redraw(false)
+end
+
+--- The tree as it was before the changes were read, not drawn yet.
+function M.leave_changes()
   local o, b = st.outline, st.outline.before
-  if o.order ~= 'read' then
+  if not b then
     return
   end
-  o.before = nil
-  o.order = b and b.order or 'tree'
-  if b then
-    o.open, o.open_tree, o.opened, o.only_changed, o.cursor = b.open, b.open_tree, b.opened, b.only_changed, b.cursor
-    st.diff, st.view.at, st.view.aside = b.diff, b.at, b.aside
-  end
+  o.before, o.only_changed, o.opened = nil, nil, nil
+  o.order, o.open, o.cursor = b.order, b.open, b.cursor
+  st.diff, st.view.at, st.view.aside = b.diff, b.at, b.aside
 end
 
 --- The next changed file's row after row `i` not read yet, round the ends.
@@ -372,35 +409,10 @@ function M.tick()
   end
 end
 
---- `n`: on through the diff: down the pane while it holds more, then the
---- next changed file not read.
-function M.on()
-  pane.flush()
-  local w, _, i = pane.wins(), M.at()
-  if not (w and i) then
-    return
-  end
-  local function seen()
-    return api.nvim_win_call(w.pane, function()
-      return { vim.fn.line 'w0', vim.fn.line 'w$' }
-    end)
-  end
-  local was = seen()
-  if st.diff and was[2] < api.nvim_buf_line_count(api.nvim_win_get_buf(w.pane)) then
-    pane.scroll '<C-d>'()
-    -- one press always shows something new
-    if not vim.deep_equal(seen(), was) then
-      return
-    end
-  end
-  to_unread(i)
-end
-
 local function press(k)
   return function()
-    if k == 's' and reading.on() then
-      M.leave_reading()
-      return M.redraw(false)
+    if k == 's' and st.outline.before then
+      return M.sort_changes()
     end
     local _, i = M.at()
     local a = outline.key(index.model(), st.outline, st.orows or {}, i or 1, k)
@@ -470,63 +482,12 @@ function M.back()
   return true
 end
 
---- `gc`: only the rows that changed in the range, the folders and files
---- above them all open, whatever the tree had open; again, every row, the
---- tree opened as it was.
-function M.only_changed()
-  if reading.on() then
-    M.leave_reading()
-    -- from the list it is always the changed tree, not a toggle of what was there before
-    if st.outline.only_changed then
-      return M.redraw(false)
-    end
-  end
-  local o, x = st.outline, M.at()
-  o.only_changed = not o.only_changed or nil
-  if o.only_changed then
-    o.open_tree, o.open = o.open, {}
-    o.opened = function(it)
-      return signs.touched(index.model(), it) or nil
-    end
-    M.fit()
-  else
-    o.open, o.open_tree, o.opened = o.open_tree or o.open, nil, nil
-    -- the row the cursor was on, where it lives in the tree
-    local file = x and o.order == 'tree' and x.key:match '^f:([^\n]*)'
-    local target = file or x and x.kind == 'dir' and outline.full(x.item)
-    if target and outline.reveal(index.model(), o, target) and x.key ~= o.cursor then
-      -- a call under a function, the function: what it had open is gc's
-      o.open['f:' .. file] = true
-      o.cursor = x.key:match '^[^\n]*\n[^\n]*'
-    end
-  end
-  M.redraw(false)
-end
-
 --- With only what changed shown: as much of it open as the window holds.
 function M.fit()
   local m, o = index.model(), st.outline
   outline.fit(m, o, function()
     return signs.decorate(m, outline.rows(m, o), true, o.shows)
   end, api.nvim_win_get_height(st.owin.tree) - 1)
-end
-
---- `gC`: where the range starts chosen, and only what changed since shown.
-function M.since()
-  local o, was = st.outline, require('seam.changes').range()
-  require('seam.since').open(st.root, was, function(r)
-    -- once git has said: an answer not there yet has no rows
-    o.since = true
-    if was.from == r.from and require('seam.changes').get() then
-      st.range = r
-      return M.redraw(false)
-    end
-    S().set_range(r)
-  end, function()
-    if valid() then
-      api.nvim_set_current_win(st.owin.tree)
-    end
-  end)
 end
 
 --- `]c` `[c`: the cursor on the next row that changed, or the one before.
@@ -761,7 +722,7 @@ function M.all_keys()
     { '1 2 3', 'with a review chosen: the tabs of the left column, Tree, Changes, Threads' },
     { 'gr', 'the reviews: choose the active one' },
     { 'gb', 'with a review chosen: back to it as you left it' },
-    { 'F', 'the filter: what the tree shows' },
+    { 'F', 'the filter: what the tree shows; f there, since when changes are shown' },
     { 'gf gd', 'that place in your own code' },
   }
   if #st.names > 1 then
@@ -783,39 +744,31 @@ function M.all_keys()
     {
       'Fold the tree',
       {
-        { '- zm', 'close a layer everywhere: the files, then the folders, then the folders those are in' },
-        { '+ = zr', 'open a layer everywhere: the folders, one level each press, then the files' },
+        { '-', 'close a layer everywhere: the files, then the folders, then the folders those are in' },
+        { '+', 'open a layer everywhere: the folders, one level each press, then the files' },
         { 'zM zR', 'close every folder and file, or open them all' },
-        { 'zC zO', 'the same for this row and all that is under it' },
       },
     },
     {
       'The pane',
       {
         { '<Tab>', 'the next tab: Code, Types, Map' },
-        { 'gm', 'straight to the Map, and back' },
         { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
-        { 'D', 'the diff on or off, here and on the code screen, for the session' },
-        { 'zT', 'with a review chosen: its threads under the lines of code hidden, or shown again' },
-        { 'T', 'the Map by folder: names only, or each signature' },
-        { '<C-d> <C-u> <M-j> <M-k>', 'scroll it half a screen' },
-        { '<C-e> <C-y>', 'scroll it a line' },
+        { 'D', 'the diff: the added lines, the removed ones with them, or off; here and on the code screen, for the session' },
+        { '<M-j> <M-k>', 'scroll it half a screen' },
       },
     },
     {
       'The tree',
       {
-        { 's', 'order: by folder, or every name most used, or built from most, first' },
+        { 's', 'order: by folder, or every name most used, or built from most, first; with gc, the files as a list or in their folders' },
         { '#', 'used by and built from on the tree, or off' },
         { 'C', 'with a review chosen: each row its Changes cover ends with the sections that do, §1·3, or off' },
         { 'f t v', 'what a file lists: its functions, types, values, each on or off' },
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
-        { 'gc', 'only what changed, and back' },
-        { 'gC', 'what changed since a branch was left or a commit: choose it' },
-        { 'gx', 'the diff as a list to read: most changed and used first, only comments last; and back' },
+        { 'gc', 'the changes to read, their added lines in the pane: most changed and used first, only comments last; and back' },
         { 'x', 'the changed file is read, on to the next that is not; again, not read' },
-        { 'n', 'on through the diff: down the pane, then the next file not read' },
         { ']c [c', 'the next and previous change' },
       },
     },
@@ -864,9 +817,6 @@ function M.status()
   if shows then
     left = shows .. '   ' .. left
   end
-  if st.outline.only_changed then
-    left = 'only what changed   ' .. left
-  end
   local G, gsel = rindex.active(m), lit.sel()
   if G and gsel and gsel.only then
     left = 'only goal ' .. gsel.n .. '   ' .. left
@@ -880,16 +830,11 @@ function M.status()
     return hints.status(left, { pane.hints 'tree' }, rules)
   end
   local row, pgroup = {}, pane.view_hints(px)
-  -- the Map's types, from the tree too
-  local ma = require('seam.map.keys').acts()
-  if ma.T then
-    pgroup[#pgroup + 1] = 'T'
-  end
   if pane.can_scroll() then
     pgroup[#pgroup + 1] = '<M-j> <M-k>'
   end
-  if pane.can_diff() then
-    pgroup[#pgroup + 1] = 'D'
+  if pane.can_diff() and not st.outline.before then
+    pgroup[#pgroup + 1] = { 'D', (select(2, require('seam.views.changed').says())) }
   end
   if x then
     if x.can_open and not x.open then
@@ -906,15 +851,25 @@ function M.status()
     end
   end
   local seam = { 's', '/', 'F', 'q' }
-  -- the change keys take the room of the ones every tree has, still in ?
-  if changes.any() then
+  if st.outline.before then
+    -- reading the changes: what they need, the folding they share with every tree in ?
+    row = {
+      'x',
+      { 'D', (select(2, require('seam.views.changed').says())) },
+      { 's', reading.on() and 'in folders' or 'as a list' },
+      { 'F', 'since when' },
+      { 'gc', 'all files' },
+    }
+    seam = { 'q' }
+  elseif changes.any() then
+    -- the change keys take the room of h, still in ?
     row = vim.list_extend(
-      reading.on() and { 'x', 'n', { 'gx', 'the tree' } } or gsel and { ']c [c', 'gc' } or { ']c [c', 'H L', 'gx', 'gc' },
+      { 'gc', ']c [c' },
       vim.tbl_filter(function(k)
         return k ~= 'h'
       end, row)
     )
-    seam = { 'F', 'q' }
+    seam = { 's', 'F', 'q' }
   end
   if active.doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
@@ -930,7 +885,7 @@ function M.status()
     if rindex.chunks(G, m, x) then
       gk[#gk + 1] = { '<CR>', 'review' }
     end
-    return hints.status(left, { gk, row, pgroup, seam }, rules)
+    return hints.status(left, st.outline.before and { row, gk, pgroup, seam } or { gk, row, pgroup, seam }, rules)
   end
   return hints.status(left, { row, pgroup, seam }, rules)
 end
@@ -951,11 +906,8 @@ local function tree_keys(buf)
   for _, k in ipairs { 'l', 'h', 's', '#', 'f', 't', 'v', 'e' } do
     vim.keymap.set('n', k, press(k), o(buf))
   end
-  for _, k in ipairs { { '-', '-' }, { '+', '+' }, { '=', '+' }, { 'zm', '-' }, { 'zr', '+' }, { 'zM', 'zM' }, { 'zR', 'zR' }, { 'zC', 'zC' }, { 'zO', 'zO' } } do
-    vim.keymap.set('n', k[1], fold(k[2]), o(buf))
-  end
-  for _, k in ipairs { '<C-d>', '<C-u>', '<C-e>', '<C-y>' } do
-    vim.keymap.set('n', k, pane.scroll(k), o(buf))
+  for _, k in ipairs { '-', '+', 'zM', 'zR' } do
+    vim.keymap.set('n', k, fold(k), o(buf))
   end
   vim.keymap.set('n', '<M-j>', pane.scroll '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', pane.scroll '<C-u>', o(buf))
@@ -988,19 +940,10 @@ local function tree_keys(buf)
     S().ask_changes()
   end, o(buf))
   arrange.keys(buf)
-  vim.keymap.set('n', 'gc', M.only_changed, o(buf))
-  vim.keymap.set('n', 'gC', M.since, o(buf))
-  vim.keymap.set('n', 'gx', M.read, o(buf))
+  vim.keymap.set('n', 'gc', M.changes, o(buf))
   vim.keymap.set('n', 'x', M.tick, o(buf))
-  vim.keymap.set('n', 'n', M.on, o(buf))
-  vim.keymap.set('n', 'zT', function()
-    require('seam.review.folds').toggle_threads()
-  end, o(buf))
   vim.keymap.set('n', 'gb', function()
     require('seam.review.screen').resume()
-  end, o(buf))
-  vim.keymap.set('n', 'T', function()
-    require('seam.map.keys').key 'T'
   end, o(buf))
   vim.keymap.set('n', ']g', function()
     M.goal_step(1)

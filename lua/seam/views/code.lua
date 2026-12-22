@@ -166,8 +166,7 @@ local function elsewhere(m, path, s, e, nodes)
 end
 
 --- Lines s..e of `path` as code rows, with line numbers: each name from
---- another file underlined where it lives (its place on the row kept in
---- the row's `stops`), each value's type after its name where none is
+--- another file underlined where it lives, each value's type after its name where none is
 --- written, a function's return after its parameters.
 ---@param out table[]
 ---@param m table
@@ -198,15 +197,9 @@ function M.lines(out, m, path, s, e, nodes, diffed)
     if marks[l] then
       cr.h[#cr.h + 1] = { 0, start, cd.MARK_HL[marks[l]], 160 }
     end
-    cr.meta.stops = {}
     for _, r in ipairs(refs[l] or {}) do
-      local before = #cr.h
       code.underline(cr, start, src, r[1], r[2], r[3])
-      if #cr.h > before then
-        table.insert(cr.meta.stops, cr.h[#cr.h][1])
-      end
     end
-    table.sort(cr.meta.stops)
     cr.meta.start = start
     for _, h in ipairs(hints[l] or {}) do
       cr.virt = cr.virt or {}
@@ -245,7 +238,7 @@ function M.draw(out, row, m, _, ctx)
       indent = '      ',
       range = { s, e },
       said = said.on() and said.of_file(doc, path, { s, e }) or nil,
-      fold_level = fo.fold_level,
+      all_open = fo.all_open,
       folded = fo.folded,
     })
   end

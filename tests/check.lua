@@ -198,7 +198,7 @@ local function check_tree()
     local all = vim.tbl_map(function(v)
       return v.name
     end, V.of(x))
-    local order, last = { Code = 1, Types = 2, Map = 3 }, 0
+    local order, last = { Code = 1, Types = 2, Map = 3, Tests = 4 }, 0
     for _, n in ipairs(all) do
       if not order[n] or order[n] < last then
         fail('beside the tree the tabs are out of order: ' .. table.concat(all, ', '))
@@ -462,27 +462,6 @@ do
     if st.view.at ~= 'Code' or not vim.deep_equal(lines(st.obuf.pane), before) then
       fail(('%d <Tab> did not come round to Code: %s'):format(n, st.view.at))
     end
-    -- gm: straight to the Map, lit, and the same key back to Code; a tab
-    -- here, so the status line leaves them to ?
-    for _, a in ipairs { { 'gm', 'Map' } } do
-      where = 'tree ' .. a[1]
-      local has = V.has(tree_screen.subject(), a[2]) ~= nil
-      if vim.tbl_contains(require('seam.pane').view_hints(tree_screen.subject()), a[1]) then
-        fail(a[1] .. ' is hinted beside the tree, where it is a tab')
-      end
-      if has then
-        key(a[1])
-        check_tree()
-        if (V.shown(tree_screen.subject(), st.view) or {}).name ~= a[2] or not (lines(st.obuf.phead)[3] or ''):find(a[2], 1, true) then
-          fail(a[1] .. ' did not show ' .. a[2] .. ': ' .. (lines(st.obuf.phead)[3] or ''))
-        end
-        key(a[1])
-        check_tree()
-        if st.view.aside or not vim.deep_equal(lines(st.obuf.pane), before) then
-          fail(a[1] .. ' again on ' .. a[2] .. ' did not come back to Code')
-        end
-      end
-    end
     -- gf on the row: its declaration; in the code beside it: that line
     where = 'tree gf'
     key 'gf'
@@ -525,7 +504,7 @@ do
       end)
     end
     local t0 = top()
-    for _, step_ in ipairs { { '<C-e>', 1 }, { '<C-d>', 2 }, { '<C-u>', -2 }, { '<C-y>', -1 }, { '<M-j>', 2 }, { '<M-k>', -2 } } do
+    for _, step_ in ipairs { { '<M-j>', 2 }, { '<M-k>', -2 } } do
       local was = top()
       key(step_[1])
       local now = top()
@@ -617,7 +596,7 @@ do
     return st.filter.rules[#st.filter.rules]
   end
   where = 'filter panel'
-  key 'L'
+  key 'F'
   expect(panel.is_open(), 'L did not open the panel')
   -- the picker: type, wait for the live list, take the row asked for
   local function pick(query, want)
@@ -871,25 +850,6 @@ do
           end
         end
       end
-      where = 'code ' .. c.id .. ' n N'
-      local stops = {}
-      for i, l in ipairs(lines(st.cbuf.code)) do
-        for _, sc in ipairs(require('seam.draw').meta(st.cbuf.code, i).stops or {}) do
-          stops[#stops + 1] = { i, sc }
-        end
-        local _ = l
-      end
-      if #stops > 0 then
-        api.nvim_win_set_cursor(st.cwin.code, { 1, 0 })
-        key 'n'
-        if not vim.deep_equal(api.nvim_win_get_cursor(st.cwin.code), stops[1]) then
-          fail 'n did not go to the first import'
-        end
-        key 'N'
-        if not vim.deep_equal(api.nvim_win_get_cursor(st.cwin.code), stops[#stops]) then
-          fail 'N from the first did not go round to the last'
-        end
-      end
       -- J on calls, the trail growing; K back to the very name; 3K the tree
       where = 'code ' .. c.id .. ' J K'
       local depth = 1
@@ -949,7 +909,7 @@ do
         fail 'gs on the types did not come back to the code'
       end
       -- L opens the filter over the code; q closes it, back in the code
-      key 'L'
+      key 'F'
       if not require('seam.filter_panel').is_open() then
         fail 'L on the code screen did not open the filter'
       end
@@ -1070,9 +1030,8 @@ for ci, c in ipairs(contracts) do
   screen.show(c)
   api.nvim_set_current_win(st.owin.tree)
   if views.has(tree_screen.subject(), 'Map') or (views.shown(tree_screen.subject(), st.view) or {}).name == 'Map' then
-    if (views.shown(tree_screen.subject(), st.view) or {}).name ~= 'Map' then
-      key 'gm'
-    end
+    st.view.at, st.view.aside = 'Map', nil
+    tree_screen.redraw(true)
     local v = views.shown(tree_screen.subject(), st.view)
     local ds = views.displays(v, tree_screen.subject())
     for di = 1, #ds do

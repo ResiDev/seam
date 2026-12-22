@@ -34,7 +34,7 @@ spec:
 	nvim --headless --clean -l tests/keylist.lua
 
 test: spec
-	SEAM_REPO=$(SEAM_REPO) SEAM_MAX=$(SEAM_MAX) nvim --headless -c 'luafile tests/check.lua'
+	SEAM_REPO=$(SEAM_REPO) SEAM_MAX=$(SEAM_MAX) nvim --headless -c 'luafile tests/check.lua' -c 'cquit'
 
 # Drive it and see it: STEPS='j; j; <CR>' on REPO, and what it showed after
 # each, as text, a picture and seam.state (tests/view.lua says the rest).

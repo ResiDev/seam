@@ -148,7 +148,7 @@ end
 
 --- The tree's bar over its rows: `f t v e`, the keys of what a file lists,
 --- each lit when on in the colour its names have in code, `e` a key's;
---- then `#`, lit when the rows have their counts, and the counts' titles,
+--- then `s`, lit in a sorted order, and `#`, lit when the rows have their counts, and the counts' titles,
 --- the one a sorted order sorts by lit.
 ---@param o seam.Outline
 ---@return string
@@ -175,7 +175,8 @@ function M.titles(o)
     -- `e` apart: it narrows the others
     key(k.key, (i == 1 or k.key == 'e') and '  ' or ' ', o.shows[k.key], LIT[k.key])
   end
-  key('#', '  ', M.counted(o))
+  key('s', '  ', WORDS[o.order] ~= nil)
+  key('#', ' ', M.counted(o))
   -- with a review chosen, `C`: the sections that cover each row, on or off
   if G and #G.goals > 0 then
     key('C', ' ', o.covered, '%#SeamGoalNum#')

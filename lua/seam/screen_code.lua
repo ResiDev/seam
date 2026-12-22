@@ -179,7 +179,7 @@ local function rows_of(m, e, display, width, include_threads)
         indent = '      ',
         range = { s, l },
         said = said.on() and said.of_file(doc, path, { s, l }) or nil,
-        fold_level = fo.fold_level,
+        all_open = fo.all_open,
         folded = fo.folded,
       })
     end
@@ -676,55 +676,6 @@ function M.step_display(d)
   show()
 end
 
--- the code's stops for n and N: each name from another file, in order
-local function stops()
-  local out = {}
-  if st.code.display ~= 'code' then
-    return out
-  end
-  for i = 1, api.nvim_buf_line_count(st.cbuf.code) do
-    for _, c in ipairs(draw.meta(st.cbuf.code, i).stops or {}) do
-      out[#out + 1] = { i, c }
-    end
-  end
-  return out
-end
-
---- `n` `N`: the next import in the code, or the one before, round the ends.
----@param d integer
-function M.next_import(d)
-  local list = stops()
-  if #list == 0 then
-    return
-  end
-  local cur = api.nvim_win_get_cursor(st.cwin.code)
-  local function after(s)
-    return s[1] > cur[1] or (s[1] == cur[1] and s[2] > cur[2])
-  end
-  local i
-  if d > 0 then
-    i = #list + 1
-    for k, s in ipairs(list) do
-      if after(s) then
-        i = k
-        break
-      end
-    end
-    i = i + vim.v.count1 - 1
-  else
-    i = 0
-    for k = #list, 1, -1 do
-      if not after(list[k]) and not (list[k][1] == cur[1] and list[k][2] == cur[2]) then
-        i = k
-        break
-      end
-    end
-    i = i - vim.v.count1 + 1
-  end
-  local s = list[(i - 1) % #list + 1]
-  api.nvim_win_set_cursor(st.cwin.code, s)
-end
-
 -- what J would go to from the name under the cursor
 local function j_target()
   local n = st.code and st.code.n
@@ -806,21 +757,19 @@ function M.all_keys()
     {
       'The code',
       {
-        { 'n N', 'the next and previous import: a name from another file' },
         { ']c [c', 'the next and previous change' },
         { 'J', 'the code screen on the function or file the name under the cursor is' },
-        { 'K <BS>', 'back to the very name you left from; 3K three back; from the first, the tree' },
+        { 'K', 'back to the very name you left from; 3K three back; from the first, the tree' },
         { 'gu', 'walk the uses of the name under the cursor, else of what the code is' },
         { '+ -', 'on a name in the code, more and less of its type as the TypeScript server tells it; in its types, open and close the type under the cursor' },
         { 'gs', 'the code, or its types' },
-        { 'D', 'the diff on or off, here and in the pane, for the session' },
+        { 'D', 'the diff: the added lines, the removed ones with them, or off; here and in the pane, for the session' },
       },
     },
     {
       'The pane',
       {
         { '<Tab>', 'Code or Types of the name under the cursor; from a view aside, back' },
-        { 'gm', 'the Map, and back' },
         { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
         { '<M-j> <M-k>', 'scroll it half a screen, the cursor staying in the code' },
       },
@@ -836,7 +785,8 @@ function M.all_keys()
         { 'gp', 'the pane hidden, the code across the screen; again, back' },
         { ']n [n', 'with a review chosen: the next and previous place it says something of, what it says beside the code' },
         { 'zn', 'with a review chosen: its marks by the line numbers hidden, or shown again' },
-        { 'zT', 'with a review chosen: its threads under the lines of code hidden, or shown again' },
+        { 'za', 'with a review chosen: a thread, its envelope by the line, open under its code or folded' },
+        { 'zR zM', 'with a review chosen: every thread open, or folded' },
         { 'gf gd', 'that place in your own code' },
         { 'q', 'close seam' },
       },
@@ -866,9 +816,6 @@ function M.status()
     return hints.status(left, { pane.hints 'code' }, rules)
   end
   local rg = {}
-  if #stops() > 0 then
-    rg[#rg + 1] = { 'n N', 'import' }
-  end
   local o, c = opening.keys()
   if o then
     rg[#rg + 1] = '+'
@@ -887,7 +834,7 @@ function M.status()
     rg[#rg + 1] = ']c [c'
   end
   if pane.can_diff() then
-    rg[#rg + 1] = 'D'
+    rg[#rg + 1] = { 'D', (select(2, require('seam.views.changed').says())) }
   end
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
   if cur_meta.kind == 'thread' and cur_meta.thread_id then
@@ -928,10 +875,6 @@ function M.status()
       table.insert(rg, 1, { ']n [n', 'note' })
     elseif not said.on() and said.any(active.doc(), e.path) then
       table.insert(rg, 1, { 'zn', 'notes' })
-    end
-    -- and its threads hidden with zT, when this file has one
-    if st.threads_hidden and require('seam.review.doc').in_file(active.doc(), e.path) then
-      table.insert(rg, 1, { 'zT', 'threads hidden' })
     end
   elseif active.open_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
@@ -989,18 +932,10 @@ local function code_keys(buf)
       end
     end
   end, o(buf))
-  for _, k in ipairs { 'K', '<BS>' } do
-    vim.keymap.set('n', k, function()
-      M.back(vim.v.count1)
-    end, o(buf))
-  end
+  vim.keymap.set('n', 'K', function()
+    M.back(vim.v.count1)
+  end, o(buf))
   vim.keymap.set('n', 'gu', M.uses, o(buf))
-  vim.keymap.set('n', 'n', function()
-    M.next_import(1)
-  end, o(buf))
-  vim.keymap.set('n', 'N', function()
-    M.next_import(-1)
-  end, o(buf))
   for _, k in ipairs { { ']c', 1 }, { '[c', -1 } } do
     vim.keymap.set('n', k[1], function()
       require('seam.codediff').next_line(st.cwin.code, top().path, k[2])
@@ -1207,28 +1142,15 @@ local function code_keys(buf)
     local e = top()
     folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
-  vim.keymap.set('n', 'zm', function()
-    if active_doc() then
-      folds.step_level(1)
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'zr', function()
-    if active_doc() then
-      folds.step_level(-1)
-    end
-  end, o(buf))
   vim.keymap.set('n', 'zM', function()
     if active_doc() then
-      folds.set_level(3)
+      folds.all_threads(false)
     end
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
     if active_doc() then
-      folds.set_level(0)
+      folds.all_threads(true)
     end
-  end, o(buf))
-  vim.keymap.set('n', 'zT', function()
-    require('seam.review.folds').toggle_threads()
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
     if active_doc() then

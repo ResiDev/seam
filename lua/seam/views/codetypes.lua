@@ -53,14 +53,15 @@ function M.draw(out, m, e, width)
       local placed = {}
       -- with the diff on, a sign column: a line as it was over a line whose signature changed
       local d = C.diff and r.depth == 0 and r.kind == 'fn' and changed.fn_state { path = e.path, name = r.name, line = r.line }
-      if d and d.state == 'signature' then
+      local was = d and d.state == 'signature' and changed.removed()
+      if d and was then
         out[#out + 1] = changed.was_row({ path = e.path, name = r.name, line = r.line }, d, r.ret)
       end
       local sign = d and '+' or (C.diff and r.kind == 'type' and changed.type_changed(e.path, r.name) and '~') or ' '
       x:add(sign, SIGN_HL[sign]):add(o)
       if d then
         x.bg = 'SeamDiffAdd'
-        x.meta.change = d.state == 'new' or nil
+        x.meta.change = not was or nil
       end
       if r.kind == 'fn' then
         x:add(string.rep(' ', 2 * r.depth))

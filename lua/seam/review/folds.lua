@@ -1,6 +1,6 @@
 -- What is folded in a review: a chunk (in a section, or attached to a thread's message), a thread
 -- under its line, on every screen that shows them; and the words `s` shows over a group's chunks.
--- The state is st.review's (`chunk_folds` by key, `folded` by thread, `fold_level`, `told`, and
+-- The state is st.review's (`chunk_folds` by key, `folded` by thread, `all_open`, `told`, and
 -- `hushed` for a group's words on its own row, which are shown until `s` hides them).
 local api = vim.api
 local active = require 'seam.review.active'
@@ -19,7 +19,7 @@ function M.opts()
     folded = setmetatable({ [b.thread_id] = true }, { __index = folded })
   end
   return {
-    fold_level = b and b.fold_level or 0,
+    all_open = b ~= nil and b.all_open == true,
     folded = folded,
   }
 end
@@ -170,7 +170,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
     ids = m.envelope
   elseif m.kind == 'code' and m.lnum then
     local p = (m.at and m.at.path) or fallback_file
-    local c = not st.threads_hidden and p and rdoc.threads_at_line(b.doc, p, m.lnum)[1] or nil
+    local c = p and rdoc.threads_at_line(b.doc, p, m.lnum)[1] or nil
     ids = { c and c.id }
   end
   local c = ids[1] and rdoc.thread_by_id(b.doc, ids[1])
@@ -180,7 +180,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
   b.folded = b.folded or {}
   local fold = want_folded
   if fold == nil then
-    fold = rdraw.thread_state(c, M.opts()) == 'expanded'
+    fold = rdraw.thread_open(c, M.opts())
   end
   for _, id in ipairs(ids) do
     b.folded[id] = fold
@@ -289,59 +289,25 @@ function M.toggle_chunks()
   return M.all_chunks(not any_folded)
 end
 
---- `zm` `zr`: every thread folded a level more or less; on a thread, its chunks all folded or open.
----@param delta integer
-function M.step_level(delta)
+--- `zR` `zM`: every thread open under its code, or its envelope; open, the section's chunks are
+--- too. On a thread, the places it shows.
+---@param open boolean
+function M.all_threads(open)
   local b = st.review
   if not b then
     return
   end
   if st.screen == 'review' and active.on_thread() then
-    M.all_chunks(delta > 0)
+    M.all_chunks(not open)
     return
   end
-  st.threads_hidden = nil
-  local cur = b.fold_level or 0
-  local nxt = math.max(0, math.min(3, cur + delta))
-  b.fold_level = nxt
-  b.folded = {}
-  vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[nxt] or tostring(nxt)), vim.log.levels.INFO)
-  active.refresh()
-end
-
---- `zT`: every thread out of the code, no mark left, or back as they were folded. For the session,
---- whichever review is chosen; the lists and the Threads tab keep them.
-function M.toggle_threads()
-  st.threads_hidden = not st.threads_hidden or nil
-  vim.notify(st.threads_hidden and 'seam: threads hidden in the code (zT shows them)' or 'seam: threads shown in the code', vim.log.levels.INFO)
-  if st.review then
-    active.refresh()
-  end
-end
-
---- `zM` `zR`: every thread at `level` (0 open); at 0 the section's chunks open too.
----@param level integer
-function M.set_level(level)
-  local b = st.review
-  if not b then
-    return
-  end
-  if st.screen == 'review' and active.on_thread() then
-    M.all_chunks(level > 0)
-    return
-  end
-  st.threads_hidden = nil
-  b.fold_level = math.max(0, math.min(3, level))
-  b.folded = {}
-  if level == 0 then
-    local sec = active.section()
-    if sec and b.chunk_folds then
-      for _, entry in ipairs(rdoc.section_chunks(sec)) do
-        b.chunk_folds[M.sec_key(sec, entry.group, entry.ci)] = false
-      end
+  b.all_open, b.folded = open, {}
+  local sec = open and active.section()
+  if sec and b.chunk_folds then
+    for _, entry in ipairs(rdoc.section_chunks(sec)) do
+      b.chunk_folds[M.sec_key(sec, entry.group, entry.ci)] = false
     end
   end
-  vim.notify('seam: threads -> ' .. (rdraw.FOLD_LABELS[b.fold_level] or tostring(b.fold_level)), vim.log.levels.INFO)
   active.refresh()
 end
 

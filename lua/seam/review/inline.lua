@@ -67,10 +67,10 @@ local function message_buf_rows(buf, thread_id, msg_idx)
   return s, e
 end
 
---- No thread to act on where the cursor is: `say`, or that they are hidden.
+--- No thread to act on where the cursor is: `say`.
 ---@param say string
 function M.none(say)
-  vim.notify('seam: ' .. (st.threads_hidden and 'the threads are hidden, zT shows them' or say), vim.log.levels.INFO)
+  vim.notify('seam: ' .. say, vim.log.levels.INFO)
 end
 
 -- Resolve thread + anchor at cursor in any seam code/pane buffer (`win`, `buf`).
@@ -129,8 +129,7 @@ function M.target_at(win, buf, fallback_file)
   local path = (meta.at and meta.at.path) or fallback_file
   local line = meta.lnum or (meta.at and meta.at.line)
   if path and line then
-    -- hidden, a thread on the line is not one a key can mean
-    local existing = st.threads_hidden and {} or rdoc.threads_at_line(b.doc, path, line)
+    local existing = rdoc.threads_at_line(b.doc, path, line)
     local open_c
     for _, c in ipairs(existing) do
       if (c.status or 'open') == 'open' then
@@ -191,8 +190,7 @@ function M.compose(win, buf, opts)
 
   if existing then
     local on_thread_page = active.on_thread() and review_pane(buf)
-    local cstate = rdraw.thread_state(existing, folds.opts())
-    if cstate ~= 'expanded' and not on_thread_page then
+    if not rdraw.thread_open(existing, folds.opts()) and not on_thread_page then
       b.folded = b.folded or {}
       b.folded[existing.id] = false
       active.refresh()
@@ -324,7 +322,7 @@ local function own_message_at(win, buf)
     cid = b.thread_id
   end
   if not cid then
-    return nil, nil, st.threads_hidden and 'the threads are hidden, zT shows them' or 'move cursor onto a thread message'
+    return nil, nil, 'move cursor onto a thread message'
   end
   local c = rdoc.thread_by_id(b.doc, cid)
   if not c then
@@ -356,7 +354,7 @@ function M.edit_at(win, buf)
     return
   end
   local b = st.review
-  if rdraw.thread_state(c, folds.opts()) ~= 'expanded' and not (active.on_thread() and review_pane(buf)) then
+  if not rdraw.thread_open(c, folds.opts()) and not (active.on_thread() and review_pane(buf)) then
     b.folded = b.folded or {}
     b.folded[c.id] = false
     active.refresh()
