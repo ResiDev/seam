@@ -32,7 +32,7 @@ function M.of(m, x)
       return { id = x.id }
     end
     return { path = n.path, line = n.line or 1, end_line = n.end_line or n.line or 1, id = x.id }
-  elseif x.kind == 'type' then
+  elseif x.kind == 'type' or (x.kind == 'test' and x.line) then
     return { path = x.path, line = x.line, end_line = x.end_line or x.line }
   elseif x.kind == 'dir' and x.item then
     return { dir = outline.full(x.item) }

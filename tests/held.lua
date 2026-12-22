@@ -57,12 +57,12 @@ api.nvim_win_set_cursor(0, { 20, 0 })
 seam.show('packages/element/src/mutateElement.ts:mutateElement@Map', { root = repo })
 opened()
 eq(st.held, nil, 'show not asked to hold: nothing held')
-eq(tab_names(), { 'Code', 'Types', 'Map' }, 'and no tab for it')
+eq(tab_names(), { 'Code', 'Types', 'Map', 'Tests' }, 'and no tab for it')
 api.nvim_set_current_tabpage(st.from_tab or 1)
 eq(api.nvim_get_current_buf(), code, 'back in your code')
 seam.show('packages/element/src/mutateElement.ts:mutateElement@Map', { root = repo, hold = true })
 eq(st.held and st.held.buf, code, 'show with hold holds the buffer it was called from')
-eq(tab_names(), { 'Code', 'Types', 'Map', 'Scene.ts' }, 'its file names the tab, after seam’s')
+eq(tab_names(), { 'Code', 'Types', 'Map', 'Tests', 'Scene.ts' }, 'its file names the tab, after seam’s')
 eq(views.shown(pane.subject(), st.view).name, 'Map', 'landed on the view the target names')
 eq(pane_buf(), st.obuf.pane, 'the pane shows seam’s own buffer')
 
@@ -97,7 +97,7 @@ eq(api.nvim_buf_is_valid(code) and api.nvim_buf_get_name(code):match 'Scene.ts$'
 
 seam.hold(nil)
 eq(st.held, nil, 'hold(nil) lets go')
-eq(tab_names(), { 'Code', 'Types', 'Map' }, 'nothing held, no tab')
+eq(tab_names(), { 'Code', 'Types', 'Map', 'Tests' }, 'nothing held, no tab')
 
 local page = api.nvim_create_buf(false, true)
 api.nvim_buf_set_lines(page, 0, -1, false, { 'a thread', 'its second line' })
@@ -113,7 +113,7 @@ eq(st.held, nil, 'wiped, it is let go')
 vim.wait(50)
 eq(require('seam.screen_tree').valid(), true, 'the pane laid out again')
 eq(pane_buf(), st.obuf.pane, 'seam’s buffer in it')
-eq(tab_names(), { 'Code', 'Types', 'Map' }, 'and its tab gone')
+eq(tab_names(), { 'Code', 'Types', 'Map', 'Tests' }, 'and its tab gone')
 
 -- from your code again: here holds nothing unless seam_hold is set; with
 -- it, the buffer it was called from, a file at the repo's root

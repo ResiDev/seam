@@ -45,8 +45,10 @@ end
 --- holding it, `top`; 7 else the title of the test holding it; 8 each
 --- top-level value its own node, `kind = 'value'`, with what it calls; 9
 --- each value's and type's `users`, the declarations at a file's top naming
---- it. An index older than this is made again when seam opens.
-M.VERSION = 9
+--- it; 10 a function named through an object of modules, Convex's
+--- `api.decks.list`, used there.
+--- An index older than this is made again when seam opens.
+M.VERSION = 10
 
 --- The format of the repo's treesitter index, 0 when there is none.
 ---@param root string

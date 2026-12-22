@@ -891,7 +891,7 @@ function M.status()
     if x.open or outline.parent(st.orows, i) then
       row[#row + 1] = 'h'
     end
-    if x.kind == 'fn' or x.kind == 'type' or x.kind == 'file' then
+    if x.kind == 'fn' or x.kind == 'type' or x.kind == 'file' or (x.kind == 'test' and x.line) then
       row[#row + 1] = 'J'
     end
     if st.outline.order == 'tree' then
@@ -1023,6 +1023,8 @@ local function tree_keys(buf)
     elseif x and x.kind == 'type' then
       local sc = require 'seam.screen_code'
       sc.open(sc.type_at { name = x.name, path = x.path, line = x.line, end_line = x.end_line, kind = x.decl_kind })
+    elseif x and x.kind == 'test' and x.line then
+      require('seam.screen_code').open { kind = 'file', path = x.path, line = x.line }
     elseif x and x.kind == 'file' then
       require('seam.screen_code').open { kind = 'file', path = x.path }
     elseif x and x.kind == 'other' then

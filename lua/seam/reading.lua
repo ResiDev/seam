@@ -5,13 +5,14 @@
 -- out but what the filter hides, and that is counted. `x` ticks a file off
 -- as read: kept on disk by what the file was and is, so a tick holds from
 -- one session to the next and is gone once either end changes.
+local bare = require 'seam.bare'
 local changes = require 'seam.changes'
-local code = require 'seam.code'
 local graph = require 'seam.graph'
 local index = require 'seam.index'
 local outline = require 'seam.outline'
 local signs = require 'seam.signs'
 local st = require 'seam.state'
+local tested = require 'seam.tested'
 local M = {}
 
 --- The list's parts, in its order; the first needs no title.
@@ -27,71 +28,6 @@ M.GROUPS = {
 M.BUDGET = 60
 
 ---------------------------------------------------------------- what a file's change is
-
--- a comment a tool reads: a change to one is a change to what runs or is checked
-local DIRECTIVES = { '@ts%-', 'eslint', 'oxlint', 'biome%-', 'prettier%-', 'fallow%-', '__PURE__', 'istanbul', 'c8 ', 'webpack', '@vite', '@jsx', '^///' }
-local function directive(text)
-  for _, d in ipairs(DIRECTIVES) do
-    if text:find(d) then
-      return true
-    end
-  end
-  return false
-end
-
-local queries = {}
-local function comments(lang)
-  if queries[lang] == nil then
-    local ok, q = pcall(vim.treesitter.query.parse, lang, '(comment) @c')
-    queries[lang] = ok and q or false
-  end
-  return queries[lang]
-end
-
---- A version's lines with its comments out, and the lines then blank; as
---- it is when treesitter does not read it.
----@param key string|nil
----@return string
-function M.bare(key)
-  local lines = vim.list_slice(changes.lines(key))
-  local root, text = nil, nil
-  if key then
-    root, text = code.tree(key)
-  end
-  local q = root and comments(code.file(key).lang)
-  if q then
-    local at = {}
-    for _, node in q:iter_captures(root, text) do
-      if not directive(vim.treesitter.get_node_text(node, text)) then
-        local up = node:parent()
-        -- `{/* … */}` in JSX goes with its braces
-        node = up and up:type() == 'jsx_expression' and up:named_child_count() == 1 and up or node
-        at[#at + 1] = { node:range() }
-      end
-    end
-    -- from the last, so the ones before are where they were
-    for i = #at, 1, -1 do
-      local sr, sc, er, ec = unpack(at[i])
-      if sr == er then
-        lines[sr + 1] = lines[sr + 1]:sub(1, sc) .. lines[sr + 1]:sub(ec + 1)
-      else
-        lines[sr + 1] = lines[sr + 1]:sub(1, sc)
-        for l = sr + 2, er do
-          lines[l] = ''
-        end
-        lines[er + 1] = (lines[er + 1] or ''):sub(ec + 1)
-      end
-    end
-  end
-  local out = {}
-  for _, l in ipairs(lines) do
-    l = l:gsub('%s+$', '')
-    if l ~= '' then
-      out[#out + 1] = l
-    end
-  end
-  return table.concat(out, '\n')
-end
 
 local LOCKS = {
   ['pnpm-lock.yaml'] = true,
@@ -117,6 +53,7 @@ end
 ---@field add integer
 ---@field del integer
 ---@field used integer the functions outside it that call into it
+---@field tests seam.TestWord|nil how the change is tested, or what became of its tests; false when there is nothing to say, nil while not yet worked out
 
 ---@param m table
 ---@param C seam.Changes
@@ -134,7 +71,7 @@ local function entry(m, C, path)
     e.group, e.lines = 'generated', add + del
     return e
   end
-  local a, d = changes.counted(M.bare(changes.key(C, path, 'from')), M.bare(changes.key(C, path, 'to')))
+  local a, d = changes.counted(bare.text(changes.key(C, path, 'from')), bare.text(changes.key(C, path, 'to')))
   e.lines = a + d
   -- a file new or gone is that, whatever is in it
   e.group = e.lines == 0 and e.state == 'changed' and 'comments' or index.is_test(path) and 'tests' or 'code'
@@ -167,6 +104,118 @@ local function paths(m, C)
   return out, hidden
 end
 
+---@class seam.TestWord
+---@field text string
+---@field look boolean|nil it is one to look at
+---@field gone boolean|nil
+
+-- of the code changed, what to look at first: that no test reaches it, else
+-- how many tests changed with it, else that those there are stayed the same
+---@param t seam.Tested
+---@return seam.TestWord|false
+local function word(t)
+  if t.of == 0 then
+    return false
+  elseif t.none > 0 then
+    return { text = t.none == t.of and 'none' or 'none for ' .. t.none, look = true }
+  elseif t.changed > 0 then
+    return { text = t.changed .. (t.new == t.changed and ' new' or ' changed') }
+  end
+  return { text = 'same' }
+end
+
+-- of a test file, the same: its tests gone, no longer run, checking less, else changed
+local function test_word(C, path)
+  local list, n = tested.changed_in(C, path), {}
+  for _, c in ipairs(list) do
+    local k = c.note == 'gone' and 'gone'
+      or (c.note == 'skipped' or c.note == 'todo' or c.note == 'only') and 'skipped'
+      or c.note == 'fewer checks' and 'fewer'
+      or c.state
+    n[k] = (n[k] or 0) + 1
+  end
+  if n.gone then
+    return { text = n.gone .. ' gone', look = true, gone = true }
+  elseif n.skipped then
+    return { text = n.skipped .. ' skipped', look = true }
+  elseif n.fewer then
+    return { text = 'fewer checks', look = true }
+  elseif n.changed then
+    return { text = n.changed .. ' changed' }
+  elseif n.new then
+    return { text = n.new .. ' new' }
+  end
+  for _, c in ipairs(tested.changed(C)[path] or {}) do
+    if c.moved then
+      return { text = 'moved' }
+    end
+  end
+  return C.files[path] == 'gone' and { text = 'moved' } or false
+end
+
+---@param m table
+---@param C seam.Changes
+---@param e seam.Reading
+local function tests_of(m, C, e)
+  if index.is_test(e.path) and C.files[e.path] then
+    return test_word(C, e.path)
+  elseif e.group == 'code' and e.state ~= 'gone' then
+    return word(tested.say(m, C, e.path))
+  end
+  return false
+end
+
+--- How the change to one function is tested, its row in the list; that only
+--- its comment changed instead.
+---@param m table
+---@param C seam.Changes
+---@param id string
+---@return seam.TestWord|false
+function M.of_fn(m, C, id)
+  local n = m.graph.nodes[id]
+  local d = changes.decl(C, n.path, n.name)
+  if index.is_test(n.path) or not d then
+    return false
+  elseif bare.only_said(C, n.path, d) then
+    return { text = 'comment' }
+  elseif n.kind == 'value' and not vim.tbl_contains(tested.subjects(m, n.path), n) then
+    return false
+  end
+  return word(tested.say(m, C, n.path, id))
+end
+
+-- the list is there to read without it: how each file is tested, worked out
+-- after, a piece at a time, `done` called as the last is
+local function test_them(m, C, L, done)
+  if L.testing then
+    return
+  end
+  L.testing = true
+  local at, last = 0, vim.uv.hrtime()
+  local function on()
+    if changes.get() ~= C or C.reading ~= L then
+      return
+    end
+    local t0 = vim.uv.hrtime()
+    if at == 0 then
+      tested.changed(C)
+    end
+    while at < #L.out and (vim.uv.hrtime() - t0) / 1e6 < M.BUDGET do
+      at = at + 1
+      L.out[at].tests = tests_of(m, C, L.out[at])
+    end
+    -- those worked out so far shown now and then, not a redraw a piece
+    if done and (at == #L.out or (vim.uv.hrtime() - last) / 1e6 > 700) then
+      last = vim.uv.hrtime()
+      done()
+    end
+    if at < #L.out then
+      vim.defer_fn(on, 5)
+    end
+  end
+  vim.defer_fn(on, 5)
+end
+
 --- The files changed, in the list's order; nil with how many are worked
 --- out of how many while it is being made, a piece at a time, `done` called
 --- once it is whole.
@@ -197,9 +246,20 @@ function M.list(m, C, done)
     for i, g in ipairs(M.GROUPS) do
       rank[g.key] = i
     end
+    -- a test file that lost something before those that only changed
+    local function lost(e)
+      return e.group == 'tests' and e.tests and e.tests.look and 0 or 1
+    end
+    for _, e in ipairs(L.out) do
+      if e.group == 'tests' then
+        e.tests = test_word(C, e.path)
+      end
+    end
     table.sort(L.out, function(a, b)
       if a.group ~= b.group then
         return rank[a.group] < rank[b.group]
+      elseif lost(a) ~= lost(b) then
+        return lost(a) < lost(b)
       end
       local wa, wb = M.weight(a), M.weight(b)
       if wa ~= wb then
@@ -211,6 +271,7 @@ function M.list(m, C, done)
     return true
   end
   if not L.going and some() then
+    test_them(m, C, L, done)
     return L.out, #L.paths, #L.paths
   end
   if not L.going then
@@ -221,6 +282,7 @@ function M.list(m, C, done)
         return
       end
       if some() then
+        test_them(m, C, L, done)
         if done then
           done()
         end
@@ -240,7 +302,10 @@ function M.hidden()
   return C and C.reading and C.reading.hidden or 0
 end
 
--- a changed file's rows opened: its declarations that changed, in its order
+local SIGN = { new = '+', changed = '~', gone = '_' }
+
+-- a changed file's rows opened: its declarations that changed, in its
+-- order; a test file's tests that did, those to look at first on top
 local function decl_rows(m, C, path)
   local out, fns, types = {}, {}, {}
   for _, n in ipairs(m.graph and outline.by_file(m.graph)[path] or {}) do
@@ -250,6 +315,28 @@ local function decl_rows(m, C, path)
   end
   for _, t in ipairs(require('seam.written').types(path) or {}) do
     types[t.name] = t
+  end
+  if index.is_test(path) then
+    for _, c in ipairs(tested.changed_in(C, path)) do
+      local t = c.to or c.from
+      out[#out + 1] = {
+        key = 'f:' .. path .. '\ntest:' .. (c.to and '' or '-') .. t.id,
+        kind = 'test',
+        path = path,
+        name = t.title,
+        change = c,
+        line = c.to and t.line or nil,
+        end_line = c.to and t.e or nil,
+        depth = 1,
+        can_open = false,
+        open = false,
+        seen = false,
+        sign = SIGN[c.state],
+        add = c.add,
+        del = c.del,
+        tests = c.note and { text = c.note, look = c.note ~= 'renamed', gone = c.note == 'gone' } or c.moved and { text = 'moved' } or nil,
+      }
+    end
   end
   for _, d in ipairs((changes.file(C, path) or { list = {} }).list) do
     local n, t = fns[d.name], types[d.name]
@@ -267,13 +354,21 @@ local function decl_rows(m, C, path)
       r.depth, r.can_open, r.open, r.seen = 1, false, false, false
       r.sign = signs.of(m, r, C)
       r.add, r.del = signs.stat(m, r, C)
+      r.tests = r.kind == 'fn' and M.of_fn(m, C, r.id) or nil
       out[#out + 1] = r
     end
   end
   return out
 end
 
-local SIGN = { new = '+', changed = '~', gone = '_' }
+--- Has the file rows to open to: the tests changed in a test file, one gone
+--- with it too, or the declarations changed in another.
+---@param C seam.Changes
+---@param e seam.Reading
+---@return boolean
+function M.opens(C, e)
+  return (index.is_test(e.path) and #tested.changed_in(C, e.path) > 0) or (e.state == 'changed' and changes.count(C, e.path) > 0)
+end
 
 --- The list as the tree's rows; nil with how far it is while it is made.
 ---@param m table
@@ -306,9 +401,10 @@ function M.rows(m, o, done)
       sign = SIGN[e.state],
       add = e.add,
       del = e.del,
-      used = not other and e.used or nil,
+      used = not other and e.group ~= 'tests' and e.used or nil,
+      tests = e.tests or nil,
       seen = false,
-      can_open = not other and e.state == 'changed' and e.group ~= 'comments' and changes.count(C, e.path) > 0,
+      can_open = not other and e.group ~= 'comments' and M.opens(C, e),
       group = e.group ~= last and e.group ~= 'code' and e.group or nil,
       in_group = count[e.group],
     }

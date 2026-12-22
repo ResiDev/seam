@@ -194,6 +194,8 @@ local function subject()
     end
     if x and x.kind == 'type' then
       return { path = x.path, line = x.line, name = x.name }
+    elseif x and x.kind == 'test' then
+      return { path = x.path, line = x.line or 1 }
     end
     return x and (x.kind == 'file' or x.kind == 'other') and { path = x.path, line = 1 } or nil
   end

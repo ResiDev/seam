@@ -393,6 +393,8 @@ function M.hints(back)
   local row = require('seam.map.keys').hints()
   if cur_meta.stop then
     row[#row + 1] = { 'J', 'this use' }
+  elseif cur_meta.go then
+    row[#row + 1] = { 'J', 'code' }
   end
   if cur_meta.kind == 'code' then
     row[#row + 1] = { 'c', 'thread' }
@@ -573,6 +575,9 @@ function M.keys(buf)
           return
         elseif m.stop then
           return require('seam.walk').go(m.stop)
+        elseif m.go then
+          local sc = require 'seam.screen_code'
+          return (st.screen == 'code' and sc.go or sc.open)(vim.deepcopy(m.go))
         end
       end
       if mk.key(k) then

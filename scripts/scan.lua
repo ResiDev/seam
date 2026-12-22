@@ -167,7 +167,7 @@ end
 ---@field imports table<string, { spec: string|nil, name: string }> by the local name
 ---@field reexports table[]
 ---@field top table<string, { line: integer, kind: string, span: integer[], end_line: integer }>
----@field refs table[] each place it names an import or a name of its top, in order: { name, row, col, role, declares, is_type, ns, lib_name, lib_top }, `ns` the namespace import before the dot
+---@field refs table[] each place it names an import or a name of its top, in order: { name, row, col, role, declares, is_type, ns, lib_name, lib_top }, `ns` the namespace import before the dot, or for a function named through an object of modules `convex:<import path>\n<module path>` or `object:<import>\n<module>`
 ---@field loads integer[][] the ranges outside every callable and value, which run when it loads
 ---@field last integer
 
@@ -377,6 +377,36 @@ local function scan(repo, path)
     return prop and text_of(prop, src) or txt
   end
 
+  -- the names after an import's, `library` and `list` of `api.library.list`
+  local function after(node)
+    local out = {}
+    local p = node:parent()
+    while p and p:type() == 'member_expression' and p:field('object')[1]:id() == node:id() do
+      out[#out + 1] = p:field('property')[1]
+      node, p = p, p:parent()
+    end
+    return out
+  end
+  -- a function named through an object of modules, and what says which one.
+  -- `api.decks.mutations.create`, where `api` is Convex's own list of a
+  -- backend's functions, made by a tool and often not in git: the module by
+  -- its path, `create` the last. `api.library.list` of any other import: the
+  -- module by the name the import's own file has it by
+  local function in_modules(node, im)
+    local names = im and im.spec and after(node) or {}
+    if #names < 2 then
+      return nil
+    end
+    if (im.name == 'api' or im.name == 'internal') and im.spec:find '_generated/api' then
+      local last, parts = table.remove(names), {}
+      for i, n in ipairs(names) do
+        parts[i] = text_of(n, src)
+      end
+      return last, 'convex:' .. im.spec .. '\n' .. table.concat(parts, '/')
+    end
+    return names[2], 'object:' .. text_of(node, src) .. '\n' .. text_of(names[1], src)
+  end
+
   local refs, q, ns = {}, Q[lang], nil
   f.refs = refs
   for cid, node in q:iter_captures(root, src) do
@@ -390,13 +420,18 @@ local function scan(repo, path)
       end
       ns = nil
     elseif (f.imports[txt] or f.top[txt]) and not excluded(node) then
+      local im = f.imports[txt]
       local r, c = node:start()
       local ref = { txt, r, c, role(node), declares(node), node:type() == 'type_identifier' }
-      local im = f.imports[txt]
       if im and im.spec and not im.spec:match '^[./]' then
         ref[7], ref[8], ref[9] = false, lib_name(node, im, txt), top_at(node, r)
       end
       refs[#refs + 1] = ref
+      local last, module = in_modules(node, im)
+      if last then
+        local lr, lc = last:start()
+        refs[#refs + 1] = { text_of(last, src), lr, lc, role(last), false, false, module }
+      end
     end
   end
 
