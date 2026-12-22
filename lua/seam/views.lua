@@ -121,6 +121,9 @@ M.list = {
     tab = true,
     displays = { 'outline' },
     has = function(row)
+      if row.files then
+        return vim.iter(row.files):any(require('seam.changes').is_ts)
+      end
       return listed(row) or row.kind == 'fn' or row.kind == 'type'
     end,
     draw = declared_view.draw,

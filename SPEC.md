@@ -502,16 +502,20 @@ seam in its worktree, and pick its start with `f`. Then:
   only the changed rows of the tree, `gx`, the list, and `gC`, since when).
   Every file git names, once, in the tree's place, with the diff on
   and Code in the pane; `gc` again is the tree as it was, the cursor on the
-  file read last. `s` shows the same files in their folders and back, the
-  choice kept for the session: as many layers open as the window holds, so a
-  range fifty commits back is its folders, not two thousand rows. Since when
+  file read last. In each part the files are in their folders, as in the
+  tree (2026-12-22: in one list by how much changed, files that belong
+  together are apart); all open, so that `x` goes from file to file. `s`
+  shows them one after another, the most changed first, and back, the choice
+  kept for the session. The folders were first the tree's own with only what
+  changed left in it, which had tests among the code and no file that is not
+  TypeScript. Since when
   is `F` `f`: the range ends at the working tree, so a branch only says
   where it was left, its merge base with HEAD, and the list has a row for
   each such commit, not for each branch, opening to the commits since. They
   go by the last commit made in the branch, the one worked on last on top.
   Its parts, in order: code, tests, not TypeScript, written by a tool (lock
-  files, `*.gen.ts`, `_generated/`), only comments or blank lines. In a part
-  the first is the one with the most lines of code changed times one more
+  files, `*.gen.ts`, `_generated/`), only comments or blank lines. One after
+  another, the first is the one with the most lines of code changed times one more
   than the functions outside it that call in; comments and blank lines don't
   count, by treesitter, but a comment a tool reads (`@ts-`, `eslint`,
   `prettier-` and the like) does. Nothing is left out but what the filter
@@ -1151,7 +1155,7 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `>` `<` | a level more or less, in the Map |
 | `D` | only what changed, the whole file with that lit, or no diff |
 | `]c` `[c` | the next and previous change |
-| `gc` | the changes to read, as a list or (`s`) in their folders, and back |
+| `gc` | the changes to read, in parts, by folder or (`s`) the most changed first, and back |
 | `x` | in the tree, the changed file read or not |
 | `s` | the tree's order: by folder, or every name in one list, most used or built from most first |
 | `#` | the tree's counts, used by and built from, on or off |

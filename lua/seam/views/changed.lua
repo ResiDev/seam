@@ -37,8 +37,13 @@ local function subject(m, x)
   return x.path, nil
 end
 
--- the changed files under a folder, the filter's leave
-local function files_under(m, C, dir)
+-- the changed files under the folder row `x`, the filter's leave; of a folder of the reading list
+-- those of its part
+local function files_under(m, C, x)
+  if x.files then
+    return x.files
+  end
+  local dir = outline.full(x.item)
   local pre, top, out = dir .. '/', graph.visible(m, 'top'), {}
   for _, p in ipairs(C.list) do
     if p:sub(1, #pre) == pre and top(p) then
@@ -240,7 +245,7 @@ function M.has(m, x, own)
   if not (C and #C.list > 0) or x.kind == 'name' then
     return false
   elseif x.kind == 'dir' then
-    return #files_under(m, C, outline.full(x.item)) > 0
+    return #files_under(m, C, x) > 0
   end
   local path, name = subject(m, x)
   if not name then
@@ -262,7 +267,7 @@ function M.count(m, x)
   elseif x.kind == 'test' then
     return x.change.note or x.change.state
   elseif x.kind == 'dir' then
-    return plural(#files_under(m, C, outline.full(x.item)), 'file') .. ' changed'
+    return plural(#files_under(m, C, x), 'file') .. ' changed'
   end
   local path, name = subject(m, x)
   if not name then
@@ -411,8 +416,16 @@ function M.decl_items(C, path, name, fold)
   return items, ka, kb, d.from and d.from.s - 1 or 0, d.to and d.to.s - 1 or (d.from and d.from.s - 1 or 0)
 end
 
--- a file's lines as the range changed them
+-- a file's lines as the range changed them; one that is no code said to be too long or no text
 local function file_rows(out, C, path)
+  local other = C.others[path]
+  if other and (other.binary or other.add + other.del > M.LONG) then
+    out[#out + 1] = row({ at = { path = path, line = 1 } }):add(
+      other.binary and ' not text, or too big to show: gf opens it' or (' %d lines changed, too many to show: gf opens it'):format(other.add + other.del),
+      'SeamLabel'
+    )
+    return
+  end
   local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
   local now = changes.lines(kb)
   M.lines(out, diff.items(changes.lines(ka), now, { fold = folded(#now) }), ka, kb, path, 0, 0)
@@ -424,7 +437,7 @@ local function folder_file(C, p)
   local key = (M.removed() and '-' or '+') .. (M.whole() and 'w' or '') .. p
   local out = C.rows[key]
   if not out then
-    local s = C.files[p]
+    local s = C.files[p] or C.others[p].state
     out = {
       row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
     }
@@ -576,7 +589,7 @@ function M.draw(out, x, m, ctx)
   if x.kind == 'dir' then
     -- every changed file under it, each whole: nothing is left out or put behind a key. The
     -- ones past what `ctx.want` rows hold are the rest, drawn as they are come to (seam.tail)
-    local list, at = files_under(m, C, outline.full(x.item)), 0
+    local list, at = files_under(m, C, x), 0
     local rest = {
       word = 'file',
       left = function()
@@ -615,14 +628,6 @@ function M.draw(out, x, m, ctx)
         folded = fo.folded,
       })
     end
-  end
-  local other = x.kind == 'other' and C.others[path]
-  if other and (other.binary or other.add + other.del > M.LONG) then
-    out[#out + 1] = row({ at = { path = path, line = 1 } }):add(
-      other.binary and ' not text, or too big to show: gf opens it' or (' %d lines changed, too many to show: gf opens it'):format(other.add + other.del),
-      'SeamLabel'
-    )
-    return
   end
   if not name then
     local start_idx = #out + 1

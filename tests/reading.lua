@@ -126,7 +126,7 @@ eq(
 )
 eq({ list[13].add, list[13].del }, { 1, 1 }, 'a comment changed still counts its lines on its row')
 
-local o = { order = 'read', open = {} }
+local o = { order = 'read', open = {}, flat = true }
 local rows = reading.rows(m, o)
 eq(
   { #rows, rows[1].kind, rows[1].name, rows[1].sign, rows[1].can_open },
@@ -149,12 +149,60 @@ eq({ rows[2].kind, rows[2].id, rows[2].depth }, { 'fn', USED, 1 }, 'opened, the 
 eq(reading.path_of(rows[2]), 'src/used.ts', 'and one of them stands for its file')
 eq(reading.path_of { kind = 'file', key = 'f:src/same.ts' }, nil, 'a file that did not change stands for none')
 
+-- by folder: each part its own
+local function tree_of(open)
+  local f = { order = 'read', open = open or {} }
+  return vim.tbl_map(function(x)
+    return (x.group and '[' .. x.group .. ' ' .. x.in_group .. '] ' or '')
+      .. string.rep('  ', x.depth)
+      .. (x.kind == 'dir' and x.path .. '/' or x.name or x.id:match '%w+$')
+  end, reading.rows(m, f)),
+    reading.rows(m, f),
+    f
+end
+local by_folder, frows, fo = tree_of()
+eq(by_folder, {
+  'src/',
+  '  big.ts',
+  '  left.ts',
+  '  lint.ts',
+  '  new.ts',
+  '  text.ts',
+  '  used.ts',
+  '[tests 1] src/',
+  '  a.test.ts',
+  '[other 2] notes.md',
+  'style.css',
+  '[generated 2] src/',
+  '  routes.gen.ts',
+  'pnpm-lock.yaml',
+  '[comments 2] src/',
+  '  said.ts',
+  '  view.tsx',
+}, 'the files of each part in their folders, as the tree has them')
+eq(#frows[1].files, 6, 'a folder stands for the files of its part alone')
+eq({ frows[1].sign, frows[8].files }, { '~', { 'src/a.test.ts' } }, 'and says that they changed')
+eq({ frows[1].add, frows[1].del }, {
+  vim.iter(frows):slice(2, 7):fold(0, function(n, x)
+    return n + x.add
+  end),
+  vim.iter(frows):slice(2, 7):fold(0, function(n, x)
+    return n + x.del
+  end),
+}, 'and how many lines')
+eq({ #tree_of { ['d:src'] = false }, #tree_of { ['d:tests:src'] = false } }, { #by_folder - 6, #by_folder - 1 }, 'closed in one part, open in the others')
+eq(tree_of({ ['f:src/used.ts'] = true })[8], '    used', 'a file opened in its folder')
+fo.open['d:src'] = false
+eq({ reading.reveal(fo, 'src/big.ts'), fo.open['d:src'], fo.cursor }, { true, nil, 'f:src/big.ts' }, 'a file gone to, its folder open')
+eq(reading.reveal(fo, 'src/same.ts'), false, 'one that did not change is not there to go to')
+
 -- ticks
 eq({ reading.is_read 'src/used.ts', reading.progress() }, { false, 0, 13 }, 'nothing read at first')
 reading.tick('src/used.ts', true)
 reading.tick('notes.md', true)
 reading.tick('src/left.ts', true)
 eq({ reading.is_read 'src/used.ts', reading.progress() }, { true, 3, 13 }, 'ticked, code, notes and a file gone alike')
+eq({ reading.all_read { files = { 'src/used.ts', 'src/left.ts' } }, reading.all_read(frows[1]) }, { true, false }, 'a folder is read when each of its files is')
 ask()
 eq({ reading.progress() }, { 3, 13 }, 'asked again with nothing written since, the ticks stand')
 write('src/used.ts', 'export function used(): number {', '  return 3;', '}')

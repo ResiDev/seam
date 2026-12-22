@@ -167,31 +167,44 @@ return function(t)
       fail('the gone row reads ' .. text)
     end
   end
-  local signed = 0
-  for _, r in ipairs(st.orows) do
-    signed = signed + (r.sign and 1 or 0)
-  end
-
-  -- gc: only the rows with a sign, then all again; ]c [c from row to row
+  -- gc: the files that changed, by folder and one after another, then the tree again; ]c [c from row to row
   t.where 'changed gc'
   local all = #st.orows
   key 'gc'
   if not (st.outline.order == 'read' and st.diff) then
     fail 'gc did not show the list of the changes, the diff on'
   end
-  key 's'
-  if not st.outline.only_changed then
-    fail 's did not show the changes in their folders'
+  local function listed()
+    local files, dirs = {}, 0
+    for _, r in ipairs(st.orows) do
+      dirs = dirs + (r.kind == 'dir' and 1 or 0)
+      if r.kind == 'file' or r.kind == 'other' or r.file then
+        files[#files + 1] = r.path
+      end
+    end
+    table.sort(files)
+    return files, dirs
   end
-  -- all of it, past what the window holds too
+  local files, dirs = listed()
+  if dirs == 0 or #files == 0 then
+    fail(('gc shows %d files in %d folders'):format(#files, dirs))
+  end
+  key 'zM'
+  local _, closed = listed()
+  if #st.orows ~= closed then
+    fail 'zM left a file of the changes shown'
+  end
   key 'zR'
-  if #st.orows ~= signed then
-    fail(('gc kept %d rows, not the %d that changed'):format(#st.orows, signed))
+  key 's'
+  local flat, none = listed()
+  if none ~= 0 or not st.outline.flat then
+    fail 's did not show the changes one after another'
   end
   key 's'
-  if st.outline.order ~= 'read' then
-    fail 's again did not go back to the list'
+  if not vim.deep_equal(files, flat) or not vim.deep_equal(files, (listed())) then
+    fail 'the changes by folder are not the files of the list'
   end
+  key 'zR'
   key 'gc'
   if #st.orows ~= all or st.diff then
     fail 'gc again did not show every row as it was, the diff off'

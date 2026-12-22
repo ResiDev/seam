@@ -145,12 +145,7 @@ function M.redraw(keep, at, still)
   local from = o.before and changes.get() and changes.range().from
   if from and from ~= o.before.from then
     o.before.from = from
-    if o.order == 'read' then
-      o.cursor = nil
-    else
-      o.open = {}
-      M.fit()
-    end
+    o.cursor = nil
   end
   if o.order == 'read' then
     st.orows = reading.rows(m, o, function()
@@ -166,7 +161,7 @@ function M.redraw(keep, at, still)
       o.cursor = st.orows[j or 1].key
     end
   else
-    st.orows = signs.decorate(m, outline.rows(m, o), o.only_changed, o.shows)
+    st.orows = signs.decorate(m, outline.rows(m, o), o.shows)
   end
   -- only this goal: its rows and the folders over them
   local G, gsel = rindex.active(m), lit.sel()
@@ -205,23 +200,15 @@ function M.redraw(keep, at, still)
   S().paint()
 end
 
--- while the changes are read, `target`'s file among them: the list on it, or the folders to go to
--- it in; a file that did not change is in the tree, so that is back. True when it is shown.
+-- while the changes are read, `target`'s file among them: the list on it; a file that did not
+-- change is in the tree, so that is back. True when it is shown.
 local function read_on(target)
   local o = st.outline
   if not o.before then
     return false
   end
-  local path = target:match '^(.*):%d+:' or target
-  if o.order == 'read' then
-    for _, x in ipairs(st.orows or {}) do
-      if x.path == path and x.depth == 0 then
-        o.cursor = x.key
-        return true
-      end
-    end
-  elseif reading.path_of { key = 'f:' .. path } then
-    return false
+  if reading.reveal(o, target:match '^(.*):%d+:' or target) then
+    return true
   end
   M.leave_changes()
   return false
@@ -292,9 +279,8 @@ function M.reveal(target)
   return true
 end
 
---- `gc`: the changes to read, the diff on and Code in the pane: every changed file as a list
---- (seam.reading), or in their folders, whichever `s` left; again, the tree as it was, on the
---- file read last.
+--- `gc`: the changes to read (seam.reading), the diff on and Code in the pane; again, the tree as
+--- it was, on the file read last.
 function M.changes()
   local o, x = st.outline, M.at()
   if o.before then
@@ -320,39 +306,19 @@ function M.changes()
   local path = reading.path_of(x)
   o.cursor = path and 'f:' .. path or nil
   st.diff, st.whole, st.view.at, st.view.aside = true, nil, 'Code', nil
-  o.open = {}
-  if o.folders then
-    M.in_folders()
-  else
-    o.order = 'read'
-  end
+  o.open, o.order = {}, 'read'
   M.redraw(false)
 end
 
---- The changed files in their folders, as much of it open as the window holds; not drawn yet.
-function M.in_folders()
-  local o = st.outline
-  o.order, o.only_changed, o.open = 'tree', true, {}
-  o.opened = function(it)
-    return signs.touched(index.model(), it) or nil
-  end
-  M.fit()
-end
-
---- `s` while the changes are read: the list by what there is to check, or the files in their
---- folders; the choice stays. The cursor stays on its file.
+--- `s` while the changes are read: each part's files in their folders, or one after another, the
+--- most changed first; the choice stays. The cursor stays on its file.
 function M.sort_changes()
   local o, x = st.outline, M.at()
   local path = reading.path_of(x)
-  o.folders = not o.folders or nil
-  if o.folders then
-    M.in_folders()
-    if path then
-      outline.reveal(index.model(), o, path)
-    end
-  else
-    o.order, o.only_changed, o.opened, o.open = 'read', nil, nil, {}
-    o.cursor = path and 'f:' .. path or nil
+  o.flat = not o.flat or nil
+  o.cursor = nil
+  if path then
+    reading.reveal(o, path)
   end
   M.redraw(false)
 end
@@ -363,7 +329,7 @@ function M.leave_changes()
   if not b then
     return
   end
-  o.before, o.only_changed, o.opened = nil, nil, nil
+  o.before = nil
   o.order, o.open, o.cursor = b.order, b.open, b.cursor
   st.diff, st.whole, st.view.at, st.view.aside = b.diff, b.whole, b.at, b.aside
 end
@@ -390,7 +356,11 @@ local function to_unread(i)
     end
     cursor_to(st.orows[j].key)
   else
-    vim.notify('seam: every changed file here is read', vim.log.levels.INFO)
+    local n, all = reading.progress()
+    vim.notify(
+      'seam: ' .. (n < all and reading.on() and (all - n) .. ' not read yet, in the folders closed' or 'every changed file here is read'),
+      vim.log.levels.INFO
+    )
   end
 end
 
@@ -437,8 +407,8 @@ local function fold(k)
     end)
     if outline.fold(index.model(), st.outline, st.orows, i, k) then
       M.redraw(false, at)
-    elseif k == '+' and st.outline.order == 'tree' then
-      vim.notify('seam: every folder and file is open, l opens what a function calls', vim.log.levels.INFO)
+    elseif k == '+' and (st.outline.order == 'tree' or reading.on()) then
+      vim.notify('seam: every folder and file is open' .. (reading.on() and '' or ', l opens what a function calls'), vim.log.levels.INFO)
     elseif k == '-' then
       vim.notify('seam: everything is closed', vim.log.levels.INFO)
     end
@@ -483,14 +453,6 @@ function M.back()
   return true
 end
 
---- With only what changed shown: as much of it open as the window holds.
-function M.fit()
-  local m, o = index.model(), st.outline
-  outline.fit(m, o, function()
-    return signs.decorate(m, outline.rows(m, o), true, o.shows)
-  end, api.nvim_win_get_height(st.owin.tree) - 1)
-end
-
 --- `]c` `[c`: the cursor on the next row that changed, or the one before.
 ---@param d integer
 function M.next_change(d)
@@ -513,7 +475,7 @@ function M.next_file(d)
   local _, i = M.at()
   local files = {}
   for k, r in ipairs(rows) do
-    if r.kind == 'file' or (reading.on() and r.depth == 0) then
+    if r.kind == 'file' or r.kind == 'other' or (reading.on() and r.file) then
       files[#files + 1] = k
     end
   end
@@ -765,7 +727,7 @@ function M.all_keys()
     {
       'The tree',
       {
-        { 's', 'order: by folder, or every name most used, or built from most, first; with gc, the files as a list or in their folders' },
+        { 's', 'order: by folder, or every name most used, or built from most, first; with gc, by folder or the most changed first' },
         { '#', 'used by and built from on the tree, or off' },
         { 'C', 'with a review chosen: each row its Changes cover ends with the sections that do, §1·3, or off' },
         { 'f t v', 'what a file lists: its functions, types, values, each on or off' },
@@ -859,7 +821,7 @@ function M.status()
     -- reading the changes: what they need, the folding they share with every tree in ?
     row = {
       'x',
-      { 's', reading.on() and 'in folders' or 'as a list' },
+      { 's', st.outline.flat and 'in folders' or 'most changed first' },
       { 'F', 'since when' },
       { 'gc', 'all files' },
     }

@@ -26,7 +26,7 @@ local COUNTS, WIDER = 5, 18
 -- and with the counts on a tree that has changes, room for the lines added
 -- and removed before them
 local STATS = 11
-local WORDS = { used = 'most used first', calls = 'built from most first', read = 'to read, most changed and used first' }
+local WORDS = { used = 'most used first', calls = 'built from most first', read = 'to read, by folder' }
 local LIT = { f = '%#SeamShowF#', t = '%#SeamShowT#', v = '%#SeamShowV#' }
 
 --- The tree's width: wider with the counts, the sorted list's wider again.
@@ -46,7 +46,7 @@ end
 ---@param o seam.Outline
 ---@return string|nil
 function M.order_word(o)
-  return WORDS[o.order]
+  return o.order == 'read' and o.flat and 'to read, most changed and used first' or WORDS[o.order]
 end
 
 local function dir_name(it)
@@ -252,6 +252,8 @@ function M.rows(buf, m, o, rows)
     wd = math.max(wd, (x.del or 0) > 0 and #tostring(x.del) + 1 or 0)
   end
   local read_list = o.order == 'read'
+  -- its files one after another, each with its folder after its name
+  local listed = read_list and o.flat
   local TITLE = {}
   for _, g in ipairs(reading.GROUPS) do
     TITLE[g.key] = g.title
@@ -263,7 +265,9 @@ function M.rows(buf, m, o, rows)
       out[#out].virt_lines = { { { '' } }, { { '  ' .. TITLE[x.group], 'SeamSection' }, { '  ' .. x.in_group, 'SeamLabel' } } }
     end
     -- the range's sign in the left column, or a file ticked off
-    local ticked = x.sign and x.depth ~= nil and (x.kind == 'file' or x.kind == 'other' or x.file) and reading.is_read(x.path)
+    local ticked = x.sign
+      and x.depth ~= nil
+      and ((x.kind == 'file' or x.kind == 'other' or x.file) and reading.is_read(x.path) or x.files and reading.all_read(x))
     r:add(ticked and '✓' or x.sign or ' ', x.sign and signs.HL[x.sign])
     r:add ' '
     local ges = G and rindex.chunks(G, m, x)
@@ -311,7 +315,7 @@ function M.rows(buf, m, o, rows)
     -- it the name leaves, at least 12 columns of it
     local file = flat and x.depth == 0 and (x.kind == 'fn' or x.kind == 'type') and x.path:match '[^/]+$'
     -- in the reading list a file's folder, its nearest end
-    if read_list and x.depth == 0 then
+    if listed and x.depth == 0 then
       file = x.path:match '^(.*)/[^/]*$'
       local most = math.max(12, room - api.nvim_strwidth(M.name(m, x)) - 4)
       if file and api.nvim_strwidth(file) > most then
@@ -321,7 +325,7 @@ function M.rows(buf, m, o, rows)
     if file then
       local left = room - api.nvim_strwidth(M.name(m, x))
       -- in the reading list the name first: its folder has what that leaves, and nothing of too little
-      left = read_list and x.depth == 0 and left - 2 or math.max(12, left)
+      left = listed and x.depth == 0 and left - 2 or math.max(12, left)
       local w = math.min(#file + 2, left)
       if w < 8 then
         w, file = 0, nil
@@ -435,13 +439,7 @@ function M.rows(buf, m, o, rows)
       'SeamLabel'
     )
   elseif #out == 0 then
-    local wait = o.only_changed and changes.waiting()
-    out[1] = row():add(
-      wait and '  ' .. wait
-        or o.only_changed and '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree'
-        or '  nothing the filter lets through',
-      'SeamLabel'
-    )
+    out[1] = row():add('  nothing the filter lets through', 'SeamLabel')
   end
   draw.put(buf, out)
 end

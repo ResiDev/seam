@@ -299,7 +299,7 @@ eq(words, {
   ['src/sum.test.ts'] = '2 gone',
   ['src/more.test.ts'] = 'moved',
 }, 'the column of the list')
-local rows = reading.rows(m, { order = 'read', open = { ['f:' .. T] = true, ['f:src/sum.ts'] = true } })
+local rows = reading.rows(m, { order = 'read', flat = true, open = { ['f:' .. T] = true, ['f:src/sum.ts'] = true } })
 local opened = {}
 for _, r in ipairs(rows) do
   if r.depth == 1 then
@@ -320,7 +320,7 @@ eq(opened, {
 
 local sum_key = 'f:src/sum.ts\n' .. id('src/sum.ts', 'sum')
 opened = {}
-for _, r in ipairs(reading.rows(m, { order = 'read', open = { ['f:src/sum.ts'] = true, [sum_key] = true } })) do
+for _, r in ipairs(reading.rows(m, { order = 'read', flat = true, open = { ['f:src/sum.ts'] = true, [sum_key] = true } })) do
   if r.depth == 2 then
     opened[#opened + 1] = r.kind .. ' ' .. r.name .. ' ' .. (r.tests and r.tests.text or '-')
     st.outline = { order = 'read' }

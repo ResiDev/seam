@@ -102,22 +102,6 @@ function M.stat(m, x, C)
   end
 end
 
---- Is this folder or file of the tree one the range changed? What `gc`
---- opens.
----@param m table
----@param it table a tree.walk item
----@return boolean
-function M.touched(m, it)
-  local C = changes.get()
-  if not C then
-    return false
-  end
-  if it.kind == 'dir' then
-    return dir_sign(m, C, outline.full(it)) ~= nil
-  end
-  return C.files[it.path] ~= nil
-end
-
 -- the end of row i's block: the last row under it
 local function block_end(rows, i)
   local j = i
@@ -199,16 +183,15 @@ local function gone_file(rows, path, put)
 end
 
 --- The tree's rows with the range's signs, `x.sign`, and the rows gone
---- where they were; with `only`, just the rows with a sign.
+--- where they were.
 ---@param m table
 ---@param rows seam.ORow[]
----@param only? boolean
 ---@param shows table<string, boolean> what a file lists (seam.outline), a gone declaration only when it lists its kind
 ---@return seam.ORow[]
-function M.decorate(m, rows, only, shows)
+function M.decorate(m, rows, shows)
   local C = changes.get()
   if not (C and #C.list > 0) then
-    return only and {} or rows
+    return rows
   end
   local adds = {}
   local function put(after, r)
@@ -235,9 +218,7 @@ function M.decorate(m, rows, only, shows)
     if x.sign then
       x.add, x.del = M.stat(m, x, C)
     end
-    if x.sign or not only then
-      out[#out + 1] = x
-    end
+    out[#out + 1] = x
   end
   for _, x in ipairs(adds[0] or {}) do
     keep(x)

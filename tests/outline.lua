@@ -83,23 +83,6 @@ eq(row(rows, 'd:pa').item.segs, { 'pa', 'src' }, 'a lone folder joins its packag
 eq({ row(rows, 'd:pa').open, row(rows, 'd:pa/src/sub').open, row(rows, 'd:pa/src/sub').can_open }, { true, false, true }, 'open and closed folders')
 eq({ row(rows, 'f:pa/src/main.ts').can_open, row(rows, 'f:pa/src/types.ts').can_open }, { false, false }, 'a file of no function does not open')
 
--- opened until closed by a rule of the screen's (gc): the folders and files it names, the rest as the tree has them
-do
-  local go = functions_only()
-  go.opened = function(it)
-    return (it.path == 'pa/src/sub' or it.path == 'pa/src/a.ts') or nil
-  end
-  local grows = outline.rows(m, go)
-  eq(
-    { row(grows, 'd:pa/src/sub').open, row(grows, 'f:pa/src/a.ts').open, row(grows, 'f:pa/src/b.ts').open, row(grows, 'd:pa').open },
-    { true, true, false, true },
-    'a rule opens what it names'
-  )
-  local _, si = row(grows, 'd:pa/src/sub')
-  outline.key(m, go, grows, si, 'h')
-  eq(row(outline.rows(m, go), 'd:pa/src/sub').open, false, 'and one closed stays closed')
-end
-
 -- l on a file: its functions in the file's order, all alike
 local _, fi = row(rows, 'f:pa/src/a.ts')
 eq(outline.key(m, o, rows, fi, 'l'), 'redraw', 'l opens a file')
@@ -551,13 +534,6 @@ do
 
   -- only what changed shown: only that opens
   fo = functions_only()
-  fo.opened = function(it)
-    return it.path == 'pa' or it.path == 'pa/src/a.ts'
-  end
-  press 'zM'
-  press 'zR'
-  eq(open(), { 'd:pa', 'f:pa/src/a.ts' }, 'with gc, zR opens what changed')
-
   -- the row of something gone stays the cursor's while its file is open
   fo = functions_only()
   local r = outline.rows(m, fo)
@@ -570,26 +546,6 @@ do
   eq(fo.cursor, 'd:pa', 'and gives it to the nearest above that is')
   fo.order = 'used'
   eq(press '+', nil, 'a sorted list has no folders to open')
-
-  -- fit: as many layers open as a window holds
-  local function fitted(h, cursor)
-    fo = functions_only()
-    fo.opened = function()
-      return true
-    end
-    fo.cursor = cursor
-    local left = outline.fit(m, fo, function()
-      return outline.rows(m, fo)
-    end, h)
-    return left, #outline.rows(m, fo)
-  end
-  local _, full = fitted(1000)
-  eq({ fitted(full, a1k) }, { false, full }, 'all of it when it fits, nothing closed')
-  eq(fo.cursor, a1k, 'and the cursor where it was')
-  local left, n = fitted(full - 1, a1k)
-  eq({ left, n < full, open() }, { true, true, { 'd:pa', subk, 'd:pb' } }, 'one row too many: the files closed, every folder open')
-  eq(fo.cursor, 'f:pa/src/a.ts', 'the cursor on the file its row was in')
-  eq({ fitted(1, a1k), fo.cursor }, { true, 'd:pa' }, 'a window that holds next to nothing: the top')
 end
 
 -- files written since the index was started

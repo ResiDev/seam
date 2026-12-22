@@ -19,10 +19,8 @@ end
 ---@class seam.Outline
 ---@field order 'tree'|'used'|'calls'|'read' 'read' the reading list, whose rows are seam.reading's
 ---@field open table<string, boolean> a row's key -> opened (true) or closed (false); nil is its default
----@field only_changed boolean|nil `gc` in folders: only the rows the range changed, their folders and files open until closed
----@field folders boolean|nil `s` while the changes are read: the files in their folders, not the list; kept for the session
+---@field flat boolean|nil `s` while the changes are read: the files one after another, the most changed first, not in their folders; kept for the session
 ---@field before table|nil while the changes are read (`gc`): the tree, the diff and the pane's tab as they were, and `from`, the range's start it was drawn for
----@field opened (fun(it: table): boolean|nil)|nil with `only_changed`: is a folder or file (a tree.walk item) open until closed? nil, as the tree has it
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
 ---@field covered boolean|nil `C`: each row the chosen review's Changes cover ends with the sections that do, `§1·3`
@@ -41,6 +39,7 @@ end
 ---@field seen boolean a call already open above on its branch: dim, it does not open
 ---@field used integer|nil with the counts: its fan-in, M.fan's
 ---@field calls integer|nil with the counts: its fan-out, M.fan's
+---@field files string[]|nil a folder of the reading list: the changed files in it of that part of the list, the only ones it stands for
 ---@field own boolean|nil on the code screen: the left is showing its code already, so the pane has its Map in Code's place
 
 ---@class seam.Fan
@@ -528,9 +527,6 @@ function M.rows(m, o)
       end
       if row.can_open then
         local want = o.open[key]
-        if want == nil and o.opened then
-          want = o.opened(it)
-        end
         if want == nil then
           want = it.kind == 'dir' and open_first(m, it)
         end
@@ -738,10 +734,10 @@ function M.fold(m, o, rows, i, k)
   else
     local to = k == 'zR'
     for _, it in ipairs(o.order == 'tree' and walk(m) or {}) do
-      -- with only what changed shown, only that is opened
-      if not to or not o.opened or o.opened(it) == true then
-        o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
-      end
+      o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
+    end
+    for _, key in ipairs(o.order == 'read' and require('seam.reading').keys(m, o) or {}) do
+      o.open[key] = to
     end
     for _, r in ipairs(to and {} or rows) do
       if r.kind == 'fn' and r.open then
@@ -764,46 +760,6 @@ function M.fold(m, o, rows, i, k)
   end
   o.cursor = j and rows[j].key or o.cursor
   return 'redraw'
-end
-
---- Opened as far as `h` rows hold: everything closed, then a layer at a time as `+` does, up to
---- the last that fits; the first layer, when not even that one does. `rows()` reads the rows of
---- `o` as it is. True when something is left closed.
----@param m table
----@param o seam.Outline
----@param rows fun(): seam.ORow[]
----@param h integer
----@return boolean
-function M.fit(m, o, rows, h)
-  local cursor, all = o.cursor, rows()
-  if #all <= h or o.order ~= 'tree' then
-    return false
-  end
-  M.fold(m, o, all, 1, 'zM')
-  local now = rows()
-  while true do
-    local before = vim.deepcopy(o.open)
-    if not M.fold(m, o, now, 1, '+') then
-      break
-    end
-    local more = rows()
-    if #more > h then
-      o.open = before
-      break
-    end
-    now = more
-  end
-  -- the row the cursor was on, or the last still shown of those it is under
-  o.cursor = now[1] and now[1].key
-  local i = M.find(all, cursor)
-  while i do
-    if M.find(now, all[i].key) then
-      o.cursor = all[i].key
-      break
-    end
-    i = M.parent(all, i)
-  end
-  return true
 end
 
 --- What a key does to the outline, the cursor on row `i` of `rows`: `l`

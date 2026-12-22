@@ -311,12 +311,16 @@ local function one_file(out, C, path, here, width)
 end
 
 -- a folder's files one after another, the ones past what the pane shows drawn as they are come to (seam.tail)
-local function folder(out, C, m, dir, ctx)
+local function folder(out, C, m, x, ctx)
+  local dir = outline.full(x.item)
   local pre, top = dir .. '/', graph.visible(m, 'top')
   local function under(p)
     return p:sub(1, #pre) == pre and top(p) and not index.is_test(p)
   end
-  local list = C and vim.tbl_filter(under, C.list) or {}
+  -- a folder of the reading list has the files of its part, its tests where that is what they are
+  local list = C and (x.files and vim.tbl_filter(function(p)
+    return C.files[p] ~= nil
+  end, x.files) or vim.tbl_filter(under, C.list)) or {}
   local on = #list > 0 and C or nil
   if not on then
     list = vim.tbl_filter(under, vim.tbl_keys(outline.files(m)))
@@ -371,7 +375,7 @@ end
 function M.draw(out, x, m, _, ctx)
   local C = changed.on() and changes.get() or nil
   if x.kind == 'dir' then
-    return folder(out, C, m, outline.full(x.item), ctx)
+    return folder(out, C, m, x, ctx)
   end
   local n = x.kind == 'fn' and m.graph.nodes[x.id]
   one_file(out, C, n and n.path or x.path, n and n.name or x.name, ctx.width)

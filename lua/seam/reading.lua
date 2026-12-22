@@ -1,10 +1,11 @@
--- The reading list, `gc`: every file the range changed, once, in the order
--- worth reading: the code that changed most and is used most first, then
--- tests, the files that are not TypeScript, those a tool writes, and those
--- where only comments or blank lines changed. Nothing git names is left
--- out but what the filter hides, and that is counted. `x` ticks a file off
--- as read: kept on disk by what the file was and is, so a tick holds from
--- one session to the next and is gone once either end changes.
+-- The reading list, `gc`: every file the range changed, once, in parts: the
+-- code, then tests, the files that are not TypeScript, those a tool writes,
+-- and those where only comments or blank lines changed. A part's files are in
+-- their folders, as in the tree, or on `s` one after another, the most
+-- changed and used first. Nothing git names is left out but what the filter
+-- hides, and that is counted. `x` ticks a file off as read: kept on disk by
+-- what the file was and is, so a tick holds from one session to the next and
+-- is gone once either end changes.
 local bare = require 'seam.bare'
 local changes = require 'seam.changes'
 local graph = require 'seam.graph'
@@ -13,6 +14,7 @@ local outline = require 'seam.outline'
 local signs = require 'seam.signs'
 local st = require 'seam.state'
 local tested = require 'seam.tested'
+local tree = require 'seam.tree'
 local M = {}
 
 --- The list's parts, in its order; the first needs no title.
@@ -217,7 +219,7 @@ local function test_them(m, C, L, done)
   vim.defer_fn(on, 5)
 end
 
---- The files changed, in the list's order; nil with how many are worked
+--- The files changed, by part, the most changed and used first; nil with how many are worked
 --- out of how many while it is being made, a piece at a time, `done` called
 --- once it is whole.
 ---@param m table
@@ -305,11 +307,11 @@ end
 
 local SIGN = { new = '+', changed = '~', gone = '_' }
 
--- a changed test's row, under the row `over` is the key of
-local function test_row(c, over, depth)
+-- a changed test's row, under the row `over` is the key of; `named`, its file in its key
+local function test_row(c, over, depth, named)
   local t = c.to or c.from
   return {
-    key = over .. '\ntest:' .. (depth > 1 and c.path .. ' ' or '') .. (c.to and '' or '-') .. t.id,
+    key = over .. '\ntest:' .. (named and c.path .. ' ' or '') .. (c.to and '' or '-') .. t.id,
     kind = 'test',
     path = c.path,
     name = t.title,
@@ -329,8 +331,8 @@ end
 
 -- a changed file's rows opened: its declarations that changed, in its
 -- order, one opened to the tests that changed with it; a test file's tests
--- that did, those to look at first on top
-local function decl_rows(m, C, o, path)
+-- that did, those to look at first on top; `depth` theirs
+local function decl_rows(m, C, o, path, depth)
   local out, fns, types = {}, {}, {}
   for _, n in ipairs(m.graph and outline.by_file(m.graph)[path] or {}) do
     if n.kind ~= 'module' then
@@ -342,7 +344,7 @@ local function decl_rows(m, C, o, path)
   end
   if index.is_test(path) then
     for _, c in ipairs(tested.changed_in(C, path)) do
-      out[#out + 1] = test_row(c, 'f:' .. path, 1)
+      out[#out + 1] = test_row(c, 'f:' .. path, depth)
     end
   end
   for _, d in ipairs((changes.file(C, path) or { list = {} }).list) do
@@ -358,7 +360,7 @@ local function decl_rows(m, C, o, path)
       r = { key = 'f:' .. path .. '\ntype:' .. t.name, kind = 'type', path = path, name = t.name, line = t.line, end_line = t.end_line, decl_kind = t.kind }
     end
     if r then
-      r.depth, r.can_open, r.open, r.seen = 1, false, false, false
+      r.depth, r.can_open, r.open, r.seen = depth, false, false, false
       r.sign = signs.of(m, r, C)
       r.add, r.del = signs.stat(m, r, C)
       r.tests = r.kind == 'fn' and M.of_fn(m, C, r.id) or nil
@@ -367,7 +369,7 @@ local function decl_rows(m, C, o, path)
       r.can_open = #with > 0
       r.open = r.can_open and o.open[r.key] == true
       for _, c in ipairs(r.open and with or {}) do
-        out[#out + 1] = test_row(c, r.key, 2)
+        out[#out + 1] = test_row(c, r.key, depth + 1, true)
       end
     end
   end
@@ -381,6 +383,75 @@ end
 ---@return boolean
 function M.opens(C, e)
   return (index.is_test(e.path) and #tested.changed_in(C, e.path) > 0) or (e.state == 'changed' and changes.count(C, e.path) > 0)
+end
+
+-- the row of a changed file, and those it is open to
+local function file_row(out, m, C, o, e, depth)
+  local key = 'f:' .. e.path
+  local gone, other = e.state == 'gone', C.others[e.path] ~= nil
+  local r = {
+    key = key,
+    kind = gone and not other and 'gone' or other and 'other' or 'file',
+    file = gone and not other or nil,
+    name = e.path:match '[^/]+$',
+    depth = depth,
+    path = e.path,
+    sign = SIGN[e.state],
+    add = e.add,
+    del = e.del,
+    used = not other and e.group ~= 'tests' and e.used or nil,
+    tests = e.tests or nil,
+    seen = false,
+    can_open = not other and e.group ~= 'comments' and M.opens(C, e),
+  }
+  r.open = r.can_open and o.open[key] == true
+  out[#out + 1] = r
+  if r.open then
+    vim.list_extend(out, decl_rows(m, C, o, e.path, depth + 1))
+  end
+end
+
+-- a folder is in each part that has a file of it, a row of its own in each
+local function dir_key(group, path)
+  return 'd:' .. (group == 'code' and '' or group .. ':') .. path
+end
+
+-- a part's files in their folders, as the tree has them, a folder with the lines of those in it
+local function in_folders(out, m, C, o, part, group)
+  local entries = {}
+  for _, e in ipairs(part) do
+    entries[e.path] = e
+  end
+  local over, shut = {}, nil
+  -- the packages with no file here are left out
+  for _, it in ipairs(tree.walk({ ispkg = m.ispkg, pkgsorted = {} }, entries)) do
+    if shut and it.depth <= shut then
+      shut = nil
+    end
+    for d = #over, it.depth + 1, -1 do
+      over[d] = nil
+    end
+    local e = it.payload
+    if e then
+      for _, dir in ipairs(over) do
+        dir.files[#dir.files + 1] = e.path
+        dir.add, dir.del = dir.add + e.add, dir.del + e.del
+        dir.sign = (not dir.sign or dir.sign == '+') and e.state == 'new' and '+' or '~'
+      end
+      if not shut then
+        file_row(out, m, C, o, e, it.depth)
+      end
+    else
+      local key = dir_key(group, it.path)
+      local r = { key = key, kind = 'dir', depth = it.depth, path = it.path, item = it, seen = false, can_open = true, add = 0, del = 0, files = {} }
+      r.open = o.open[key] ~= false
+      over[it.depth + 1] = r
+      if not shut then
+        out[#out + 1] = r
+        shut = not r.open and it.depth or nil
+      end
+    end
+  end
 end
 
 --- The list as the tree's rows; nil with how far it is while it is made.
@@ -397,38 +468,58 @@ function M.rows(m, o, done)
   if not list then
     return nil, at, n
   end
-  local out, last, count = {}, nil, {}
-  for _, e in ipairs(list) do
-    count[e.group] = (count[e.group] or 0) + 1
-  end
-  for _, e in ipairs(list) do
-    local key = 'f:' .. e.path
-    local gone, other = e.state == 'gone', C.others[e.path] ~= nil
-    local r = {
-      key = key,
-      kind = gone and not other and 'gone' or other and 'other' or 'file',
-      file = gone and not other or nil,
-      name = e.path:match '[^/]+$',
-      depth = 0,
-      path = e.path,
-      sign = SIGN[e.state],
-      add = e.add,
-      del = e.del,
-      used = not other and e.group ~= 'tests' and e.used or nil,
-      tests = e.tests or nil,
-      seen = false,
-      can_open = not other and e.group ~= 'comments' and M.opens(C, e),
-      group = e.group ~= last and e.group ~= 'code' and e.group or nil,
-      in_group = count[e.group],
-    }
-    last = e.group
-    r.open = r.can_open and o.open[key] == true
-    out[#out + 1] = r
-    if r.open then
-      vim.list_extend(out, decl_rows(m, C, o, e.path))
+  local out = {}
+  for _, g in ipairs(M.GROUPS) do
+    local part = vim.tbl_filter(function(e)
+      return e.group == g.key
+    end, list)
+    local first = #out + 1
+    if o.flat then
+      for _, e in ipairs(part) do
+        file_row(out, m, C, o, e, 0)
+      end
+    else
+      in_folders(out, m, C, o, part, g.key)
+    end
+    if out[first] then
+      out[first].group = g.key ~= 'code' and g.key or nil
+      out[first].in_group = #part
     end
   end
   return out
+end
+
+--- Every folder and file of the list, by the key it is opened by: a folder open until closed,
+--- a file closed until opened.
+---@param m table
+---@param o seam.Outline
+---@return string[]
+function M.keys(m, o)
+  local out = {}
+  for _, x in ipairs(M.rows(m, { order = 'read', flat = o.flat, open = {} }) or {}) do
+    if x.can_open then
+      out[#out + 1] = x.key
+    end
+  end
+  return out
+end
+
+--- The cursor on the file `path`, the folders over it open; false when the list has it not.
+---@param o seam.Outline
+---@param path string
+---@return boolean
+function M.reveal(o, path)
+  local C = changes.get()
+  for _, e in ipairs(C and C.reading and C.reading.out or {}) do
+    if e.path == path then
+      for dir in vim.fs.parents(path) do
+        o.open[dir_key(e.group, dir)] = nil
+      end
+      o.cursor = 'f:' .. path
+      return true
+    end
+  end
+  return false
 end
 
 ---------------------------------------------------------------- ticks
@@ -534,6 +625,18 @@ function M.path_of(x)
   local C = changes.get()
   local p = x and x.kind ~= 'dir' and x.key:match '^f:([^\n]*)'
   return p and C and (C.files[p] or C.others[p]) and p or nil
+end
+
+--- Is every file of the folder row `x` read?
+---@param x seam.ORow
+---@return boolean
+function M.all_read(x)
+  for _, p in ipairs(x.files) do
+    if not M.is_read(p) then
+      return false
+    end
+  end
+  return true
 end
 
 --- Is the reading list on the tree?
