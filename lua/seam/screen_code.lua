@@ -9,6 +9,7 @@ local arrange = require 'seam.arrange'
 local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
+local odraw = require 'seam.draw.outline'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
@@ -227,8 +228,8 @@ local function heads(m, e)
     c:add('   ' .. e.decl.kind .. ' in ', 'SeamLabel')
     draw.path(c, e.path, e.decl.line)
   else
-    c:add(label(m, e), 'SeamBold'):add('   file in ', 'SeamLabel')
-    draw.path(c, e.path:match '^(.*/)' or '')
+    c:add(label(m, e), 'SeamBold')
+    odraw.file_in(c, e.path)
   end
   if st.code.display ~= 'code' then
     c:add('   ' .. st.code.display, 'SeamText')

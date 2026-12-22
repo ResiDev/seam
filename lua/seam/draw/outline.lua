@@ -407,6 +407,17 @@ function M.name_head(h, n)
   end
 end
 
+--- Where a file is, after its name in a head: its folder, or that it is in none.
+---@param h table the row
+---@param path string
+function M.file_in(h, path)
+  local dir = path:match '^(.*/)'
+  h:add(dir and '   file in ' or '   file at the top of the repo', 'SeamLabel')
+  if dir then
+    draw.path(h, dir)
+  end
+end
+
 --- The pane's head: what the row is and where, then the tabs of the views
 --- that have something for it, the one shown lit.
 ---@param buf integer
@@ -434,8 +445,8 @@ function M.pane_head(buf, m, o, x, sv)
       h:add(o.order == 'used' and ('   used by ' .. x.used) or ('   built from ' .. x.calls), 'SeamLabel')
     end
   elseif x and x.kind == 'file' then
-    h:add(M.name(m, x), 'SeamBold'):add('   file in ', 'SeamLabel')
-    draw.path(h, x.path:match '^(.*/)' or '')
+    h:add(M.name(m, x), 'SeamBold')
+    M.file_in(h, x.path)
     h:add(count and ('   ' .. count) or (', ' .. draw.plural(#outline.functions(m, x.path), 'function')), 'SeamLabel')
   elseif x and x.kind == 'type' then
     local s0 = h.b
