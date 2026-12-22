@@ -260,10 +260,6 @@ function M.compose(win, buf, opts)
     hint = 'send',
     on_save = function(body, label_kind)
       local th = rdoc.add_thread(b.doc, anchor, body, { label = label_kind or 'note' })
-      if (b.fold_level or 0) >= 2 then
-        b.folded = b.folded or {}
-        b.folded[th.id] = false
-      end
       vim.notify(('seam: started [%s] thread #%d on %s'):format(th.label, th.id, loc), vim.log.levels.INFO)
       active.refresh()
     end,

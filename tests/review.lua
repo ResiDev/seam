@@ -774,7 +774,25 @@ do
       return rows
     end
     expect(#hrows(0) > 3, 'a thread is rows under its line')
-    expect(hrows(3)[2].virt ~= nil, 'and folded to a mark, a mark on its line')
+    local folded = hrows(rdraw.FOLDED)
+    eq(
+      { #folded, folded[2].meta.envelope, #folded[2].virt, folded[2].virt[1][2] },
+      { 3, { 9 }, 1, (rdraw.move 'you') },
+      'folded, its envelope by the number and nothing else'
+    )
+    eq(active.new_state(hdoc).fold_level, rdraw.FOLDED, 'which is how a review opens')
+    -- a thread on a range: its envelope on the first line, no bracket down the others
+    hdoc.threads[1].lines = { 1, 3 }
+    folded = hrows(rdraw.FOLDED)
+    eq({ #folded, folded[1].meta.envelope, folded[2].virt, folded[3].virt }, { 3, { 9 }, nil, nil }, 'on a range, on its first line alone')
+    expect(hrows(0)[2].virt ~= nil, 'and open, its bracket down its lines')
+    hdoc.threads[1].lines = { 2, 2 }
+    local one = {}
+    for l = 1, 3 do
+      one[l] = draw.row({ kind = 'code', lnum = l }):add('line ' .. l, 'SeamText')
+    end
+    rdraw.splice_code_rows(one, 1, 'h.ts', hdoc, { fold_level = rdraw.FOLDED, folded = { [9] = false }, range = { 1, 3 }, width = 80 })
+    eq({ #one > 3, one[2].meta.envelope }, { true, nil }, 'asked for, it opens under its line, and the envelope is gone')
     st.threads_hidden = true
     local open, mark = hrows(0), hrows(3)
     eq({ #open, open[2].virt, #mark, mark[2].virt }, { 3, nil, 3, nil }, 'hidden, the code keeps its rows and has no mark, however the threads are folded')

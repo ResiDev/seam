@@ -7,6 +7,7 @@ local api = vim.api
 local active = require 'seam.review.active'
 local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
+local rdraw = require 'seam.review.draw'
 local folds = require 'seam.review.folds'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
@@ -392,6 +393,9 @@ function M.hints(back)
   local x = M.subject()
   local row = require('seam.map.keys').hints()
   vim.list_extend(row, require('seam.views.testkeys').hints())
+  if cur_meta.envelope then
+    table.insert(row, 1, { 'za', 'thread' })
+  end
   if cur_meta.stop then
     row[#row + 1] = { 'J', 'this use' }
   elseif cur_meta.go then
@@ -739,12 +743,13 @@ function M.keys(buf)
       end
       local n = api.nvim_buf_line_count(st.obuf.pane)
       local cur = api.nvim_win_get_cursor(w.pane)[1]
-      local cur_cid = draw.meta(st.obuf.pane, cur).thread_id
+      local cur_cid = rdraw.thread_on(draw.meta(st.obuf.pane, cur))
       local i = cur + k[2]
       while i >= 1 and i <= n do
         local m = draw.meta(st.obuf.pane, i)
-        if m.kind == 'thread' and m.thread_id ~= cur_cid then
-          while i > 1 and draw.meta(st.obuf.pane, i - 1).thread_id == m.thread_id do
+        local id = rdraw.thread_on(m)
+        if id and id ~= cur_cid then
+          while m.kind == 'thread' and i > 1 and draw.meta(st.obuf.pane, i - 1).thread_id == m.thread_id do
             i = i - 1
           end
           api.nvim_win_set_cursor(w.pane, { i, 0 })

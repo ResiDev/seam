@@ -10,6 +10,7 @@ local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
 local odraw = require 'seam.draw.outline'
+local rdraw = require 'seam.review.draw'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
@@ -905,7 +906,7 @@ function M.status()
   if j_target() or st.code.ref then
     rg[#rg + 1] = 'J'
   end
-  rg[#rg + 1] = { 'c', 'thread' }
+  rg[#rg + 1] = cur_meta.envelope and { 'za', 'open thread' } or { 'c', 'thread' }
   rg[#rg + 1] = 'K'
   rg[#rg + 1] = 'gs'
   -- the pane hidden: the key that brings it back, in place of its own
@@ -1245,12 +1246,13 @@ local function code_keys(buf)
       local b = st.cbuf.code
       local n = api.nvim_buf_line_count(b)
       local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
-      local cur_cid = draw.meta(b, cur).thread_id
+      local cur_cid = rdraw.thread_on(draw.meta(b, cur))
       local i = cur + k[2]
       while i >= 1 and i <= n do
         local m = draw.meta(b, i)
-        if m.kind == 'thread' and m.thread_id ~= cur_cid then
-          while i > 1 and draw.meta(b, i - 1).thread_id == m.thread_id do
+        local id = rdraw.thread_on(m)
+        if id and id ~= cur_cid then
+          while m.kind == 'thread' and i > 1 and draw.meta(b, i - 1).thread_id == m.thread_id do
             i = i - 1
           end
           api.nvim_win_set_cursor(st.cwin.code, { i, 0 })

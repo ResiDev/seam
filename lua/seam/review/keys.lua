@@ -357,12 +357,14 @@ function M.pane(buf)
   end, o(buf))
   vim.keymap.set('n', ']t', function()
     screen.jump_pane(1, function(m, cur_m)
-      return m.kind == 'thread' and m.thread_id ~= cur_m.thread_id
+      local id = rdraw.thread_on(m)
+      return id ~= nil and id ~= rdraw.thread_on(cur_m)
     end)
   end, o(buf))
   vim.keymap.set('n', '[t', function()
     screen.jump_pane(-1, function(m, cur_m)
-      return m.kind == 'thread' and m.thread_id ~= cur_m.thread_id
+      local id = rdraw.thread_on(m)
+      return id ~= nil and id ~= rdraw.thread_on(cur_m)
     end)
   end, o(buf))
   vim.keymap.set('n', ']r', function()
@@ -659,7 +661,7 @@ function M.status()
     local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
     local loc = anchor and anchor.file and (rdoc.basename(anchor.file) .. (anchor.lines and (':' .. anchor.lines[1]) or '')) or 'prose'
     local fl = rdraw.FOLD_LABELS[b.fold_level or 0] or ''
-    local left = ('pane · %s'):format(loc) .. (b.fold_level and b.fold_level > 0 and ('  [%s]'):format(fl) or '')
+    local left = ('pane · %s'):format(loc) .. (b.fold_level and b.fold_level ~= rdraw.FOLDED and ('  [threads %s]'):format(fl) or '')
     local g2 = { { '<S-Tab>', 'chunks' }, { ']t [t', 'thread' }, { ']r [r', 'ref' } }
     if #said.stops(st.rbuf.pane) > 0 then
       table.insert(g2, 1, { ']n [n', 'note' })
@@ -670,6 +672,9 @@ function M.status()
       table.insert(g2, 1, { 'zT', 'threads hidden' })
     end
     table.insert(g2, 1, { 's', 'explain' })
+    if draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(st.rwin.pane)[1]).envelope then
+      table.insert(g2, 1, { 'za', 'thread' })
+    end
     if has_back then
       g2[#g2 + 1] = { 'gb', 'back' }
     else
