@@ -373,13 +373,9 @@ local function wrapped(h, a, b)
   return wa ~= nil and wb ~= nil and sa:match '^%S*' == sb:match '^%S*' and sa ~= sb and vim.deep_equal(wa, wb)
 end
 
---- The hunks between `a` and `b` where the text changed: lines that only moved left or right, or
---- were only broken at other places, are in none, unless that is all that changed.
----@param a string[]
----@param b string[]
----@return seam.Hunk[]
-function M.text_hunks(a, b)
-  local all, out = M.hunks(a, b), {}
+-- the hunks of `all` with something changed in them but where a line starts or is broken
+local function said(all, a, b)
+  local out = {}
   for _, h in ipairs(all) do
     if h.na > 0 and h.nb > 0 then
       if not wrapped(h, a, b) then
@@ -389,6 +385,25 @@ function M.text_hunks(a, b)
       out[#out + 1] = h
     end
   end
+  return out
+end
+
+--- Do `a` and `b` say different things, lines moved left or right or broken elsewhere aside?
+---@param a string[]
+---@param b string[]
+---@return boolean
+function M.differs(a, b)
+  return #said(M.hunks(a, b), a, b) > 0
+end
+
+--- The hunks between `a` and `b` where the text changed: lines that only moved left or right, or
+--- were only broken at other places, are in none, unless that is all that changed.
+---@param a string[]
+---@param b string[]
+---@return seam.Hunk[]
+function M.text_hunks(a, b)
+  local all = M.hunks(a, b)
+  local out = said(all, a, b)
   return #out > 0 and out or all
 end
 

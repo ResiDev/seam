@@ -554,6 +554,14 @@ seam in its worktree, and pick its start with `f`. Then:
   types, and the pane's Code and Types, beside the tree too. The status line starts `added
   lines` or `added and removed lines` while it is. It diffs the filter's range. A row or file the range left
   alone shows as it is.
+- **The shapes that changed, in Types** (2026-12-22, a trial). With the diff
+  on, a file's or folder's Types is only the types and signatures that
+  changed, as code and not as the view's own columns: a column cut at its
+  width said the same twice when the change was past the cut. The high-level
+  change first, then `<Tab>` to the code. What changed only inside, and what
+  is gone, is named under them, so nothing changed goes unsaid; comments
+  alone are inside. Seen from the outside a value (`const x = query({…})`)
+  has no signature, so one is always inside.
 - **Code with the diff is CodeDiff's inline diff,** drawn into the pane:
   codediff.nvim's `compute_diff`, which works on any lines. Without
   codediff, Vim's own `vim.text.diff` and seam's drawing in the same shape.
@@ -1530,6 +1538,8 @@ lua/seam/
   screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K, a walk's stop
   walk.lua          a walk on the code screen: the places L H step through, which it is on, its head, starting one with gu
   uses.lua          where a function, a value or a type is used, as a walk's stops, from the index alone
+  used.lua          who uses a declaration, in the words at the end of its first line
+  views/shapes.lua  the types and signatures the range changed: Types with the diff on
   views/uses.lua    the Uses view: a walk's uses by folder and file, the one shown lit
   views/names.lua   the Types view of a name in the code: a method's line, the type it is in, the types it names; a value's type the server says, where none is written
   types.lua         types as data: a hover to what a function takes and gives, each repo type's flow, a signature fitted to a row

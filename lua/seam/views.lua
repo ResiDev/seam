@@ -9,6 +9,7 @@ local changed_view = require 'seam.views.changed'
 local code_view = require 'seam.views.code'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
+local shapes_view = require 'seam.views.shapes'
 local st = require 'seam.state'
 local tests_view = require 'seam.views.tests'
 local map_view = require 'seam.views.map'
@@ -114,11 +115,19 @@ M.list = {
     name = 'Types',
     tab = true,
     displays = { 'types' },
+    -- with the diff on, what the range changed of a file's or a folder's, and all of them on `o`
+    displays_of = function(row)
+      local both = changed_view.on() and (row.kind == 'file' or row.kind == 'dir') and changed_view.has(index.model(), row, true)
+      return both and { 'changed', 'all' } or { 'types' }
+    end,
     has = function()
       return true
     end,
-    draw = function(out, row, m, _, ctx)
+    draw = function(out, row, m, display, ctx)
       ctx.diff = changed_view.on()
+      if display == 'changed' and shapes_view.draw(out, row, m, ctx.width) then
+        return
+      end
       -- on the code screen, what the server says of the name at its level first
       local lead = require('seam.told').rows(row)
       row = as_name(row, m)

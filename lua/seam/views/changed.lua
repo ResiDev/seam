@@ -12,6 +12,7 @@ local code = require 'seam.code'
 local diff = require 'seam.diff'
 local draw = require 'seam.draw'
 local graph = require 'seam.graph'
+local index = require 'seam.index'
 local outline = require 'seam.outline'
 local st = require 'seam.state'
 local tv = require 'seam.typesview'
@@ -334,6 +335,10 @@ function M.lines(out, items, ka, kb, path, a0, b0)
     last = math.max(last, b0 + (it.b or 0))
   end
   local gw = math.max(4, #tostring(last))
+  -- who uses each declaration, at its first line, as Code says without the diff
+  local used = require 'seam.used'
+  local m = kb == path and index.model() or nil
+  local by = m and used.lines(m, path) or {}
   for _, it in ipairs(items) do
     if it.kind == 'fold' then
       out[#out + 1] = row():add(string.rep(' ', gw - 1) .. '  ⋯ ' .. plural(it.n, 'line') .. ' unchanged', 'SeamLabel')
@@ -347,6 +352,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
       r:add(string.format(' %' .. gw .. 'd  ', l), 'SeamGutter')
       local start = r.b
       code.add(r, kb, l)
+      used.add(r, by[l])
       if it.kind == 'add' then
         M.add_lit(r, start, it.spans, all_new)
       end

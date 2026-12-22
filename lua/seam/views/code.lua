@@ -193,6 +193,8 @@ function M.lines(out, m, path, s, e, nodes, diffed)
   local whole = s == 1 and e == #code.file(path).lines
   local inline = diffed and cd.diff_of(path, not whole and #nodes == 1 and nodes[1].name or nil)
   local marks = inline and {} or cd.marks(path)
+  local used = require 'seam.used'
+  local by = used.lines(m, path)
   M.rows(out, path, set, {}, function(cr, start, src, l)
     if marks[l] then
       cr.h[#cr.h + 1] = { 0, start, cd.MARK_HL[marks[l]], 160 }
@@ -201,6 +203,7 @@ function M.lines(out, m, path, s, e, nodes, diffed)
       code.underline(cr, start, src, r[1], r[2], r[3])
     end
     cr.meta.start = start
+    used.add(cr, by[l])
     for _, h in ipairs(hints[l] or {}) do
       cr.virt = cr.virt or {}
       cr.virt[#cr.virt + 1] = { start + h.col, h.text }
