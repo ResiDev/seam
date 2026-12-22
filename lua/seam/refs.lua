@@ -1,5 +1,6 @@
 -- The refs a range of changes can start from, git's say: HEAD first, then
--- the branches, the tags and the recent commits; and the picker over them,
+-- where this branch left the main one, the recent commits, the branches,
+-- those here before those on a remote, and the tags; and the picker over them,
 -- a ref typed narrowing it, or taken as it is when git knows it. The range
 -- always ends at the working tree: to see another branch, check it out.
 local api = vim.api
@@ -20,12 +21,31 @@ function M.known(root, ref)
   return vim.trim(git(root, { 'rev-parse', '--verify', '--quiet', ref .. '^{commit}' })) ~= ''
 end
 
+--- Where the branch checked out left the main one: what the remote says its main branch is, else
+--- `main` or `master` here. Nil on a repository with neither, or at that very commit.
+---@param root string
+---@return string|nil hash, string|nil name the main branch
+function M.base(root)
+  local name = vim.trim(git(root, { 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD' }))
+  for _, b in ipairs { 'main', 'master' } do
+    name = name == '' and M.known(root, b) and b or name
+  end
+  if name == '' then
+    return nil
+  end
+  local at = vim.trim(git(root, { 'merge-base', name, 'HEAD' }))
+  if at == '' or at == vim.trim(git(root, { 'rev-parse', 'HEAD' })) then
+    return nil
+  end
+  return at:sub(1, 9), name
+end
+
 ---@class seam.Ref: seam.Pick
 ---@field what string a branch, a tag, a commit
 ---@field note string its subject
 
---- What `from` can be: HEAD first, then the branches, the tags and the 40
---- last commits.
+--- What `from` can be: HEAD first, then where the branch left the main one, the 40 last commits,
+--- the branches here, those on a remote, and the tags; each kind the newest first.
 ---@param root string
 ---@return seam.Ref[]
 function M.list(root)
@@ -36,21 +56,31 @@ function M.list(root)
       out[#out + 1] = { id = id, name = name, used_by = 0, what = what, note = note or '' }
     end
   end
-  add('HEAD', 'HEAD', 'the last commit', vim.trim(git(root, { 'log', '-1', '--format=%s' })))
-  local refs = git(
-    root,
-    { 'for-each-ref', '--sort=-committerdate', '--format=%(refname)%09%(refname:short)%09%(contents:subject)', 'refs/heads', 'refs/remotes', 'refs/tags' }
-  )
-  for line in refs:gmatch '[^\n]+' do
-    local full, short, subject = line:match '^(.-)\t(.-)\t(.*)$'
-    if full and not full:match '/HEAD$' then
-      add(short, short, full:match '^refs/tags/' and 'tag' or 'branch', subject)
-    end
-  end
+  local commits = {}
   for line in git(root, { 'log', '-n', '40', '--format=%h%x09%cr%x09%s' }):gmatch '[^\n]+' do
     local h, when, subject = line:match '^(.-)\t(.-)\t(.*)$'
     if h then
-      add(h, h .. ' ' .. subject, 'commit, ' .. when, subject)
+      commits[#commits + 1] = { h, when, subject }
+    end
+  end
+  add('HEAD', 'HEAD', 'the last commit', commits[1] and commits[1][3] or '')
+  local base, main = M.base(root)
+  if base then
+    add(base, main .. ' ' .. base, 'where it left ' .. main, vim.trim(git(root, { 'log', '-1', '--format=%s', base })))
+  end
+  for i, c in ipairs(commits) do
+    -- the last commit is HEAD, in the list already
+    if i > 1 then
+      add(c[1], c[1] .. ' ' .. c[3], 'commit, ' .. c[2], c[3])
+    end
+  end
+  for _, where in ipairs { 'refs/heads', 'refs/remotes', 'refs/tags' } do
+    local refs = git(root, { 'for-each-ref', '--sort=-committerdate', '--format=%(refname)%09%(refname:short)%09%(contents:subject)', where })
+    for line in refs:gmatch '[^\n]+' do
+      local full, short, subject = line:match '^(.-)\t(.-)\t(.*)$'
+      if full and not full:match '/HEAD$' then
+        add(short, short, where == 'refs/tags' and 'tag' or 'branch', subject)
+      end
     end
   end
   return out
@@ -67,19 +97,20 @@ local function ref_row(p, W)
 end
 
 --- The picker of what `from` can be, over window `over`; `done(ref)` with
---- the ref picked; not called when nothing is.
+--- the ref picked; not called when nothing is. As wide as the window, or `width`.
 ---@param root string
 ---@param over integer
 ---@param done fun(ref: string)
 ---@param closed fun()
-function M.pick(root, over, done, closed)
+---@param width? integer
+function M.pick(root, over, done, closed, width)
   picker.open {
-    title = 'from',
+    title = 'changes from',
     noun = 'refs',
     keys = '<CR> pick it, or the ref typed   <C-n>/<C-p> next   <Esc> back',
     over = over,
     col = 0,
-    width = api.nvim_win_get_width(over) - 2,
+    width = width or api.nvim_win_get_width(over) - 2,
     rows = math.min(20, vim.o.lines - 8),
     items = M.list(root),
     node = function()

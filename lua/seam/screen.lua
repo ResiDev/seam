@@ -359,6 +359,14 @@ function M.filter_changed()
   end
 end
 
+--- The range shown from now on, git asked what changed in it.
+---@param r seam.Range
+function M.set_range(r)
+  st.range = r
+  M.ask_changes()
+  M.types_landed()
+end
+
 function M.open_filter()
   filter_panel.open {
     filter = function()
@@ -370,11 +378,7 @@ function M.open_filter()
     end,
     changed = M.filter_changed,
     range = require('seam.changes').range,
-    set_range = function(r)
-      st.range = r
-      M.ask_changes()
-      M.types_landed()
-    end,
+    set_range = M.set_range,
   }
 end
 
