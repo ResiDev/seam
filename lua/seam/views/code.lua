@@ -203,7 +203,7 @@ function M.lines(out, m, path, s, e, nodes, diffed)
       code.underline(cr, start, src, r[1], r[2], r[3])
     end
     cr.meta.start = start
-    used.add(cr, by[l])
+    used.over(cr, by[l], start)
     for _, h in ipairs(hints[l] or {}) do
       cr.virt = cr.virt or {}
       cr.virt[#cr.virt + 1] = { start + h.col, h.text }

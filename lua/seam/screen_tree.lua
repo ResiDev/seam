@@ -311,6 +311,7 @@ function M.changes()
     open = o.open,
     cursor = o.cursor,
     diff = st.diff,
+    whole = st.whole,
     at = st.view.at,
     aside = st.view.aside,
     from = changes.range().from,
@@ -318,7 +319,7 @@ function M.changes()
   -- the file the cursor was on, else the first
   local path = reading.path_of(x)
   o.cursor = path and 'f:' .. path or nil
-  st.diff, st.view.at, st.view.aside = true, 'Code', nil
+  st.diff, st.whole, st.view.at, st.view.aside = true, nil, 'Code', nil
   o.open = {}
   if o.folders then
     M.in_folders()
@@ -364,7 +365,7 @@ function M.leave_changes()
   end
   o.before, o.only_changed, o.opened = nil, nil, nil
   o.order, o.open, o.cursor = b.order, b.open, b.cursor
-  st.diff, st.view.at, st.view.aside = b.diff, b.at, b.aside
+  st.diff, st.whole, st.view.at, st.view.aside = b.diff, b.whole, b.at, b.aside
 end
 
 --- The next changed file's row after row `i` not read yet, round the ends.
@@ -753,8 +754,11 @@ function M.all_keys()
       'The pane',
       {
         { '<Tab>', 'the next tab: Code, Types, Map' },
-        { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
-        { 'D', 'the diff: the added lines in all of the code; only the changes, the removed lines too; or off; here and on the code screen, for the session' },
+        {
+          'D',
+          'the diff: only what changed; the whole file with that lit; or off. What is new is on green, what is gone with nothing in its place on red; for the session',
+        },
+        { 'o <S-Tab>', 'the same view another way: with the diff on, the old lines too; the Map by folder, type or library' },
         { '<M-j> <M-k>', 'scroll it half a screen' },
       },
     },
@@ -833,8 +837,8 @@ function M.status()
   if pane.can_scroll() then
     pgroup[#pgroup + 1] = '<M-j> <M-k>'
   end
-  if pane.can_diff() and not st.outline.before then
-    pgroup[#pgroup + 1] = { 'D', (select(2, require('seam.views.changed').says())) }
+  if not st.diff then
+    vim.list_extend(pgroup, pane.diff_hints())
   end
   if x then
     if x.can_open and not x.open then
@@ -855,7 +859,6 @@ function M.status()
     -- reading the changes: what they need, the folding they share with every tree in ?
     row = {
       'x',
-      { 'D', (select(2, require('seam.views.changed').says())) },
       { 's', reading.on() and 'in folders' or 'as a list' },
       { 'F', 'since when' },
       { 'gc', 'all files' },
@@ -870,6 +873,10 @@ function M.status()
       end, row)
     )
     seam = { 's', 'F', 'q' }
+  end
+  if st.diff then
+    -- what the diff shows is chosen while it is read: first, where a narrow window keeps them
+    row = vim.list_extend(pane.diff_hints(), row)
   end
   if active.doc() then
     table.insert(seam, #seam, { '2 3', 'tabs' })
@@ -896,7 +903,7 @@ end
 
 local function tree_keys(buf)
   vim.keymap.set('n', '<Tab>', pane.step(1), o(buf))
-  vim.keymap.set('n', '<S-Tab>', pane.step(1, true), o(buf))
+  vim.keymap.set('n', '<S-Tab>', pane.display, o(buf))
   pane.view_keys(buf)
   hints.keys(buf, M.all_keys)
   vim.keymap.set('n', 'q', function()

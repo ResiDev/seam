@@ -158,8 +158,7 @@ local function toggle_goal_fold()
   screen.redraw(true, false)
 end
 
--- `D`: the removed lines with the added ones, or how many there were alone. A review's code is
--- always its diff, so the third state `D` has beside the tree is not one here.
+-- `o`: the old lines with the new ones, or how many there were alone, as beside the tree.
 local function toggle_removed()
   local changed = require 'seam.views.changed'
   changed.show_removed(not changed.removed())
@@ -269,8 +268,8 @@ function M.left(buf)
   end, o(buf))
   vim.keymap.set('n', '<Tab>', step_pane_mode, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
-  vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
-  vim.keymap.set('n', 'D', toggle_removed, o(buf))
+  vim.keymap.set('n', 'D', toggle_whole_file, o(buf))
+  vim.keymap.set('n', 'o', toggle_removed, o(buf))
   vim.keymap.set('n', 'zM', function()
     folds.all_threads(false)
   end, o(buf))
@@ -372,8 +371,8 @@ function M.pane(buf)
     end
   end, o(buf))
   vim.keymap.set('n', '<S-Tab>', folds.toggle_chunks, o(buf))
-  vim.keymap.set('n', 'W', toggle_whole_file, o(buf))
-  vim.keymap.set('n', 'D', toggle_removed, o(buf))
+  vim.keymap.set('n', 'D', toggle_whole_file, o(buf))
+  vim.keymap.set('n', 'o', toggle_removed, o(buf))
   vim.keymap.set('n', 'za', function()
     folds.toggle_at(st.rwin.pane, st.rbuf.pane)
   end, o(buf))
@@ -460,7 +459,7 @@ function M.all_keys()
           { 'za / <Tab>', "open or fold the chunk or thread under the cursor; a thread's place to look, its code here" },
           { '<S-Tab>', 'toggle fold all / expand all chunks in current thread or section' },
           { 'zR / zM', 'every thread open under its code, or folded to its envelope' },
-          { 'D', 'the removed lines with the added ones, or how many there were' },
+          { 'o', 'the old lines with the new ones, or how many each replaced' },
           { 'zn', "the review's marks by the line numbers hidden, or shown again" },
         },
       },
@@ -477,7 +476,7 @@ function M.all_keys()
           { 'J / <CR>', 'on a step or data named in words: the list on it (gb back)' },
           { 'J / <CR>', 'a place to look or a line of code: seam Code on it (K returns); a folded chunk opened; a thread full-screen' },
           { '2 / 3', 'switch to Changes / Threads tab' },
-          { 'W', 'chunk vs whole file' },
+          { 'D', 'only what changed, or the whole file with that lit' },
           { '<Esc> / K', 'back to left pane / previous view' },
         },
       },
@@ -514,7 +513,7 @@ function M.all_keys()
           { 'j k', 'move across sections, their data, their steps and files (the row shows live on right)' },
           { 'l / <CR>', 'enter right pane to read & start/reply to inline threads; <CR> on a file or chunk as J' },
           { 'J', "a step, file or chunk: seam Code on it (K returns); data: its type's declaration; a group: on its first; a section: its Groups & Chunks" },
-          { '<Tab> / W', "a step's Explain, its Diff, Types, Map · only its code or its whole file" },
+          { '<Tab> / D', "a step's Explain, its Diff, Types, Map · only its code or its whole file" },
           { '} {', 'next / previous group or section' },
           { '3', 'switch to Threads tab' },
           { 'L H', 'next / previous section, round the ends' },
@@ -550,7 +549,7 @@ function M.all_keys()
         { '3', 'switch to Threads tab' },
         { 's', "on a group's row its words hidden or shown · on a member's, the group's words over it" },
         { 'zn / zR / zM', 'the marks by the line numbers hidden or shown · every thread open or folded' },
-        { '<S-Tab> / W', 'toggle fold all chunks · chunk vs whole-file diff' },
+        { '<S-Tab> / D', 'toggle fold all chunks · chunk vs whole-file diff' },
       },
     },
   }
@@ -633,7 +632,8 @@ function M.status()
       table.insert(g2, 1, { 'zn', 'notes' })
     end
     table.insert(g2, 1, { 's', 'explain' })
-    table.insert(g2, 2, { 'D', require('seam.views.changed').removed() and 'added only' or 'and removed' })
+    table.insert(g2, 2, { 'D', b.whole_file and 'only the changes' or 'whole file' })
+    table.insert(g2, 3, { 'o', require('seam.views.changed').removed() and 'new lines alone' or 'old lines too' })
     if draw.meta(st.rbuf.pane, api.nvim_win_get_cursor(st.rwin.pane)[1]).envelope then
       table.insert(g2, 1, { 'za', 'thread' })
     end

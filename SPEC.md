@@ -500,7 +500,7 @@ seam in its worktree, and pick its start with `f`. Then:
   (`design/mocks/changed-lines.png`, added 2026-11-30).
 - **`gc` is the one key to the changes** (decided 2026-12-22; it was `gc`,
   only the changed rows of the tree, `gx`, the list, and `gC`, since when).
-  Every file git names, once, in the tree's place, with the added lines on
+  Every file git names, once, in the tree's place, with the diff on
   and Code in the pane; `gc` again is the tree as it was, the cursor on the
   file read last. `s` shows the same files in their folders and back, the
   choice kept for the session: as many layers open as the window holds, so a
@@ -541,18 +541,20 @@ seam in its worktree, and pick its start with `f`. Then:
   the diff shown. Your gitsigns keys.
 - **The diff is a toggle, `D`, not a view** (decided 2026-11-01,
   `design/mocks/diff-code.png`, `diff-types.png`; it was the Changed tab).
-  Off when seam opens; then, a press each, the added lines, the removed
-  ones with them, off again (2026-12-22: removed code between the lines
-  stops the reading, and most reading is of what is there now). In the added
-  lines a line's end says how many were removed there, `−4`, or, where
-  nothing was put in their place, the removed lines themselves are there on
-  red, there being no green to say that something changed: all of a block of
+  Off when seam opens; then, a press each, only what changed, the whole file
+  with that lit, off again. There is one diff, the new code on green
+  (2026-12-22: old code between the lines stops the reading, and most reading
+  is of what is there now), and `D` says only how much of the file it is drawn
+  on. At a line's end is how many old lines it replaced, `−4`; where nothing
+  was put in their place, the removed lines themselves are there on red, there
+  being no green to say that something changed: all of a block of
   up to eight, else as far as its third line that is not blank and `⋯ 19 more
   removed`. The words that changed on a line are lit as they are beside the
-  removed ones, and a file all new is on no green. It holds for the whole
+  removed ones, and a file all new is on no green; something new in a file
+  that was there is on green, however much of it is shown. It holds for the whole
   session, for both sides at once: the code screen's left, its code and its
-  types, and the pane's Code and Types, beside the tree too. The status line starts `added
-  lines` or `added and removed lines` while it is. It diffs the filter's range. A row or file the range left
+  types, and the pane's Code and Types, beside the tree too. The status line says which
+  while it is. It diffs the filter's range. A row or file the range left
   alone shows as it is.
 - **The Outline: what is declared, not how it works** (2026-12-22, a trial).
   One tab for a folder, a file, or a function's file: types, constants and
@@ -566,6 +568,10 @@ seam in its worktree, and pick its start with `f`. Then:
   start for the same reason: what it lists is what the Outline has. What
   changed only inside, and what is gone, is named under it, so no change goes
   unsaid; a comment alone is inside.
+- **Who uses a declaration is over it** (2026-12-22), a row of its own that is
+  no line of the code and that the cursor does not stop on: at the end of the
+  line it was past the pane's edge as often as not. Three by name, the rest
+  counted.
 - **Code with the diff is CodeDiff's inline diff,** drawn into the pane:
   codediff.nvim's `compute_diff`, which works on any lines. Without
   codediff, Vim's own `vim.text.diff` and seam's drawing in the same shape.
@@ -576,14 +582,15 @@ seam in its worktree, and pick its start with `f`. Then:
   lines at other places, is not a change, unless
   that is all the change there is. The `+` and `-` counted on the tree are
   git's own and still have it.
-- **What is folded goes with `D`,** not with a key of its own (2026-12-22; it
-  was two displays on `o`, changes only and whole file). The added lines are
-  to read, so all of the code is there and the pane opens on the first
-  change; the removed ones are to check, so every run of unchanged lines is
-  folded to `⋯ 12 lines unchanged` with three lines kept around each change
-  (`design/mocks/changed-signs.png`). `D` keeps the line you were reading, so
-  on a `−4` it shows those four lines. A folder's files one after another,
-  and a file of more than 4000 lines, are their changes only either way. On
+- **The old lines are on `o`,** the key that shows a view another way
+  (2026-12-22; they were `D`'s second state, which folded the code as well, so
+  one key changed two things). They come where they were, over what replaced
+  them, folded or whole as `D` has it, and go with the next `D`. A review's
+  code has the same two keys: `D` its changed lines or every line (it was `W`),
+  `o` the old lines. A run of unchanged lines is folded to `⋯ 12 lines
+  unchanged` with three lines kept around each change
+  (`design/mocks/changed-signs.png`), and `D` keeps the line you were reading.
+  A file of more than 4000 lines is its changes only either way. On
   the code screen nothing is folded. codediff has no folding (its roadmap
   lists it), so the folds are seam's.
 - **The tree folds a layer at a time,** everywhere at once: `-` closes the
@@ -1138,11 +1145,11 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `J` `K` | the code screen on it, and back to the very row or name; `3K` three back; back to the tree is `K` until there |
 | `gu` | walk its uses on the code screen, a function's, a value's or a type's; `L` `H` the next and previous, `K` back |
 | `<Tab>` | the next view |
-| `o` `<S-Tab>` | the next display of the pane's view; `o` since 2026-12-22, as `<S-Tab>` never reaches Neovim on the user's WSL machine |
+| `o` `<S-Tab>` | the same view another way: the old lines with the new ones while the diff is on, else its next display; `o` since 2026-12-22, as `<S-Tab>` never reaches Neovim on the user's WSL machine |
 | `gs` | the code, or its types, on the code screen |
 | `+` `-` | open and close the type under the cursor, one level a press |
 | `>` `<` | a level more or less, in the Map |
-| `D` | the added lines, the removed ones with them, or no diff |
+| `D` | only what changed, the whole file with that lit, or no diff |
 | `]c` `[c` | the next and previous change |
 | `gc` | the changes to read, as a list or (`s`) in their folders, and back |
 | `x` | in the tree, the changed file read or not |
@@ -1542,7 +1549,7 @@ lua/seam/
   screen_code.lua   the code screen: the trail, the code or its types (views/codetypes.lua), the name under the cursor answered in the pane, J K, a walk's stop
   walk.lua          a walk on the code screen: the places L H step through, which it is on, its head, starting one with gu
   uses.lua          where a function, a value or a type is used, as a walk's stops, from the index alone
-  used.lua          who uses a declaration, in the words at the end of its first line
+  used.lua          who uses a declaration, in the words over it
   views/declared.lua the Outline: what a file declares, without the insides of functions; with the diff on, what changed of it
   views/uses.lua    the Uses view: a walk's uses by folder and file, the one shown lit
   views/names.lua   the Types view of a name in the code: a method's line, the type it is in, the types it names; a value's type the server says, where none is written
@@ -1632,7 +1639,7 @@ marked as read from `files` and written back there, never as a chunk. So
 one list of members serves both ways of writing a group, and what a chunk
 with no `lines` means is said once, in `doc.lua`: its lines are the file's
 whole diff from the review's base, each run of unchanged lines folded
-(`W` shows every line); its `+` `-` are the file's as the tree counts them,
+(`D` shows every line); its `+` `-` are the file's as the tree counts them,
 git's histogram diff, a section counting a file once however many members
 name it; its threads are every thread on a line of the file; its stop on
 the code screen is the file at the first line the range changed, and a file
@@ -1642,7 +1649,7 @@ agent writes the paths, so any can be there, and `doc.unread` says why one
 has no code to open: `deleted`, `not found` at either end of the range,
 `a folder`, `binary`. The last three have no lines and are no stop, the word
 after the path in the pane, the name dim in the list. A file the range left
-alone has no lines either until `W` shows them all.
+alone has no lines either until `D` shows them all.
 
 **Its words are its own.** Everything else seam shows it works out from the
 language server, treesitter or git. A review's prose, notes and messages
@@ -1700,7 +1707,7 @@ and it is saved as the step it was written as. Its code is the whole
 function, no line left out: a line cut is the one that explains another.
 A function too long to
 read is the exception: a step may be the part of it from one quoted line to
-another, which its pane says, and `W` shows the rest. What the step's lines
+another, which its pane says, and `D` shows the rest. What the step's lines
 lost is in its Diff, `<Tab>`.
 
 A thread's lines are found the same way: by what the first and the last

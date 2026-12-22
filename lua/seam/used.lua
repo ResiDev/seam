@@ -1,14 +1,14 @@
--- Who uses a declaration, in the few words that fit at the end of its line:
--- `used by PdfReader`, `used by 5`. The tree's own count (seam.outline.fan),
--- on the code and beside the types and signatures the range changed.
+-- Who uses a declaration, on a line of its own over it that is no line of the
+-- code: `used by PdfReader, openPdf`. The tree's own count (seam.outline.fan),
+-- over the code and the declarations of the Outline.
 local changes = require 'seam.changes'
 local graph = require 'seam.graph'
 local index = require 'seam.index'
 local outline = require 'seam.outline'
 local M = {}
 
--- this many users are named, more are counted
-local NAMED = 2
+-- this many users are named, the rest counted
+local NAMED = 3
 
 -- the functions calling `id`, by name, each once, as outline.used_by counts them
 local function callers(g, id, up)
@@ -56,45 +56,63 @@ function M.by(m, path, d)
   return out
 end
 
---- What is said of it: its users' names, or how many when they are many. Nil when none is
---- known: what a framework calls, a route or a server's function, is used by no code here.
+--- Who uses each declaration of `path`, by the line it starts on. None for one no code here uses:
+--- what a framework calls, a route or a server's function, is among them.
 ---@param m table
 ---@param path string
----@param d seam.Decl
----@return string|nil
-function M.text(m, path, d)
-  local by = M.by(m, path, d)
-  if not by or #by == 0 then
-    return nil
-  end
-  return 'used by ' .. (#by <= NAMED and table.concat(by, ', ') or tostring(#by))
-end
-
---- What is said at the end of each line of `path` where a declaration starts.
----@param m table
----@param path string
----@return table<integer, string>
+---@return table<integer, string[]>
 function M.lines(m, path)
   m.used_lines = m.used_lines or {}
   local got = m.used_lines[path]
   if not got or got.visible ~= m.visible then
     got = { visible = m.visible, at = {} }
     for _, d in ipairs(m.graph and changes.decls_of(path) or {}) do
-      got.at[d.line] = M.text(m, path, d)
+      local by = M.by(m, path, d)
+      got.at[d.line] = by and #by > 0 and by or nil
     end
     m.used_lines[path] = got
   end
   return got.at
 end
 
---- `text` at the end of row `r`, dim or as `hl`.
+--- Over row `r`, `indent` columns in: who uses what it declares, by name, those past a few counted.
 ---@param r table
----@param text string|nil
----@param hl? string
-function M.add(r, text, hl)
-  if text then
-    r.virt = r.virt or {}
-    r.virt[#r.virt + 1] = { 0, '   ' .. text, hl or 'SeamLabel', 'eol', 155, 'combine' }
+---@param by string[]|nil
+---@param indent integer
+function M.over(r, by, indent)
+  if not by then
+    return
+  end
+  r.over = { { string.rep(' ', indent) }, { 'used by ', 'SeamPath' }, { table.concat(by, ', ', 1, math.min(#by, NAMED)), 'SeamText' } }
+  if #by > NAMED then
+    r.over[#r.over + 1] = { (' and %d more'):format(#by - NAMED), 'SeamPath' }
+  end
+end
+
+--- `word` over row `r`, before who uses it.
+---@param r table
+---@param word string
+---@param hl string
+---@param indent integer
+function M.word(r, word, hl, indent)
+  if r.over then
+    table.insert(r.over, 2, { word .. '   ', hl })
+  else
+    r.over = { { string.rep(' ', indent) }, { word, hl } }
+  end
+end
+
+--- What is over the first row of out[first..] that is no old line, a declaration's, put over the
+--- old lines before it: the declaration as it was and as it is stand together under it.
+---@param out table[]
+---@param first integer
+function M.lift(out, first)
+  local i = first
+  while out[i] and out[i].meta.removed do
+    i = i + 1
+  end
+  if out[i] and i > first then
+    out[first].over, out[i].over = out[i].over, nil
   end
 end
 

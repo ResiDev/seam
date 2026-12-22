@@ -500,7 +500,8 @@ local function show()
   end
   local n = api.nvim_buf_line_count(st.cbuf.code)
   api.nvim_win_call(w, function()
-    vim.fn.winrestview { topline = math.max(1, math.min(c[3] or 1, n)), lnum = math.min(c[1], n), col = c[2] }
+    local first = math.max(1, math.min(c[3] or 1, n))
+    vim.fn.winrestview { topline = first, topfill = code.fill(0, first), lnum = math.min(c[1], n), col = c[2] }
   end)
   st.drawing = false
   st.code.shown, st.code.subject = nil, nil
@@ -763,7 +764,8 @@ function M.all_keys()
         { 'gu', 'walk the uses of the name under the cursor, else of what the code is' },
         { '+ -', 'on a name in the code, more and less of its type as the TypeScript server tells it; in its types, open and close the type under the cursor' },
         { 'gs', 'the code, or its types' },
-        { 'D', 'the diff: the added lines, the removed ones with them, or off; here and in the pane, for the session' },
+        { 'D', 'the diff on or off, here and in the pane: what is new on green, the words changed lit, how many old lines each replaced; for the session' },
+        { 'o', 'with the diff on, the old lines too, on red; else the pane another way' },
       },
     },
     {
@@ -833,9 +835,7 @@ function M.status()
   if #require('seam.codediff').line_stops(st.cwin.code, e.path) > 0 then
     rg[#rg + 1] = ']c [c'
   end
-  if pane.can_diff() then
-    rg[#rg + 1] = { 'D', (select(2, require('seam.views.changed').says())) }
-  end
+  vim.list_extend(rg, pane.diff_hints())
   local cur_meta = valid() and draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1]) or {}
   if cur_meta.kind == 'thread' and cur_meta.thread_id then
     return hints.status(left, {
@@ -952,7 +952,7 @@ local function code_keys(buf)
     end
     pane.step(1)()
   end, o(buf))
-  vim.keymap.set('n', '<S-Tab>', pane.step(1, true), o(buf))
+  vim.keymap.set('n', '<S-Tab>', pane.display, o(buf))
   pane.view_keys(buf)
   vim.keymap.set('n', '<M-j>', pane.scroll '<C-d>', o(buf))
   vim.keymap.set('n', '<M-k>', pane.scroll '<C-u>', o(buf))

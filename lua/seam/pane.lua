@@ -227,18 +227,18 @@ local function read_at(at)
     local other = m.at and at.path and m.at.path ~= at.path
     if m.lnum and not other and m.lnum >= at.line then
       api.nvim_win_call(w.pane, function()
-        vim.fn.winrestview { lnum = i, col = 0, topline = math.max(1, i - at.down) }
+        local first = math.max(1, i - at.down)
+        vim.fn.winrestview { lnum = i, col = 0, topline = first, topfill = require('seam.code').fill(0, first) }
       end)
       return
     end
   end
 end
 
---- `D`: the diff's added lines, the removed ones with them, or off, for the session, both
---- sides drawn again.
-function M.toggle_diff()
+-- the diff changed by `change`, both sides drawn again on the line they were read at
+local function rediff(change)
   local at = reading_at()
-  require('seam.views.changed').toggle()
+  change()
   local why = st.diff and M.diff_empty()
   if why then
     vim.notify('seam: diff on, ' .. why, vim.log.levels.INFO)
@@ -251,6 +251,48 @@ function M.toggle_diff()
     require('seam.screen').paint()
     vim.cmd 'redrawstatus'
   end
+end
+
+--- `D`: only what changed, the whole code with it lit, or the diff off, for the session.
+function M.toggle_diff()
+  rediff(require('seam.views.changed').toggle)
+end
+
+-- the views that draw the diff, with the old lines or without
+local DIFFED = { Code = true, Outline = true, Types = true }
+
+--- Is `o` the old lines here: the diff on, and what the cursor's side shows drawn with it?
+---@return boolean
+function M.can_old()
+  if not require('seam.views.changed').on() or M.diff_empty() then
+    return false
+  elseif st.screen == 'code' and not M.inside() then
+    return true
+  end
+  local v = views.shown(M.subject(), st.view)
+  return v ~= nil and DIFFED[v.name] == true
+end
+
+--- `o`: the same view another way. With the diff on, the old lines with the new ones, or without;
+--- else the view's next display.
+function M.another()
+  if not M.can_old() then
+    return M.step(1, true)()
+  end
+  local changed = require 'seam.views.changed'
+  rediff(function()
+    changed.show_removed(not changed.removed())
+  end)
+end
+
+--- `<S-Tab>`: the view's next display, and what `o` does where it has one alone.
+function M.display()
+  local x = M.subject()
+  local v = views.shown(x, st.view)
+  if v and #views.displays(v, x) > 1 then
+    return M.step(1, true)()
+  end
+  M.another()
 end
 
 --- Whether the pane holds more than it shows, for `<M-j>` `<M-k>`'s hint.
@@ -270,16 +312,29 @@ function M.can_diff()
   return st.diff == true or require('seam.changes').any()
 end
 
+--- The diff's keys where they act: `D`, with what it does next, and `o` for the old lines.
+---@return string[][]
+function M.diff_hints()
+  local out = {}
+  if M.can_diff() then
+    out[1] = { 'D', (select(2, require('seam.views.changed').says())) }
+  end
+  if M.can_old() then
+    out[#out + 1] = { 'o', st.removed and 'new lines alone' or 'old lines too' }
+  end
+  return out
+end
+
 --- The keys for the pane's views where they act on `x`: `<Tab>`, and `o` with more than one display.
 ---@param x seam.ORow|nil
----@return string[]
+---@return (string|string[])[]
 function M.view_hints(x)
   local out = {}
   if views.can_step(x, st.view) then
     out[#out + 1] = '<Tab>'
   end
   local v = views.shown(x, st.view)
-  if v and #views.displays(v, x) > 1 then
+  if not M.can_old() and v and #views.displays(v, x) > 1 then
     out[#out + 1] = 'o'
   end
   return out
@@ -448,10 +503,7 @@ function M.hints(back)
   if w and api.nvim_win_is_valid(w.pane) and #require('seam.review.said').stops(api.nvim_win_get_buf(w.pane)) > 0 then
     row[#row + 1] = { ']n [n', 'note' }
   end
-  local pane = M.view_hints(x)
-  if M.can_diff() then
-    pane[#pane + 1] = 'D'
-  end
+  local pane = vim.list_extend(M.view_hints(x), M.diff_hints())
   local seam = { { '<Esc>', back } }
   if st.screen == 'code' then
     seam[#seam + 1] = 'K'
@@ -476,8 +528,8 @@ function M.all_keys(back)
     { '=', 'the type at the foot as written, flat, or in full; the choice stays' },
     { ']c [c', 'the next and previous change, with the diff on' },
     { '<Tab>', st.screen == 'code' and 'Code or Types; from a view aside, back' or 'the next tab' },
-    { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
-    { 'D', 'the diff: the added lines, the removed ones with them, or off; both sides, for the session' },
+    { 'D', 'the diff: only what changed, the whole file with that lit, or off; for the session' },
+    { 'o <S-Tab>', 'the same view another way: with the diff on, the old lines too; the Map by folder, type or library' },
     { 'gu', 'walk the uses of what the pane is on, as from the left' },
   }
   if require('seam.walk').listed() then
@@ -522,11 +574,11 @@ local function o(buf)
 end
 
 --- `D` and `o` in `buf`, the same on every screen. `o` is `<S-Tab>`
---- on a plain key: some terminals keep `<S-Tab>` for themselves.
+--- on a plain key, some terminals keeping `<S-Tab>` for themselves, and with the diff on the old lines.
 ---@param buf integer
 function M.view_keys(buf)
   vim.keymap.set('n', 'D', M.toggle_diff, o(buf))
-  vim.keymap.set('n', 'o', M.step(1, true), o(buf))
+  vim.keymap.set('n', 'o', M.another, o(buf))
 end
 
 --- The keys of the pane's head and view, on both screens.
@@ -553,7 +605,7 @@ function M.keys(buf)
     end
     M.step(1)()
   end, o(buf))
-  vim.keymap.set('n', '<S-Tab>', M.step(1, true), o(buf))
+  vim.keymap.set('n', '<S-Tab>', M.display, o(buf))
   M.view_keys(buf)
   vim.keymap.set('n', '=', function()
     require('seam.foot').step_level()

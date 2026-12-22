@@ -384,7 +384,7 @@ do
   local every = rdoc.chunk_items(repo, doc, listed.chunks[1], true)
   expect(
     folded[1].kind == 'fold' and #every > #folded and every[1].kind == 'same',
-    "a file member is its file's diff, unchanged runs folded; W every line",
+    "a file member is its file's diff, unchanged runs folded; D every line",
     folded[1]
   )
   eq(rdoc.move_counts(rdoc.section_threads(doc, sec)).you, 1, 'a thread in a listed file is one of its section')
@@ -535,7 +535,7 @@ do
   expect(shown[5]:find '^chunk|      twelve%(%)  a%.ts +%+1 %-1$' ~= nil, 'its chunk under it: label, file, + -', shown[5])
   lines, head = pane(rows[5])
   expect(
-    head:find('twelve()', 1, true) ~= nil and head:find('src/app/lib/a.ts:11', 1, true) ~= nil and head:find('chunk only (W)', 1, true) ~= nil,
+    head:find('twelve()', 1, true) ~= nil and head:find('src/app/lib/a.ts:11', 1, true) ~= nil and head:find('chunk only (D)', 1, true) ~= nil,
     "a chunk's pane head as it was",
     head
   )

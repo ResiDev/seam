@@ -251,6 +251,24 @@ function M.spans(buf, row0)
   return C and C.rows[row0] or {}
 end
 
+--- `topfill` for `winrestview` with line `lnum` of `buf` first in view: 1 when a row that is no line
+--- is drawn over it (seam.draw's `over`), which Vim leaves out of view otherwise. Asked for where
+--- there is none, Vim draws a diff's filler.
+---@param buf integer
+---@param lnum integer
+---@return integer
+function M.fill(buf, lnum)
+  for _, mark in ipairs(api.nvim_buf_get_extmarks(buf, -1, { lnum - 1, 0 }, { lnum - 1, -1 }, { details = true, type = 'virt_lines' })) do
+    if mark[4].virt_lines_above then
+      return 1
+    end
+  end
+  return 0
+end
+
+-- the line first in each window when it was last painted
+local tops = {}
+
 --- Paint the code rows in view in `win`, and a screen above and below.
 ---@param win integer
 function M.paint_win(win)
@@ -266,6 +284,14 @@ function M.paint_win(win)
     return { vim.fn.line 'w0', vim.fn.line 'w$' }
   end)
   local top, bot = tb[1], tb[2]
+  -- come back to the top, as with gg, Vim leaves out what is drawn over the first line; a scroll
+  -- of one row down from there leaves it out too, and is not to be undone
+  if top == 1 and (tops[win] or 1) > 1 and M.fill(buf, 1) == 1 then
+    api.nvim_win_call(win, function()
+      vim.fn.winrestview { topline = 1, topfill = 1 }
+    end)
+  end
+  tops[win] = top
   local h = api.nvim_win_get_height(win)
   -- warm each file's range in one query run
   local ranges = {}
@@ -396,7 +422,8 @@ function M.scroll_to(win, lnum, top)
   local n = api.nvim_buf_line_count(api.nvim_win_get_buf(win))
   lnum = math.max(1, math.min(lnum, n))
   api.nvim_win_call(win, function()
-    vim.fn.winrestview { topline = math.max(1, top or lnum), lnum = lnum }
+    top = math.max(1, top or lnum)
+    vim.fn.winrestview { topline = top, topfill = M.fill(0, top), lnum = lnum }
   end)
 end
 

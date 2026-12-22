@@ -226,29 +226,39 @@ return function(t)
   end
   key 'D'
   local v = views.shown(tree_screen.at(), st.view)
-  if not st.diff or not tree_screen.status():find('added lines', 1, true) then
+  if not st.diff or not tree_screen.status():find('only the changes', 1, true) then
     fail 'D did not turn the diff on, said in the status line'
   elseif not (v and v.name == 'Code') then
     fail('with the diff on the function shows ' .. tostring(v and v.name) .. ', not Code')
   else
-    -- the added lines first: the code as it is, how many lines were removed on the one after them
-    local counted
-    for i, l in ipairs(api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)) do
-      local meta = draw.meta(st.obuf.pane, i)
-      if l:find('seamWas: number', 1, true) then
-        fail 'the first D shows a removed line'
+    -- the changes first, then all of the code with them lit: how many lines were replaced said on
+    -- the one after them, and those lines on neither
+    local function shown(which)
+      local lines, counted = api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false), false
+      for i in ipairs(lines) do
+        local meta = draw.meta(st.obuf.pane, i)
+        counted = counted or (meta.change and meta.lnum == n1.line)
       end
-      counted = counted or (meta.change and meta.lnum == n1.line)
+      if table.concat(lines, '\n'):find('seamWas: number', 1, true) then
+        fail(which .. ' D shows an old line')
+      elseif not counted then
+        fail(which .. ' D: the line after a removed one is not where ]c stops')
+      end
+      return table.concat(lines, '\n'):find('unchanged', 1, true) ~= nil
     end
-    if table.concat(api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)):find('unchanged', 1, true) then
-      fail 'the first D folds unchanged lines'
-    end
-    if not counted then
-      fail 'the line after a removed one is not where ]c stops'
+    local long = (n1.end_line or n1.line) - n1.line > 12
+    if shown 'the first' ~= long then
+      fail 'the first D does not fold the unchanged lines'
     end
     key 'D'
-    if not (st.diff and st.removed) then
-      fail 'D again did not show the removed lines too'
+    if not (st.diff and st.whole) then
+      fail 'D again did not show the whole code'
+    elseif shown 'the second' then
+      fail 'the second D folds unchanged lines'
+    end
+    key 'o'
+    if not st.removed then
+      fail 'o with the diff on did not show the old lines'
     end
     local pane = api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)
     local del, add

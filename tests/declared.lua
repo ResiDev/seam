@@ -158,12 +158,16 @@ end, 10)
 local declared = require 'seam.views.declared'
 st.outline = require('seam.outline').new()
 local shows = st.outline.shows
--- what the Outline draws for a row, each line with what is said at its end
+-- what the Outline draws for a row, each line after what is over it and with what is at its end
 local function drawn(x)
   local rows = {}
   declared.draw(rows, x, m, 'outline', { width = 100 })
   return vim.tbl_map(function(l)
-    local t = l:text()
+    local t = ''
+    for i = 2, #(l.over or {}) do
+      t = t .. l.over[i][1]
+    end
+    t = (t ~= '' and '[' .. t .. '] ' or '') .. l:text()
     for _, v in ipairs(l.virt or {}) do
       t = t .. ' |' .. vim.trim(v[2])
     end
@@ -189,7 +193,7 @@ eq(drawn(menu), {
 }, 'the diff off, constants alone: all of them, a function in one without its inside')
 shows.f, shows.v, shows.e = true, false, true
 eq(vim.list_slice(drawn(menu), 11, 16), {
-  '   19  export function inside(menu: Menu) { |used by 3',
+  '[used by a, b, c]    19  export function inside(menu: Menu) {',
   '',
   '   22  export const wrapped = (menu: Menu | null | undefined) =>',
   '   23    Number(menu?.page) || 0;',
@@ -202,7 +206,7 @@ st.diff = true
 local whole = {
   ' f functions   t types   v constants     e exports only     only what changed, D for all',
   '',
-  "    1  export type MenuAt = { page: number; input: 'touch' | 'keys' }; |used by openMenu, kept |new",
+  "[new   used by openMenu, kept]     1  export type MenuAt = { page: number; input: 'touch' | 'keys' };",
   '',
   '   31  export const save = mutation({',
   '   32    args: { page: v.number(), by: v.string() }, |−1',
@@ -211,14 +215,14 @@ local whole = {
   '   36    },',
   '   37  });',
   '',
-  '   10  export function openMenu(options: { |used by screen',
+  '[used by screen]    10  export function openMenu(options: {',
   '     ⋯ 2 lines unchanged',
   '   13    title: string;',
   '   14    onOpen: (at: MenuAt) => void; |−1',
   '   15    onClose: () => void;',
   '   16  }) {',
   '',
-  '   27  function kept(at: MenuAt) { |new',
+  '[new]    27  function kept(at: MenuAt) {',
   '',
   ' changed only inside  Menu, inside',
   ' gone  Input',
@@ -259,11 +263,80 @@ eq(vim.list_slice(folder, #folder - 5), {
   ' 1 file gone  old.ts',
 }, 'a new file said once, a file gone by name')
 
--- who uses a declaration, at the end of its first line in the code
+-- all of the file, what changed lit
+local function green(x, text)
+  local _, rs = drawn(x)
+  for _, r in ipairs(rs) do
+    if r:text():find(text, 1, true) then
+      return r.bg == 'SeamDiffAdd'
+    end
+  end
+end
+st.whole = true
+local all = drawn(menu)
+eq(all[1], ' f functions   t types   v constants     e exports only', 'D again: nothing narrowed')
+eq(
+  vim.tbl_filter(function(l)
+    return l:find 'type Menu ' or l:find 'inside%(' or l:find 'LIMIT' or l:find '^ changed only' or l:find 'unchanged'
+  end, all),
+  {
+    '[changed inside   used by inside, wrapped, said]     2  export type Menu = {',
+    '   30  export const LIMIT = 10;',
+    '[changed inside   used by a, b, c]    19  export function inside(menu: Menu) {',
+  },
+  'all of them, what changed only inside saying so, no line folded'
+)
+eq({ green(menu, 'MenuAt = '), green(menu, 'by: v.string()'), green(menu, 'LIMIT') }, { true, true, false }, 'what is new or changed on green, the rest not')
+eq(green({ kind = 'file', path = 'src/new.ts' }, 'fresh'), false, 'a file all new on none')
+st.whole = nil
+eq(green(menu, 'function kept'), true, 'a new declaration on green too where only the changes are')
+
+-- the old lines a declaration starts with are under what is said over it
+local old = { { meta = { removed = true } }, { meta = {}, over = { 'x' } } }
+used.lift(old, 1)
+eq({ old[1].over, old[2].over }, { { 'x' } }, 'said over the declaration as it was and as it is')
+
+-- who uses a declaration, over it in the code
 local by = used.lines(m, 'src/menu.ts')
-eq({ by[1], by[10], by[19], by[2] }, { 'used by openMenu, kept', 'used by screen', 'used by 3', 'used by 3' }, 'two by name, more counted')
+eq({ by[1], by[10], by[19], by[2] }, { { 'openMenu', 'kept' }, { 'screen' }, { 'a', 'b', 'c' }, { 'inside', 'wrapped', 'said' } }, 'by name')
+local four = { meta = {} }
+used.over(four, { 'a', 'b', 'c', 'd', 'e' }, 2)
+eq(
+  vim.tbl_map(function(c)
+    return c[1]
+  end, four.over),
+  { '  ', 'used by ', 'a, b, c', ' and 2 more' },
+  'three by name, the rest counted'
+)
 eq(by[24], nil, 'nothing said of one no code here uses')
 eq(by[11], nil, 'nor of a line that declares nothing')
+
+-- over the first line of all, which Vim leaves out of view when it comes back to it
+local draw = require 'seam.draw'
+local tall = {}
+for i = 1, 200 do
+  tall[i] = draw.row():add('line ' .. i)
+end
+code.add(tall[1], 'src/menu.ts', 1)
+used.over(tall[1], { 'a' }, 0)
+local win = vim.api.nvim_get_current_win()
+vim.api.nvim_win_set_buf(win, draw.scratch 'tall')
+draw.put(vim.api.nvim_win_get_buf(win), tall)
+local function filled(keys)
+  if keys then
+    vim.cmd('normal! ' .. vim.keycode(keys))
+  end
+  code.paint_win(win)
+  local v = vim.fn.winsaveview()
+  return { v.topline == 1, v.topfill }
+end
+code.scroll_to(win, 1)
+eq(filled(), { true, 1 }, 'in view when it opens')
+eq(filled 'G', { false, 0 }, 'gone with the first line')
+eq(filled 'gg', { true, 1 }, 'back with it')
+eq(filled '<C-e>', { true, 0 }, 'scrolled by, a row at a time, it stays gone')
+code.scroll_to(win, 2, 2)
+eq(vim.fn.winsaveview().topfill, 0, 'nothing asked for over a line with nothing over it')
 
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')

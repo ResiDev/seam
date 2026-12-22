@@ -1,11 +1,11 @@
 -- The diff, on D for the session: the Code view of a function's or a
 -- type's lines alone, a file whole, a folder's changed files one after
 -- another, as the range changed them: added lines on green, the words
--- that changed on a line lit stronger, and where lines were removed how many, at a line's end, so the code reads as it is;
--- or, D again, the removed lines where they were, unnumbered on red.
--- A line that only moved left or right is unchanged. The added lines are to read, so
--- all of the code is there; the removed ones are to check, so every run of
--- unchanged lines is folded three lines from a change. For the Types view, a
+-- that changed on a line lit stronger, and where lines were replaced how many, at a line's end, so
+-- the code reads as it is; lines removed with nothing in their place are there, on red. `D` says how
+-- much of the code that is drawn on: only the changes, the unchanged runs folded three lines from
+-- each, or all of it. The old lines too, unnumbered on red where they were, are on `o`.
+-- A line that only moved left or right is unchanged. For the Types view, a
 -- type's own lines and a function's line as it was.
 local changes = require 'seam.changes'
 local code = require 'seam.code'
@@ -90,32 +90,40 @@ function M.on()
   return st.diff == true and changes.get() ~= nil
 end
 
---- Does the diff show the removed lines, not only how many there were?
+--- Does the diff show the old lines of what was replaced, not only how many there were?
 ---@return boolean
 function M.removed()
   return st.removed == true
 end
 
---- The removed lines shown with the added ones, or not.
+--- The old lines shown with the new ones, or not.
 ---@param on boolean
 function M.show_removed(on)
   st.removed = on or nil
 end
 
--- Is code of `n` lines shown as its changes only, its unchanged lines folded: with the
--- removed lines shown, or when it is too long to draw whole.
-local function folded(n)
-  return M.removed() or n > M.LONG
+--- Is the changed code drawn whole, or only its changes?
+---@return boolean
+function M.whole()
+  return st.whole == true
 end
 
---- `D`, for the session: the added lines; the removed ones with them; the diff off.
+-- Is code of `n` lines shown as its changes only, its unchanged lines folded: unless all of it
+-- was asked for, and when it is too long to draw whole.
+local function folded(n)
+  return not M.whole() or n > M.LONG
+end
+
+--- `D`, for the session: only the changes; the whole code with them lit; the diff off. The code
+--- screen's code is always whole, so there it is on or off. The old lines go with every press.
 function M.toggle()
+  st.removed = nil
   if not st.diff then
-    st.diff, st.removed = true, nil
-  elseif not st.removed then
-    st.removed = true
+    st.diff, st.whole = true, nil
+  elseif not st.whole and st.screen ~= 'code' then
+    st.whole = true
   else
-    st.diff, st.removed = nil, nil
+    st.diff, st.whole = nil, nil
   end
 end
 
@@ -124,10 +132,14 @@ end
 function M.says()
   if not st.diff then
     return '', 'diff'
-  elseif not st.removed then
-    return 'added lines', 'and removed'
   end
-  return 'added and removed lines', 'diff off'
+  local old = st.removed and ' + old lines' or ''
+  if st.screen == 'code' then
+    return 'diff on' .. old, 'diff off'
+  elseif st.whole then
+    return 'whole file, changes lit' .. old, 'diff off'
+  end
+  return 'only the changes' .. old, 'whole file'
 end
 
 -- a block removed with nothing in its place is drawn whole up to this many lines, else to the
@@ -302,7 +314,7 @@ end
 ---@param r table
 ---@param start integer
 ---@param spans integer[][]|nil
----@param all_new boolean every line shown is added
+---@param all_new boolean its file is all new (M.file_new)
 function M.add_lit(r, start, spans, all_new)
   r.h[#r.h + 1] = { 0, start, 'SeamDiffAddNr', 150 }
   if not all_new then
@@ -310,6 +322,15 @@ function M.add_lit(r, start, spans, all_new)
     code.comments_as(r, 'SeamDiffAddComment')
   end
   lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
+end
+
+--- Is all of the file `path` new? It has no line to tell its lines from, so they are numbered as
+--- added, on no green; something new in a file that was there is on green.
+---@param path string
+---@return boolean
+function M.file_new(path)
+  local C = changes.get()
+  return C ~= nil and (C.files[path] or (C.others[path] or {}).state) == 'new'
 end
 
 --- Rows of laid-out lines: an added or unchanged line numbered, as code;
@@ -322,20 +343,19 @@ end
 ---@param path string
 ---@param a0 integer
 ---@param b0 integer
+---@return integer the column the code starts at
 function M.lines(out, items, ka, kb, path, a0, b0)
   local A = changes.lines(ka)
   local last = 1
   if not M.removed() then
     items = M.added(items, A, a0)
   end
-  -- a file all new has nothing to tell its lines from: numbered as added, on no green
-  local all_new = #items > 0
   for _, it in ipairs(items) do
-    all_new = all_new and it.kind == 'add' and not it.gone
     last = math.max(last, b0 + (it.b or 0))
   end
+  local all_new = M.file_new(path)
   local gw = math.max(4, #tostring(last))
-  -- who uses each declaration, at its first line, as Code says without the diff
+  -- who uses each declaration, over it, as Code says without the diff
   local used = require 'seam.used'
   local m = kb == path and index.model() or nil
   local by = m and used.lines(m, path) or {}
@@ -352,7 +372,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
       r:add(string.format(' %' .. gw .. 'd  ', l), 'SeamGutter')
       local start = r.b
       code.add(r, kb, l)
-      used.add(r, by[l])
+      used.over(r, by[l], start)
       if it.kind == 'add' then
         M.add_lit(r, start, it.spans, all_new)
       end
@@ -363,6 +383,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
       M.add_gone(out[#out], it.gone)
     end
   end
+  return gw + 3
 end
 
 local function slice(lines, d)
@@ -374,7 +395,7 @@ end
 ---@param C seam.Changes
 ---@param path string
 ---@param name string
----@param fold? boolean its unchanged lines folded or not, whatever `D` shows
+---@param fold? boolean its unchanged lines folded or not, whatever `D` says
 ---@return seam.DiffItem[]|nil, string|nil, string|nil, integer, integer
 function M.decl_items(C, path, name, fold)
   local d = changes.decl(C, path, name)
@@ -390,24 +411,24 @@ function M.decl_items(C, path, name, fold)
   return items, ka, kb, d.from and d.from.s - 1 or 0, d.to and d.to.s - 1 or (d.from and d.from.s - 1 or 0)
 end
 
--- a file's lines as the range changed them; `fold`, its changes only whatever `D` shows
-local function file_rows(out, C, path, fold)
+-- a file's lines as the range changed them
+local function file_rows(out, C, path)
   local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
   local now = changes.lines(kb)
-  M.lines(out, diff.items(changes.lines(ka), now, { fold = fold or folded(#now) }), ka, kb, path, 0, 0)
+  M.lines(out, diff.items(changes.lines(ka), now, { fold = folded(#now) }), ka, kb, path, 0, 0)
 end
 
--- a changed file in its folder's diff: its path, then its lines, changes only; made once a range
+-- a changed file in its folder's diff: its path, then its lines; made once a range and way to show it
 local function folder_file(C, p)
   C.rows = C.rows or {}
-  local key = (M.removed() and '-' or '+') .. p
+  local key = (M.removed() and '-' or '+') .. (M.whole() and 'w' or '') .. p
   local out = C.rows[key]
   if not out then
     local s = C.files[p]
     out = {
       row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
     }
-    file_rows(out, C, p, true)
+    file_rows(out, C, p)
     C.rows[key] = out
   end
   return out
@@ -550,7 +571,7 @@ function M.draw(out, x, m, ctx)
     return
   end
   if x.kind == 'test' then
-    return require('seam.views.tests').diff(out, C, x.change, M.removed())
+    return require('seam.views.tests').diff(out, C, x.change, not M.whole())
   end
   if x.kind == 'dir' then
     -- every changed file under it, each whole: nothing is left out or put behind a key. The

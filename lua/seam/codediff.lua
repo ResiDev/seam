@@ -181,11 +181,7 @@ function M.inline(out, first, d, path, s, e, own)
     end
     return n == 0 and #xs or 0, n > 0
   end
-  -- all of it new: numbered as added, on no green (seam.views.changed)
-  local all_new = not next(d.del)
-  for _, r in ipairs(rows) do
-    all_new = all_new and (not r.meta.lnum or d.add[r.meta.lnum] ~= nil)
-  end
+  local all_new = changed.file_new(path)
   for _, r in ipairs(rows) do
     local l = r.meta.lnum
     local gone, drawn = 0, false

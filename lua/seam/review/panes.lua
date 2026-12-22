@@ -949,7 +949,7 @@ function M.section(item, keep_view)
     if chunk.step.runs then
       t:add('   ·   ' .. chunk.step.runs, 'SeamRange')
     end
-    local hint = b.whole_file and '   ·   W only this' or '   ·   W whole file'
+    local hint = b.whole_file and '   ·   D only this' or '   ·   D whole file'
     if t.w + api.nvim_strwidth(hint) < pw then
       t:add(hint, 'SeamDim')
     end
@@ -957,7 +957,7 @@ function M.section(item, keep_view)
     add_fold_hints(t)
     -- a chunk's own lines or its file's diff; a file's changed lines or every line of it
     local shown = chunk.lines and (b.whole_file and 'whole file' or 'chunk only') or (b.whole_file and 'every line' or 'changed lines')
-    t:add('   ·   ' .. shown .. ' (W)', 'SeamLabel')
+    t:add('   ·   ' .. shown .. ' (D)', 'SeamLabel')
   else
     t:add('   (<Tab> back to Explain · J code)', 'SeamDim')
   end

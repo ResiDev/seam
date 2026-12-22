@@ -138,6 +138,10 @@ local function set(buf, from, rows)
     if r.virt_lines then
       api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { virt_lines = r.virt_lines })
     end
+    -- a row over it that is no line of the buffer either: who uses what it declares
+    if r.over then
+      api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { virt_lines = { r.over }, virt_lines_above = true })
+    end
     if r.line_hl then
       api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { line_hl_group = r.line_hl, priority = 90 })
     end

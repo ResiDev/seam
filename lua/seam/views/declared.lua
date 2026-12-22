@@ -3,7 +3,8 @@
 -- file. `f` `t` `v` `e` of the tree's bar say which of them, as for the tree's
 -- rows. With the diff on, only those that changed so far as that shows, folded
 -- to what changed; then, by name, what changed only inside and what is gone,
--- so that no change goes unsaid. Who uses each is at the end of its first line.
+-- so that no change goes unsaid; `D` again, all of them, what changed lit. Who
+-- uses each is over it.
 local changed = require 'seam.views.changed'
 local changes = require 'seam.changes'
 local code = require 'seam.code'
@@ -143,13 +144,16 @@ function M.fold(items)
   return out
 end
 
--- one declaration's rows; with `C` as the range changed it
-local function declaration(out, C, path, d)
+-- one declaration's rows; with `C` as the range changed it, `how` (M.how)
+local function declaration(out, C, path, d, how)
   local now, items = outside(path, d.to), {}
   local ka = C and changes.key(C, path, 'from') or nil
-  if C and d.state then
+  if C and how then
     local was = outside(ka, d.from)
-    items = M.fold((diff.items(was.text, now.text)))
+    items = diff.items(was.text, now.text)
+    if not changed.whole() or #items > LONG and d.kind == 'value' and d.from then
+      items = M.fold(items)
+    end
     for i, it in ipairs(items) do
       -- from lines of what is shown to lines of the files
       items[i] = vim.tbl_extend('force', it, {
@@ -162,7 +166,7 @@ local function declaration(out, C, path, d)
       items[#items + 1] = { kind = 'same', b = l }
     end
   end
-  if d.kind == 'value' and not d.from and #items > LONG then
+  if d.kind == 'value' and not (how and d.from) and #items > LONG then
     items[FIRST + 1] = { kind = 'fold', said = plural(#items - FIRST, 'more line') }
     items = vim.list_slice(items, 1, FIRST + 1)
   end
@@ -175,10 +179,13 @@ local function declaration(out, C, path, d)
     end
   end
   local first = #out + 1
-  changed.lines(out, list, ka, path, path, 0, 0)
+  local indent = changed.lines(out, list, ka, path, path, 0, 0)
+  used.lift(out, first)
   -- in a new file all of them are, and the file says so
   if C and d.state == 'new' and C.files[path] ~= 'new' then
-    used.add(out[first], 'new', 'SeamDiffAddNr')
+    used.word(out[first], 'new', 'SeamDiffAddNr', indent)
+  elseif how == 'inside' then
+    used.word(out[first], 'changed inside', 'SeamDiffAddNr', indent)
   end
 end
 
@@ -231,9 +238,9 @@ local function file(out, C, path, here)
   for _, d in ipairs(list) do
     local k = KEY[d.kind]
     if sh[k] and not (sh.e and d.to and not (lines[d.to.line] or ''):find '^export') then
-      local how = not C and 'outside' or M.how(C, path, d)
-      if how == 'outside' then
-        table.insert(by[k], d)
+      local how = C and M.how(C, path, d)
+      if not C or how == 'outside' or (how ~= 'gone' and changed.whole()) then
+        table.insert(by[k], { d, how or nil })
       elseif how then
         table.insert(res[how], d.name)
       end
@@ -241,14 +248,15 @@ local function file(out, C, path, here)
   end
   local tall = false
   for _, k in ipairs(ORDER) do
-    for i, d in ipairs(by[k]) do
-      local rows = {}
-      declaration(rows, C, path, d)
-      -- those of one line each stand together, the longer ones apart
-      if res.shown > 0 and (i == 1 or tall or #rows > 1) then
+    for i, it in ipairs(by[k]) do
+      local d, rows = it[1], {}
+      declaration(rows, C, path, d, it[2])
+      -- those of one line each stand together, the longer ones apart, and those with something over them
+      local long = #rows > 1 or rows[1].over ~= nil
+      if res.shown > 0 and (i == 1 or tall or long) then
         gap(out)
       end
-      tall = #rows > 1
+      tall = long
       if d.name == here then
         rows[1].meta.here = true
         rows[1].line_hl = 'SeamLit'
@@ -283,11 +291,14 @@ local function bar(out, said)
   out[#out + 1] = row()
 end
 
-local ONLY = 'only what changed, D for all'
+-- what `D` narrowed it to, said on the first row
+local function only()
+  return not changed.whole() and 'only what changed, D for all' or nil
+end
 
 local function one_file(out, C, path, here, width)
   local on = C and C.files[path] and C or nil
-  bar(out, on and ONLY or C and 'nothing in this file changed' or nil)
+  bar(out, on and only() or not on and C and 'nothing in this file changed' or nil)
   local res = file(out, on, path, here)
   if res.shown == 0 then
     out[#out + 1] = row():add(on and ' no declaration changed on the outside' or ' none declared at the top of this file', 'SeamLabel')
@@ -311,7 +322,7 @@ local function folder(out, C, m, dir, ctx)
     list = vim.tbl_filter(under, vim.tbl_keys(outline.files(m)))
     table.sort(list)
   end
-  bar(out, on and ONLY or C and 'nothing in this folder changed' or nil)
+  bar(out, on and only() or not on and C and 'nothing in this folder changed' or nil)
   local at, quiet, gone = 0, {}, {}
   local rest = {
     word = 'file',

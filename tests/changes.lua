@@ -337,19 +337,30 @@ eq(lit 'storageFailed', { 8, 9 }, 'the diff on a changed function: its own lines
 eq(lit(nil), marked, 'the diff on a file: every line the range marks')
 eq(lit '', marked, "the diff under a name the file declares nothing by: the file's lines, not none")
 eq(lit 'same', marked, "the diff on a function that did not change: the file's lines")
--- D: the added lines, the removed ones with them, off
+-- D: only the changes, the whole file with them lit, off; the old lines are not on it
 local cv = require 'seam.views.changed'
-st.diff, st.removed = nil, nil
-local states = {}
-for i = 1, 3 do
-  cv.toggle()
-  states[i] = { cv.on(), cv.removed(), cv.says() }
+st.diff, st.removed, st.whole = nil, nil, nil
+local function presses(n)
+  local states = {}
+  for i = 1, n do
+    cv.toggle()
+    states[i] = { cv.on(), cv.whole(), cv.removed(), cv.says() }
+  end
+  return states
 end
-eq(states, {
-  { true, false, 'added lines', 'and removed' },
-  { true, true, 'added and removed lines', 'diff off' },
-  { false, false, '', 'diff' },
+eq(presses(3), {
+  { true, false, false, 'only the changes', 'whole file' },
+  { true, true, false, 'whole file, changes lit', 'diff off' },
+  { false, false, false, '', 'diff' },
 }, 'D: what is shown, and what the next press does')
+cv.toggle()
+cv.show_removed(true)
+eq({ cv.says() }, { 'only the changes + old lines', 'whole file' }, 'the old lines shown, said')
+eq(presses(1), { { true, true, false, 'whole file, changes lit', 'diff off' } }, 'and gone with the next D')
+cv.toggle()
+st.screen = 'code'
+eq(presses(2), { { true, false, false, 'diff on', 'diff off' }, { false, false, false, '', 'diff' } }, 'on the code screen, always whole: on or off')
+st.screen = nil
 
 -- the removed lines out: how many on the line after them, or on the last; nothing else there, as they are
 local function kinds(items)
