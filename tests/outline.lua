@@ -566,6 +566,26 @@ do
   eq(fo.cursor, 'd:pa', 'and gives it to the nearest above that is')
   fo.order = 'used'
   eq(press '+', nil, 'a sorted list has no folders to open')
+
+  -- fit: as many layers open as a window holds
+  local function fitted(h, cursor)
+    fo = outline.new()
+    fo.opened = function()
+      return true
+    end
+    fo.cursor = cursor
+    local left = outline.fit(m, fo, function()
+      return outline.rows(m, fo)
+    end, h)
+    return left, #outline.rows(m, fo)
+  end
+  local _, full = fitted(1000)
+  eq({ fitted(full, a1k) }, { false, full }, 'all of it when it fits, nothing closed')
+  eq(fo.cursor, a1k, 'and the cursor where it was')
+  local left, n = fitted(full - 1, a1k)
+  eq({ left, n < full, open() }, { true, true, { 'd:pa', subk, 'd:pb' } }, 'one row too many: the files closed, every folder open')
+  eq(fo.cursor, 'f:pa/src/a.ts', 'the cursor on the file its row was in')
+  eq({ fitted(1, a1k), fo.cursor }, { true, 'd:pa' }, 'a window that holds next to nothing: the top')
 end
 
 -- files written since the index was started

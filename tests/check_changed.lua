@@ -174,6 +174,8 @@ return function(t)
   t.where 'changed gc'
   local all = #st.orows
   key 'gc'
+  -- all of it, past what the window holds too
+  key 'zR'
   if #st.orows ~= signed then
     fail(('gc kept %d rows, not the %d that changed'):format(#st.orows, signed))
   end

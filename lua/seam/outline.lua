@@ -776,6 +776,46 @@ function M.fold(m, o, rows, i, k)
   return 'redraw'
 end
 
+--- Opened as far as `h` rows hold: everything closed, then a layer at a time as `+` does, up to
+--- the last that fits; the first layer, when not even that one does. `rows()` reads the rows of
+--- `o` as it is. True when something is left closed.
+---@param m table
+---@param o seam.Outline
+---@param rows fun(): seam.ORow[]
+---@param h integer
+---@return boolean
+function M.fit(m, o, rows, h)
+  local cursor, all = o.cursor, rows()
+  if #all <= h or o.order ~= 'tree' then
+    return false
+  end
+  M.fold(m, o, all, 1, 'zM')
+  local now = rows()
+  while true do
+    local before = vim.deepcopy(o.open)
+    if not M.fold(m, o, now, 1, '+') then
+      break
+    end
+    local more = rows()
+    if #more > h then
+      o.open = before
+      break
+    end
+    now = more
+  end
+  -- the row the cursor was on, or the last still shown of those it is under
+  o.cursor = now[1] and now[1].key
+  local i = M.find(all, cursor)
+  while i do
+    if M.find(now, all[i].key) then
+      o.cursor = all[i].key
+      break
+    end
+    i = M.parent(all, i)
+  end
+  return true
+end
+
 --- What a key does to the outline, the cursor on row `i` of `rows`: `l`
 --- opens the row, or goes into it when open; `h` closes it, or goes to the
 --- row it hangs from; `s` the next order, the cursor on its row there,

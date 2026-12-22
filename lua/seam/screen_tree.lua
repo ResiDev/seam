@@ -138,6 +138,14 @@ function M.redraw(keep, at)
     return
   end
   local m, o = index.model(), st.outline
+  if o.since and require('seam.changes').get() then
+    o.since = nil
+    if not o.only_changed then
+      return M.only_changed()
+    end
+    o.open = {}
+    M.fit()
+  end
   st.orows = signs.decorate(m, outline.rows(m, o), o.only_changed, o.shows)
   -- only this goal: its rows and the folders over them
   local G, gsel = rindex.active(m), lit.sel()
@@ -320,6 +328,7 @@ function M.only_changed()
     o.opened = function(it)
       return signs.touched(index.model(), it) or nil
     end
+    M.fit()
   else
     o.open, o.open_tree, o.opened = o.open_tree or o.open, nil, nil
     -- the row the cursor was on, where it lives in the tree
@@ -332,6 +341,31 @@ function M.only_changed()
     end
   end
   M.redraw(false)
+end
+
+--- With only what changed shown: as much of it open as the window holds.
+function M.fit()
+  local m, o = index.model(), st.outline
+  outline.fit(m, o, function()
+    return signs.decorate(m, outline.rows(m, o), true, o.shows)
+  end, api.nvim_win_get_height(st.owin.tree) - 1)
+end
+
+--- `gC`: a commit, a branch or a tag picked, and only what changed since it shown.
+function M.since()
+  local o, was = st.outline, st.range
+  require('seam.refs').pick(st.root, st.owin.tree, function(ref)
+    -- once git has said: an answer not there yet has no rows
+    o.since = true
+    if was and was.from == ref and require('seam.changes').get() then
+      return M.redraw(false)
+    end
+    S().set_range { from = ref }
+  end, function()
+    if valid() then
+      api.nvim_set_current_win(st.owin.tree)
+    end
+  end, math.min(120, vim.o.columns - 6))
 end
 
 --- `]c` `[c`: the cursor on the next row that changed, or the one before.
@@ -611,6 +645,7 @@ function M.all_keys()
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
         { 'gc', 'only what changed, and back' },
+        { 'gC', 'what changed since a commit, a branch or a tag: pick it' },
         { ']c [c', 'the next and previous change' },
       },
     },
@@ -786,6 +821,7 @@ local function tree_keys(buf)
   end, o(buf))
   arrange.keys(buf)
   vim.keymap.set('n', 'gc', M.only_changed, o(buf))
+  vim.keymap.set('n', 'gC', M.since, o(buf))
   vim.keymap.set('n', 'zT', function()
     require('seam.review.folds').toggle_threads()
   end, o(buf))
