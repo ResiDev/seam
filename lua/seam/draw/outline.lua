@@ -190,7 +190,7 @@ function M.titles(o)
     -- how much is read, the first part's title, and what of the range is not here
     local n, all = reading.progress()
     local hid = reading.hidden()
-    local said = ('%d of %d read'):format(n, all) .. (hid > 0 and (', %d hidden'):format(hid) or '')
+    local said = (changes.get() and ('%d of %d read'):format(n, all) or 'to read') .. (hid > 0 and (', %d hidden'):format(hid) or '')
     local tb, tw = arrange.strip('tree', true)
     return tb .. '%#SeamBold#   ' .. said .. '%#SeamLabel#' .. string.rep(' ', ends(o) - tw - 3 - #said - #'used by') .. 'used by'
   end

@@ -347,8 +347,8 @@ local KEEP = 90 * 24 * 3600
 
 -- what a file was and is: git's blob at the range's start, and its text now
 local function mark(C, path)
-  C.marks = C.marks or {}
-  local k = C.marks[path]
+  C.read_marks = C.read_marks or {}
+  local k = C.read_marks[path]
   if not k then
     local now = 'gone'
     if (C.files[path] or (C.others[path] or {}).state) ~= 'gone' then
@@ -362,7 +362,7 @@ local function mark(C, path)
       end
     end
     k = path .. '\n' .. (C.blobs[path] or 'new') .. ':' .. now
-    C.marks[path] = k
+    C.read_marks[path] = k
   end
   return k
 end
@@ -389,8 +389,8 @@ function M.tick(path, on)
     return
   end
   -- its text now, not as it was when the list was made
-  C.marks = C.marks or {}
-  C.marks[path] = nil
+  C.read_marks = C.read_marks or {}
+  C.read_marks[path] = nil
   local t, now = load(C.root), os.time()
   for k, at in pairs(t) do
     if now - at > KEEP then
