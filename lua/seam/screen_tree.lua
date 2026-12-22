@@ -981,6 +981,8 @@ local function tree_keys(buf)
       sc.open(sc.type_at { name = x.name, path = x.path, line = x.line, end_line = x.end_line, kind = x.decl_kind })
     elseif x and x.kind == 'file' then
       require('seam.screen_code').open { kind = 'file', path = x.path }
+    elseif x and x.kind == 'other' then
+      vim.notify('seam: not TypeScript, nothing for J to show: gf opens it', vim.log.levels.INFO)
     end
   end, o(buf))
   vim.keymap.set('n', 'gu', M.uses, o(buf))

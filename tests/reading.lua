@@ -163,6 +163,10 @@ eq({ reading.is_read 'src/used.ts', reading.is_read 'notes.md' }, { false, true 
 write('src/used.ts', 'export function used(): number {', '  return 2;', '}')
 ask()
 eq(reading.is_read 'src/used.ts', true, 'and put back as it was read, it is read')
+do
+  local by, starts = require('seam.codediff').marks 'src/used.ts'
+  eq({ by, starts }, { { [2] = 'change' }, { 2 } }, "a file ticked, the code's own changed lines are still its lines")
+end
 reading.tick('src/used.ts', false)
 eq({ reading.is_read 'src/used.ts', reading.progress() }, { false, 2, 13 }, 'a tick taken away')
 
