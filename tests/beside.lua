@@ -40,8 +40,8 @@ local function shown(row, sv)
   return (views.shown(row, sv) or {}).name
 end
 
-eq(tabs(own), { 'Map', 'Types' }, 'the left shows its code: the Map in Code’s place')
-eq(tabs(other), { 'Code', 'Types', 'Map' }, 'a name in the code has its own')
+eq(tabs(own), { 'Map', 'Types', 'Tests' }, 'the left shows its code: the Map in Code’s place')
+eq(tabs(other), { 'Code', 'Types', 'Map', 'Tests' }, 'a name in the code has its own')
 eq(tabs(typed), { 'Code', 'Types' }, 'a type nothing takes or gives has no Map: its Code stays')
 
 local sv = views.new()
@@ -51,8 +51,11 @@ views.step(own, sv)
 eq(shown(own, sv), 'Types', '<Tab> goes to Types')
 eq(shown(other, sv), 'Types', 'which stays chosen on the next name')
 views.step(own, sv)
+eq(shown(own, sv), 'Tests', '<Tab> goes to Tests')
+views.step(own, sv)
 eq(shown(own, sv), 'Map', '<Tab> again, the Map')
 eq(shown(other, sv), 'Code', 'and the next name shows its code, not its Map')
+views.step(other, sv, -1)
 views.step(other, sv, -1)
 eq(shown(other, sv), 'Map', 'the Map chosen on a name')
 eq(shown(own, sv), 'Map', 'is the Map here too')
@@ -65,7 +68,7 @@ changed.has = function()
   return true
 end
 sv = views.new()
-eq(tabs(own), { 'Code', 'Types', 'Map' }, 'with the diff on its Code is what changed, and stays')
+eq(tabs(own), { 'Code', 'Types', 'Map', 'Tests' }, 'with the diff on its Code is what changed, and stays')
 eq(shown(own, sv), 'Code', 'and is shown')
 
 io.stdout:write(('beside: %d checks, %d failures\n'):format(checks, #failures))
