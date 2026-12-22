@@ -131,10 +131,12 @@ local function cursor_to(key)
 end
 
 --- The rows again, the cursor on the row it was on; `keep` the scroll too,
---- or with `at` that row as many lines down the window.
+--- or with `at` that row as many lines down the window. With `still` only
+--- the rows say more: the pane stays as it is while the row is the same.
 ---@param keep? boolean
 ---@param at? integer
-function M.redraw(keep, at)
+---@param still? boolean
+function M.redraw(keep, at, still)
   if not valid() then
     return
   end
@@ -142,7 +144,9 @@ function M.redraw(keep, at)
   if o.order == 'read' then
     st.orows = reading.rows(m, o, function()
       if reading.on() then
-        M.redraw(false)
+        -- once the list is there it is its column filling, under a cursor that may be in the pane
+        local there = #st.orows > 0
+        M.redraw(there, nil, there)
       end
     end) or {}
     -- opened on no file of its own: the first not read
@@ -183,7 +187,9 @@ function M.redraw(keep, at)
     vim.fn.winrestview { topline = top, lnum = i, col = 0 }
   end)
   st.drawing = false
-  st.oshown = nil
+  if not still then
+    st.oshown = nil
+  end
   moved()
   S().paint()
 end
