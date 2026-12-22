@@ -169,7 +169,7 @@ local function shown_again(x)
 end
 
 --- `<Tab>`: the pane's next tab, or from a view aside back to the tab;
---- with `display`, `<S-Tab>`: its next display.
+--- with `display`, `o` and `<S-Tab>`: its next display.
 ---@param d integer
 ---@param display? boolean
 ---@return fun()
@@ -237,7 +237,7 @@ end
 
 --- The keys for the pane's views where they act on `x`: `<Tab>`, `gm`
 --- where the row has the Map on the code screen (beside the tree
---- they are tabs, the keys in `?`), `<S-Tab>` with more than one display.
+--- they are tabs, the keys in `?`), `o` with more than one display.
 ---@param x seam.ORow|nil
 ---@return string[]
 function M.view_hints(x)
@@ -252,7 +252,7 @@ function M.view_hints(x)
   end
   local v = views.shown(x, st.view)
   if v and #views.displays(v, x) > 1 then
-    out[#out + 1] = '<S-Tab>'
+    out[#out + 1] = 'o'
   end
   return out
 end
@@ -443,7 +443,7 @@ function M.all_keys(back)
     { ']c [c', 'the next and previous change, with the diff on' },
     { '<Tab>', st.screen == 'code' and 'Code or Types; from a view aside, back' or 'the next tab' },
     { 'gm', 'the Map, and back' },
-    { '<S-Tab>', 'the next display' },
+    { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
     { 'D', 'the diff on or off, both sides, for the session' },
     { 'gu', 'walk the uses of what the pane is on, as from the left' },
   }
@@ -460,8 +460,12 @@ function M.all_keys(back)
     {
       'The Map',
       {
-        { 'l', 'open a group closed to fit, ▸; on a name, show it in the tree' },
-        { 'h', 'on the head of a group l opened, close it again; on a type l showed, back' },
+        { 'l', 'open a closed group, ▸; on a name, show it in the tree' },
+        { 'h', "on a group's head, close it; on a type l showed, back" },
+        { 'za', 'close the group the cursor is in, or open it' },
+        { '-', 'close them all' },
+        { '+', 'open them, as many as fit; again, or zR, all of them' },
+        { 's', 'the order: most first, or A to Z' },
         { 'T', 'folder: names only, or each signature; the choice stays' },
         { 'J', 'the code screen on the name under the cursor' },
       },
@@ -474,13 +478,15 @@ local function o(buf)
   return { buffer = buf, nowait = true, silent = true }
 end
 
---- `gm` and `D` in `buf`, the same on every screen.
+--- `gm`, `D` and `o` in `buf`, the same on every screen. `o` is `<S-Tab>`
+--- on a plain key: some terminals keep `<S-Tab>` for themselves.
 ---@param buf integer
 function M.view_keys(buf)
   for _, k in ipairs(M.ASIDE_KEYS) do
     vim.keymap.set('n', k, M.aside(k), o(buf))
   end
   vim.keymap.set('n', 'D', M.toggle_diff, o(buf))
+  vim.keymap.set('n', 'o', M.step(1, true), o(buf))
 end
 
 --- The keys of the pane's head and view, on both screens.
@@ -509,12 +515,6 @@ function M.keys(buf)
   end, o(buf))
   vim.keymap.set('n', '<S-Tab>', M.step(1, true), o(buf))
   M.view_keys(buf)
-  vim.keymap.set('n', '+', function()
-    opening.plus(M.redraw)
-  end, o(buf))
-  vim.keymap.set('n', '-', function()
-    opening.minus(M.redraw)
-  end, o(buf))
   vim.keymap.set('n', '=', function()
     require('seam.foot').step_level()
   end, o(buf))
@@ -532,9 +532,37 @@ function M.keys(buf)
       require('seam.screen_code').back(vim.v.count1)
     end
   end, o(buf))
-  -- the Map's keys; elsewhere h and l move as they do; J on a thread row opens it full-screen
+  -- the Map's keys, and what each does on the other views: h and l move as
+  -- they do, + and - open and close a type, the folds are the threads'; J
+  -- on a thread row opens it full-screen
   local mk = require 'seam.map.keys'
-  for _, k in ipairs { 'l', 'h', 'T', 'J' } do
+  local function threads(f, ...)
+    local args = { ... }
+    return function()
+      if active.doc() then
+        f(unpack(args))
+      end
+    end
+  end
+  local elsewhere = {
+    ['+'] = function()
+      opening.plus(M.redraw)
+    end,
+    ['-'] = function()
+      opening.minus(M.redraw)
+    end,
+    za = threads(function()
+      local w = M.wins()
+      if w then
+        folds.toggle_at(w.pane, st.obuf.pane, pane_file())
+      end
+    end),
+    zm = threads(folds.step_level, 1),
+    zr = threads(folds.step_level, -1),
+    zM = threads(folds.set_level, 3),
+    zR = threads(folds.set_level, 0),
+  }
+  for _, k in ipairs(mk.OWN) do
     vim.keymap.set('n', k, function()
       if k == 'J' then
         local w = M.wins()
@@ -547,7 +575,11 @@ function M.keys(buf)
           return require('seam.walk').go(m.stop)
         end
       end
-      if not mk.key(k) and (k == 'l' or k == 'h') then
+      if mk.key(k) then
+        return
+      elseif elsewhere[k] then
+        elsewhere[k]()
+      elseif k == 'l' or k == 'h' then
         vim.cmd('normal! ' .. vim.v.count1 .. k)
       end
     end, o(buf))
@@ -670,32 +702,6 @@ function M.keys(buf)
     local c = inline.target_at(w.pane, st.obuf.pane, pane_file())
     if c then
       inline.pick_label(c.id)
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'za', function()
-    local w = M.wins()
-    if w and active.doc() then
-      folds.toggle_at(w.pane, st.obuf.pane, pane_file())
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'zm', function()
-    if active.doc() then
-      folds.step_level(1)
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'zr', function()
-    if active.doc() then
-      folds.step_level(-1)
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'zM', function()
-    if active.doc() then
-      folds.set_level(3)
-    end
-  end, o(buf))
-  vim.keymap.set('n', 'zR', function()
-    if active.doc() then
-      folds.set_level(0)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', require('seam.review.said').toggle, o(buf))

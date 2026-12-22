@@ -2,12 +2,13 @@
 -- what the row calls above, the row, its callers below (seam.map.flow),
 -- drawn from the call graph and the types; folder with T off today's both
 -- ways, names only (seam.map.both); and on a function, a file or a folder
--- a third, library: each library it takes from above, its names, where. Each row's groups opened by hand and T
--- kept in st.map; the keys that act on it, l T J, and what is under the cursor
+-- a third, library: each library it takes from above, its names, where. Each row's groups opened and closed by
+-- hand, all of them open or closed, their order and T kept in st.map; the keys that act on it, l T J, and what is under the cursor
 -- (seam.map.keys); the name under the cursor told at the foot (seam.foot).
 local api = vim.api
 local data = require 'seam.map.data'
 local draw = require 'seam.draw'
+local fold = require 'seam.map.fold'
 local graph = require 'seam.graph'
 local outline = require 'seam.outline'
 local st = require 'seam.state'
@@ -57,12 +58,21 @@ local function dir_label(x)
   return (x.item.segs and table.concat(x.item.segs, '/') or dir_of(x):match '[^/]+$') .. '/'
 end
 
---- What the Map keeps for a row: the groups opened by hand with l, by
---- `left:` or `right:` and their key, never closed to fit.
+--- What the Map keeps for the session: each row's groups; `types`, T;
+--- `all`, every group open or closed on every row, nil as many open as
+--- fit; `by_name`, the groups A to Z, not the most names first.
+---@return { rows: table<string, table>, types: boolean, all: 'open'|'shut'|nil, by_name: boolean|nil }
+function M.kept()
+  st.map = st.map or { rows = {}, types = false }
+  return st.map
+end
+
+--- What the Map keeps for a row: the groups opened (true) and closed
+--- (false) by hand, by `left:` or `right:` and their key, whatever fits.
 ---@param x seam.ORow
 ---@return { open: table<string, boolean> }
 function M.state(x)
-  st.map = st.map or { rows = {}, types = false }
+  M.kept()
   local k = subject(x).key or ''
   st.map.rows[k] = st.map.rows[k] or { open = {} }
   return st.map.rows[k]
@@ -257,6 +267,7 @@ local function names_display(x, m, ctx, top, bottom, centre)
         folder = data.where(m, e.path, home),
         dir = e.path:match '^(.*)/[^/]*$',
         path = e.path,
+        last = e.dim,
         segs = { { data.label(n), e.dim and 'SeamLabel' or 'SeamMapFn', { kind = 'fn', id = e.id, at = e.at } } },
       }
     end
@@ -284,8 +295,8 @@ local function names_display(x, m, ctx, top, bottom, centre)
     return nil
   end
   local rl, rr = both.rooms(need(left), need(right), w, cw)
-  local L = both.side(left, rl, { budget = budget(ctx), open = s.open, side = 'left' })
-  local R = both.side(right, rr, { budget = budget(ctx), open = s.open, side = 'right' })
+  local L = both.side(left, rl, { budget = budget(ctx), open = s.open, all = st.map.all, by_name = st.map.by_name, side = 'left' })
+  local R = both.side(right, rr, { budget = budget(ctx), open = s.open, all = st.map.all, by_name = st.map.by_name, side = 'right' })
   return both.draw(L, R, centre, side_labels(x, m))
 end
 
@@ -361,9 +372,9 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name, bare)
   local function line_of(e)
     return e.at and e.at.line or m.graph.nodes[e.id].line
   end
-  -- the side's entries in groups: by folder, the one with the most first,
-  -- each in file then line order; by type, the repo's first, each in the
-  -- order the body calls them
+  -- the side's entries in groups, the one with the most first or A to Z:
+  -- by folder, each in file then line order; by type, the repo's first,
+  -- each in the order the body calls them
   local function groups(list, is_top)
     local out, at = {}, {}
     for _, e in ipairs(list) do
@@ -389,13 +400,16 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name, bare)
           return ra < rb
         end
       end
+      if st.map.by_name then
+        return fold.before(a.key, b.key)
+      end
       return #a.list > #b.list or (#a.list == #b.list and a.i < b.i)
     end)
     local res = {}
     for _, grp in ipairs(out) do
       table.sort(grp.list, function(a, b)
         if by == 'folder' and a.path ~= b.path then
-          return a.path < b.path
+          return fold.before(a.path, b.path)
         end
         if a.dim ~= b.dim then
           return not a.dim
@@ -470,7 +484,12 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name, bare)
   else
     centre = { segs = { { centre_name, x.kind == 'type' and 'SeamTypeBold' or 'SeamBold' } } }
   end
-  return flow.draw(groups(top, true), centre, groups(bottom, false), { width = ctx.width - 2, height = budget(ctx), open = s.open, labels = side_labels(x, m) })
+  return flow.draw(
+    groups(top, true),
+    centre,
+    groups(bottom, false),
+    { width = ctx.width - 2, height = budget(ctx), open = s.open, all = st.map.all, labels = side_labels(x, m) }
+  )
 end
 
 -- where a row holds a line of the code: in a function's lines, in its
@@ -488,7 +507,8 @@ local function holds(x, m)
   end
 end
 
---- library: each library the row takes from a head, the most used first,
+--- library: each library the row takes from a head, the most used first or
+--- A to Z, its names the same,
 --- a line down through them into the row; under it each name taken from
 --- it, the name once, then the functions using it, the file once and the
 --- line each first uses it on, tests dim and last, outside a function the
@@ -499,6 +519,16 @@ local function library_display(x, m, ctx, label, names)
   local flow = require 'seam.map.flow'
   local home = home_of(x, m)
   local fn = x.kind == 'fn'
+  local s = M.state(x)
+  if st.map.by_name then
+    names = vim.list_slice(names)
+    table.sort(names, function(a, b)
+      if a.library ~= b.library then
+        return fold.before(a.library, b.library)
+      end
+      return fold.before(a.name, b.name)
+    end)
+  end
   -- the names gathered under their library, in the order they come
   local groups, of = {}, {}
   for _, l in ipairs(names) do
@@ -576,7 +606,7 @@ local function library_display(x, m, ctx, label, names)
     g.files, g.paths = vim.tbl_count(g.paths), nil
   end
   local hl = fn and 'SeamMapFnBold' or 'SeamBold'
-  return flow.draw(groups, { segs = { { label, hl } } }, {}, { width = ctx.width - 2, height = budget(ctx), open = M.state(x).open })
+  return flow.draw(groups, { segs = { { label, hl } } }, {}, { width = ctx.width - 2, height = budget(ctx), open = s.open, all = st.map.all })
 end
 
 --- The Map of `x` in `display`, rows under it left for the foot to stand

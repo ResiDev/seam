@@ -226,6 +226,19 @@ eq(fold.closed(three, 17, { b = true }), {}, 'opening one closes no other: it co
 eq(fold.closed(three, 1, {}), { a = true, b = true, c = true }, 'no room: every group still its one line')
 eq(fold.closed({ grp('x', 2, 1), grp('y', 2, 1) }, 3, {}), { y = true }, 'among equals the later closes first')
 
+eq(fold.closed(three, 20, { a = false }), { a = true }, 'closed by hand, though it fits')
+eq(fold.closed(three, 20, {}, 'shut'), { a = true, b = true, c = true }, 'all closed, though they fit')
+eq(fold.closed(three, 20, { b = true }, 'shut'), { a = true, c = true }, 'all closed but the one opened by hand since')
+eq(fold.closed(three, 1, {}, 'open'), {}, 'all open, though they do not fit')
+eq(fold.closed(three, 1, { c = false }, 'open'), { c = true }, 'all open but the one closed by hand since')
+
+-- what is in a group says which, for za, wherever on it the cursor is
+local shared = { kind = 'fn', id = 'x' }
+local tagged = fold.inside({ { 'a', 'H', shared }, { '  ' }, { 'b', 'H', shared, from = true } }, 'left:st/')
+eq(tagged[1][3], { kind = 'fn', id = 'x', group = 'left:st/' }, 'a name says its group')
+eq(shared, { kind = 'fn', id = 'x' }, 'the piece given is left as it was')
+expect(tagged[1][3] == tagged[3][3] and tagged[2][3] == nil and tagged[3].from, 'one name in two pieces is still one; a gap stands for nothing')
+
 -- a side past its budget: its smallest folders closed to a line, named,
 -- with how many names in how many files
 local tall = {}
@@ -256,6 +269,30 @@ local opened = both.side(tall, 40, { side = 'left', budget = 9, open = { ['left:
 eq(#opened, 11, 'opened by hand: shown whole, taller than the budget')
 local closed = both.side(tall, 40, { side = 'left', budget = 9 })
 eq(closed[#closed].segs[1][3], { fold = 'left:small/', label = 'small/' }, 'the closed line opens its folder')
+
+eq(side_texts(both.side(tall, 40, { side = 'left', all = 'shut' })), {
+  '▸ big/  6 names in 6 files',
+  '',
+  '▸ small/  2 names in 2 files',
+}, 'every folder closed')
+-- the order: folders the most names first or A to Z; in them files A to Z,
+-- in each its names A to Z whatever their case, a test's after
+local mixed = {
+  it('b/', 'a/b/z.ts', 'zed'),
+  it('b/', 'a/b/Y.ts', 'why'),
+  it('b/', 'a/b/z.ts', 'Abe'),
+  it('a/', 'a/a/x.ts', 'ex'),
+}
+mixed[5] = vim.tbl_extend('force', it('b/', 'a/b/z.ts', 'aTest'), { last = true })
+eq(side_texts(both.side(mixed, 40, { side = 'left' })), {
+  'b/',
+  '  Y.ts  why',
+  '  z.ts  Abe  zed  aTest',
+  '',
+  'a/',
+  '  x.ts  ex',
+}, 'the folder with the most names first, its files and names A to Z')
+eq(side_texts(both.side(mixed, 40, { side = 'left', by_name = true }))[1], 'a/', 'by name: the folders A to Z')
 
 -- the flow: the calls above under their heads, a line down through them
 -- into the row, from its name on down to its callers' heads

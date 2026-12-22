@@ -807,7 +807,7 @@ function M.all_keys()
       {
         { '<Tab>', 'Code or Types of the name under the cursor; from a view aside, back' },
         { 'gm', 'the Map, and back' },
-        { '<S-Tab>', 'the next display of its view' },
+        { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
         { '<M-j> <M-k>', 'scroll it half a screen, the cursor staying in the code' },
       },
     },

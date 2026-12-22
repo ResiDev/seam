@@ -773,6 +773,21 @@ head lists them, the one shown bold.
   group taller than the pane, React in a folder's libraries, closed every
   other with it.
 
+- **Every group folds, and all of them at once** (2026-12-22, the user:
+  "for the folder allow us to fold that in too, and open it all together
+  or one at a time"). Until then only a group closed to fit opened, and
+  only one opened by hand closed. Now `h` or `za` closes any and `l` or
+  `za` opens it; `-` closes them all, on every row, and `+` opens them, as
+  many as fit and then the rest. `-` and `+` as on the tree, which folds
+  its layers with them; the Map has the one.
+
+- **Sorted** (2026-12-22, the user: "sort the stuff in map"). Folders
+  came with the most names first, but in them files and names in the order
+  the calls were met, which on a folder is no order a reader can see. Now
+  files are A to Z and, names only, each file's names too, a test's last;
+  with signatures, by line, as each is written with its line. `s` puts the
+  groups themselves A to Z, or back to the most first.
+
 - **Nothing cut on the right** (2026-11-02, the user: "just removing the
   truncation is at least better"). In both ways a long file name or
   folder pushed a side past the pane's edge, and the drawing cut it with
@@ -1059,7 +1074,7 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `J` `K` | the code screen on it, and back to the very row or name; `3K` three back; back to the tree is `K` until there |
 | `gu` | walk its uses on the code screen, a function's, a value's or a type's; `L` `H` the next and previous, `K` back |
 | `<Tab>` | the next view |
-| `<S-Tab>` | the next display of the pane's view |
+| `o` `<S-Tab>` | the next display of the pane's view; `o` since 2026-12-22, as `<S-Tab>` never reaches Neovim on the user's WSL machine |
 | `gs` | the code, or its types, on the code screen |
 | `+` `-` | open and close the type under the cursor, one level a press |
 | `>` `<` | a level more or less, in the Map |
