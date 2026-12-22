@@ -129,6 +129,7 @@ do
   local C = {
     range = { from = 'x' },
     files = { ['src/problems.ts'] = 'changed', ['src/new.ts'] = 'new', ['src/sub/gone.ts'] = 'gone', ['lib/other.ts'] = 'gone' },
+    others = {},
     list = { 'lib/other.ts', 'src/new.ts', 'src/problems.ts', 'src/sub/gone.ts' },
     old = { ['src/problems.ts'] = lines(BEFORE), ['src/sub/gone.ts'] = { 'a', 'b' }, ['lib/other.ts'] = { 'x' } },
     decls = {},
@@ -175,6 +176,7 @@ local C = {
   root = '/nowhere',
   range = { from = 'HEAD' },
   files = { ['user.ts'] = 'changed', ['problems.ts'] = 'changed', ['other.ts'] = 'gone' },
+  others = {},
   old = { ['user.ts'] = lines(USER), ['problems.ts'] = lines(BEFORE), ['other.ts'] = lines(OTHER) },
   new = {},
   decls = {},
@@ -242,6 +244,7 @@ st.changes = {
   range = { from = 'HEAD' },
   key = 'HEAD',
   files = { ['problems.ts'] = 'changed' },
+  others = {},
   list = { 'problems.ts' },
   old = { ['problems.ts'] = lines(BEFORE) },
   decls = {},

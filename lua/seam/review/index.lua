@@ -88,7 +88,7 @@ function M.chunks(G, m, x)
   end
   if x.kind == 'dir' then
     return x.item and G.bydir[outline.full(x.item)]
-  elseif x.kind == 'file' then
+  elseif x.kind == 'file' or x.kind == 'other' then
     return G.byfile[x.path]
   elseif x.kind == 'type' then
     return over(G.byfile[x.path], x.line, x.end_line)

@@ -50,7 +50,7 @@ end
 
 -- the row's own lines changed in the range, with the diff on, or a row gone
 local function diffed(row)
-  return row.kind == 'gone' or (changed_view.on() and changed_view.has(index.model(), row, true))
+  return row.kind == 'gone' or row.kind == 'other' or (changed_view.on() and changed_view.has(index.model(), row, true))
 end
 
 -- a name in the code is seen through its type: its Code is the type's;
@@ -191,8 +191,8 @@ M.under = code_view.under
 function M.of(row)
   local out = {}
   for _, v in ipairs(M.list) do
-    -- a row gone has only what it was
-    if row and (row.kind ~= 'gone' or v.gone) and v.has(row) then
+    -- a row gone has only what it was, a file not TypeScript only its lines
+    if row and ((row.kind ~= 'gone' and row.kind ~= 'other') or v.gone) and v.has(row) then
       out[#out + 1] = v
     end
   end

@@ -25,6 +25,8 @@ M.env = nil
 ---@field files table<string, 'new'|'changed'|'gone'> the TypeScript files that changed
 ---@field list string[] the same, sorted
 ---@field old table<string, string[]> a file's lines at `from`
+---@field others table<string, { state: 'new'|'changed'|'gone', add: integer, del: integer, binary: boolean|nil }> the files that changed and are not TypeScript, which the tree has no rows for; their lines at `from` asked for as one is drawn
+---@field blobs table<string, string> git's name for what each file was at `from`
 ---@field decls table<string, seam.FileDecls> what changed in each file, as asked
 ---@field stats table<string, integer[]>|nil a file's lines added and removed, as asked
 ---@field dirstats table<string, integer[]>|nil a folder's, summed
@@ -111,6 +113,9 @@ local function blobs(out, n)
   return res
 end
 
+-- a file not TypeScript is drawn up to so many bytes
+M.BIG = 1e6
+
 local function git(root, args, stdin, cb)
   local cmd = vim.list_extend({ 'git', '-C', root }, args)
   vim.system(cmd, { stdin = stdin, env = M.env, text = false }, function(r)
@@ -118,6 +123,24 @@ local function git(root, args, stdin, cb)
       cb(r)
     end)
   end)
+end
+
+-- a file git does not know yet, not TypeScript: its lines, all added; one
+-- too big to be read by anyone, or binary, none
+local function untracked(root, path)
+  local out = { state = 'new', add = 0, del = 0 }
+  local s = vim.uv.fs_stat(root .. '/' .. path)
+  local f = s and s.type == 'file' and s.size < M.BIG and io.open(root .. '/' .. path, 'rb')
+  local text = f and f:read '*a'
+  if f then
+    f:close()
+  end
+  if not text or text:find('\0', 1, true) then
+    out.binary = true
+  else
+    out.add = select(2, text:gsub('\n', '')) + (text:match '[^\n]$' and 1 or 0)
+  end
+  return out
 end
 
 --- Ask git what changed in the range shown, in the background; `done`
@@ -131,7 +154,7 @@ end
 function M.ask(root, done, gate)
   local r = vim.deepcopy(M.range())
   ---@type seam.Changes
-  local C = { root = root, range = r, key = key_of(r), pending = true, files = {}, list = {}, old = {}, decls = {} }
+  local C = { root = root, range = r, key = key_of(r), pending = true, files = {}, others = {}, blobs = {}, list = {}, old = {}, decls = {} }
   asking = C
   local function land()
     if asking ~= C then
@@ -182,7 +205,9 @@ function M.ask(root, done, gate)
       finish()
     end)
   end
-  local args = { 'diff', '--name-status', '--no-renames', '-z', r.from, '--' }
+  local STATE = { A = 'new', D = 'gone' }
+  -- each file's state and blob, then each one's lines added and removed
+  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '-z', r.from, '--' }
   git(root, args, nil, function(res)
     if asking ~= C then
       return
@@ -191,10 +216,25 @@ function M.ask(root, done, gate)
       return finish(said(res))
     end
     local parts = vim.split(res.stdout or '', '\0', { plain = true })
-    for i = 1, #parts - 1, 2 do
-      local s, path = parts[i], parts[i + 1]
-      if M.is_ts(path) then
-        C.files[path] = s == 'A' and 'new' or s == 'D' and 'gone' or 'changed'
+    local i = 1
+    while i < #parts do
+      local blob, s = parts[i]:match '^:%d+ %d+ (%x+) %x+ (%a)'
+      if blob then
+        local path = parts[i + 1]
+        C.blobs[path] = s ~= 'A' and blob or nil
+        if M.is_ts(path) then
+          C.files[path] = STATE[s] or 'changed'
+        else
+          C.others[path] = { state = STATE[s] or 'changed', add = 0, del = 0 }
+        end
+        i = i + 2
+      else
+        local add, del, path = parts[i]:match '^([%d-]+)\t([%d-]+)\t(.*)$'
+        local x = path and C.others[path]
+        if x then
+          x.add, x.del, x.binary = tonumber(add) or 0, tonumber(del) or 0, add == '-' or nil
+        end
+        i = i + 1
       end
     end
     git(root, { 'ls-files', '--others', '--exclude-standard', '-z' }, nil, function(u)
@@ -204,6 +244,8 @@ function M.ask(root, done, gate)
       for _, path in ipairs(vim.split(u.stdout or '', '\0', { plain = true, trimempty = true })) do
         if M.is_ts(path) then
           C.files[path] = 'new'
+        else
+          C.others[path] = untracked(root, path)
         end
       end
       texts()
@@ -218,13 +260,18 @@ end
 ---@param side 'from'|'to'
 ---@return string|nil
 function M.key(C, path, side)
-  local s = C.files[path]
+  local other = C.others[path]
+  local s = C.files[path] or other and other.state
   if side == 'to' then
     return s ~= 'gone' and path or nil
   end
   if not s then
     -- unchanged: the same at both ends, so the working tree's
     return path
+  end
+  if other and other.state ~= 'new' and not C.old[path] then
+    local r = vim.system({ 'git', '-C', C.root, 'cat-file', 'blob', C.blobs[path] or '' }, { env = M.env }):wait(5000)
+    C.old[path] = r.code == 0 and lines_of(r.stdout or '') or nil
   end
   local lines = C.old[path]
   if not lines then
@@ -418,7 +465,10 @@ end
 ---------------------------------------------------------------- lines added and removed
 
 -- how many lines it takes to get text `b` from text `a`: added, removed
-local function counted(a, b)
+---@param a string
+---@param b string
+---@return integer add, integer del
+function M.counted(a, b)
   if a == b then
     return 0, 0
   end
@@ -446,7 +496,7 @@ function M.stat(C, path)
   if not s then
     local a = table.concat(M.lines(M.key(C, path, 'from')), '\n')
     local b = table.concat(M.lines(M.key(C, path, 'to')), '\n')
-    s = { counted(a, b) }
+    s = { M.counted(a, b) }
     C.stats[path] = s
   end
   return s[1], s[2]
@@ -479,7 +529,7 @@ end
 ---@return integer add, integer del
 function M.decl_stat(d)
   if not d.stat then
-    d.stat = { counted(d.from and d.from.text or '', d.to and d.to.text or '') }
+    d.stat = { M.counted(d.from and d.from.text or '', d.to and d.to.text or '') }
   end
   return d.stat[1], d.stat[2]
 end

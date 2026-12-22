@@ -500,6 +500,20 @@ seam in its worktree, and pick its start with `f`. Then:
   it was on, its folders opened (`design/mocks/changed-lines-only.png`; it
   was `changed-signs-only.png`, the rows as the tree had them open). It works
   on the tree whatever view is shown.
+- **`gx` lists the range to read** (a trial, 2026-12-22): every file git
+  names, once, in the tree's place, with the diff on and Code in the pane.
+  Its parts, in order: code, tests, not TypeScript, written by a tool (lock
+  files, `*.gen.ts`, `_generated/`), only comments or blank lines. In a part
+  the first is the one with the most lines of code changed times one more
+  than the functions outside it that call in; comments and blank lines don't
+  count, by treesitter, but a comment a tool reads (`@ts-`, `eslint`,
+  `prettier-` and the like) does. Nothing is left out but what the filter
+  hides, and the bar counts that. `x` ticks a file as read, kept in
+  `stdpath('state')/seam/read/`, one file a repo, by its path, git's blob at
+  the range's start and a hash of its text now, so a file changed since is
+  to be read again; ticks go after 90 days. `n` goes down the pane, then on
+  to the next file not read. On a long range the list is worked out in
+  pieces of 60 ms, the bar saying how far it is.
 - **`]c` and `[c`** go to the next and previous change: in the tree, the
   next changed row; in the pane and on the code screen, the next change in
   the diff shown. Your gitsigns keys.
@@ -1082,6 +1096,8 @@ nothing to do where the cursor is does nothing, and its hint isn't shown.
 | `n` `N` | the next and previous import in the code |
 | `]c` `[c` | the next and previous change |
 | `gc` | only what changed in the tree, and back |
+| `gx` | the changed files as a list to read, most changed and used first, and back |
+| `x` | in the tree, the changed file read or not |
 | `s` | the tree's order: by folder, or every name in one list, most used or built from most first |
 | `#` | the tree's counts, used by and built from, on or off |
 | `/` | search the names |
@@ -1482,6 +1498,7 @@ lua/seam/
   changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from; an answer stands until the next is whole, and a gate can hold that one until what it is drawn with is ready
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
+  reading.lua       the reading list: the changed files in parts and in order, what is only comments, the ticks of what is read
   refs.lua          the refs a range can start from and the picker over them, f x in the filter
   warm.lua          the range's changes worked out ahead while you are idle: the first changed files parsed and diffed, a few at a time
   tail.lua          the rest of a view too long to draw at once, a folder's diff: drawn under what is there while you are idle, as it is scrolled to, as ]c asks
@@ -1508,6 +1525,7 @@ tests/
   types.lua         hovers parsed, flows built, signatures fitted, on a model written by hand
   typesview.lua     a function's line, the names that are types, the types opened in place laid out
   changes.lua       what changed: declarations compared, signature and body, files new and gone, uses at from, the hunks, the words, the layout folded
+  reading.lua       the reading list on a small repo written here: its parts, its order, its rows, the ticks across sessions and once a file changes
   map.lua           the Map's layouts on graphs written by hand: the facts, both ways, the flow, which groups close to fit
   uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the filter hides, the head
   lookup.lua        package types: the package from a path, the declaration around a position, a hover's code and type, the call that made a value, a type's hover flat; for real on the trial excalidraw with node_modules, skipped without it or a server
