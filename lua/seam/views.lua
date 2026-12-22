@@ -202,21 +202,21 @@ local function find(list, name)
   end
 end
 
--- a row whose code the left of the code screen is already showing: its Map in Code's place, what
--- it is built from and used by, so the pane never says the left over again. With the diff on
--- its Code is only what changed, which the left is not, and stays
+-- a row whose code the left of the code screen is already showing, its changes inline with the
+-- diff on: its Map in Code's place, what it is built from and used by, so the pane never says the
+-- left over again; one with no Map its other tabs, and Code only when it has nothing else
 local function beside_own(row, list)
-  local map = row and row.own and not diffed(row) and find(list, 'Map')
-  if not map then
+  if not (row and row.own) then
     return list
   end
+  local map = find(list, 'Map')
   local out = { map }
   for _, v in ipairs(list) do
     if v ~= map and v.name ~= 'Code' then
       out[#out + 1] = v
     end
   end
-  return out
+  return #out > 0 and out or list
 end
 
 --- The views that have something for `row`, in the tabs' order.
