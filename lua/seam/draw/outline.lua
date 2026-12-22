@@ -112,10 +112,7 @@ end
 function M.range(r)
   local g = changes.range()
   if not changes.is_default(g) then
-    r:add('   changes ', 'SeamLabel')
-      :add((#g.from == 40 and g.from:match '^%x+$') and g.from:sub(1, 7) or g.from, 'SeamRange')
-      :add(' → ', 'SeamLabel')
-      :add('now', 'SeamRange')
+    r:add('   changes ', 'SeamLabel'):add(changes.name(g), 'SeamRange'):add(' → ', 'SeamLabel'):add('now', 'SeamRange')
   end
   return r
 end
@@ -365,7 +362,7 @@ function M.rows(buf, m, o, rows)
     local wait = o.only_changed and changes.waiting()
     out[1] = row():add(
       wait and '  ' .. wait
-        or o.only_changed and '  nothing changed from ' .. changes.range().from .. ' to the working tree'
+        or o.only_changed and '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree'
         or '  nothing the filter lets through',
       'SeamLabel'
     )

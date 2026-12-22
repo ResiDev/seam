@@ -1,16 +1,31 @@
--- The refs a range of changes can start from, git's say: HEAD first, then
--- where this branch left the main one, the recent commits, the branches,
--- those here before those on a remote, and the tags; and the picker over them,
--- a ref typed narrowing it, or taken as it is when git knows it. The range
--- always ends at the working tree: to see another branch, check it out.
-local api = vim.api
-local draw = require 'seam.draw'
+-- Where a range of changes can start, git's say. The range always ends at the
+-- working tree, so what a branch adds to the choice is the commit where the one
+-- checked out left it: branches left at the same commit are one place, and one
+-- left at HEAD is none. The first-parent commits lie between the places, the
+-- newest first, so each row further down the list is a longer range.
 local picker = require 'seam.picker'
+local draw = require 'seam.draw'
+local api = vim.api
 local M = {}
 
+-- the tree with nothing in it, which the first commit is compared with
+local EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+-- how far back the commits go, and how many branches are asked where they were left
+local COMMITS, BRANCHES = 3000, 300
+
+local function start(root, args)
+  return vim.system(vim.list_extend({ 'git', '-C', root }, args), { text = true, env = require('seam.changes').env })
+end
+
+local function said(proc)
+  local r = proc:wait(3000)
+  -- the last newline alone: a line may end in an empty field
+  local out = r.code == 0 and r.stdout or ''
+  return (out:gsub('\n$', ''))
+end
+
 local function git(root, args)
-  local r = vim.system(vim.list_extend({ 'git', '-C', root }, args), { text = true, env = require('seam.changes').env }):wait(3000)
-  return r.code == 0 and r.stdout or ''
+  return said(start(root, args))
 end
 
 --- Does git know `ref` as a commit?
@@ -18,135 +33,295 @@ end
 ---@param ref string
 ---@return boolean
 function M.known(root, ref)
-  return vim.trim(git(root, { 'rev-parse', '--verify', '--quiet', ref .. '^{commit}' })) ~= ''
+  return git(root, { 'rev-parse', '--verify', '--quiet', '--end-of-options', ref .. '^{commit}' }) ~= ''
 end
 
---- Where the branch checked out left the main one: what the remote says its main branch is, else
---- `main` or `master` here. Nil on a repository with neither, or at that very commit.
+---@class seam.Commit
+---@field hash string
+---@field from string its parent: the range that starts with this commit
+---@field subject string
+---@field when string
+---@field n integer how many commits that range holds
+
+---@class seam.Place
+---@field from string the commit the branches were left at
+---@field names string[] those branches, the main one first
+---@field when string
+---@field n integer how many commits since
+---@field commits seam.Commit[] those the place before this one does not hold
+
+---@class seam.RefBranch
+---@field name string
+---@field main boolean
+---@field remote boolean
+---@field at string its tip
+---@field when integer its last commit
+---@field from string|nil where it was left; nil when that was not asked
+
+---@class seam.Timeline
+---@field commits seam.Commit[]
+---@field places seam.Place[] the nearest first
+---@field branches seam.RefBranch[]
+---@field tags { name: string, at: string }[]
+---@field head string
+
+-- the branches in the order a place names them: the main one, those here before a
+-- remote's, a plain name before a `kind/name`, the last worked on first
+local function by_name(a, b)
+  for _, f in ipairs {
+    function(x)
+      return x.main and 0 or 1
+    end,
+    function(x)
+      return x.remote and 1 or 0
+    end,
+    function(x)
+      return x.name:find '/' and 1 or 0
+    end,
+  } do
+    if f(a) ~= f(b) then
+      return f(a) < f(b)
+    end
+  end
+  if a.when ~= b.when then
+    return a.when > b.when
+  end
+  return a.name < b.name
+end
+
+-- the branches but the one checked out, and the tags
+local function refs(root)
+  local main = git(root, { 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD' }):gsub('^origin/', '')
+  local current = git(root, { 'symbolic-ref', '--quiet', 'HEAD' })
+  local branches, tags = {}, {}
+  local out = git(root, {
+    'for-each-ref',
+    '--sort=-committerdate',
+    '--format=%(refname)%09%(objectname)%09%(*objectname)%09%(committerdate:unix)%09%(symref)',
+    'refs/heads',
+    'refs/remotes',
+    'refs/tags',
+  })
+  local locals = {}
+  for line in out:gmatch '[^\n]+' do
+    local full, at, peeled, when, symref = line:match '^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$'
+    if full and full:match '^refs/tags/' then
+      tags[#tags + 1] = { name = full:sub(11), at = peeled ~= '' and peeled or at }
+    elseif full and symref == '' and full ~= current then
+      local remote = full:match '^refs/remotes/' ~= nil
+      local name = full:gsub('^refs/%a+/', '')
+      locals[name] = locals[name] or not remote
+      branches[#branches + 1] = { name = name, remote = remote, at = at, when = tonumber(when) or 0 }
+    end
+  end
+  if main == '' or not (locals[main] or git(root, { 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/' .. main }) ~= '') then
+    main = locals.main and 'main' or 'master'
+  end
+  for _, b in ipairs(branches) do
+    b.main = b.name == main or (b.remote and b.name == 'origin/' .. main)
+  end
+  table.sort(branches, by_name)
+  return branches, tags
+end
+
+-- where each branch was left: one question a tip, all asked at once
+local function ask_left(root, branches)
+  local asked = {}
+  for _, b in ipairs(branches) do
+    if not asked[b.at] and vim.tbl_count(asked) < BRANCHES then
+      asked[b.at] = start(root, { 'merge-base', 'HEAD', b.at })
+    end
+  end
+  local left = {}
+  for at, proc in pairs(asked) do
+    left[at] = said(proc)
+  end
+  for _, b in ipairs(branches) do
+    local at = left[b.at]
+    b.from = at ~= '' and at or nil
+  end
+end
+
+--- Every place and commit a range can start from. Nil with no commit to start from.
 ---@param root string
----@return string|nil hash, string|nil name the main branch
-function M.base(root)
-  local name = vim.trim(git(root, { 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD' }))
-  for _, b in ipairs { 'main', 'master' } do
-    name = name == '' and M.known(root, b) and b or name
+---@return seam.Timeline|nil
+function M.timeline(root)
+  local commits = {}
+  for line in git(root, { 'log', '--first-parent', '-n', tostring(COMMITS), '--format=%H%x09%P%x09%cr%x09%s' }):gmatch '[^\n]+' do
+    local hash, parents, when, subject = line:match '^(.-)\t(.-)\t(.-)\t(.*)$'
+    if hash then
+      commits[#commits + 1] = { hash = hash, from = parents:match '^%x+' or EMPTY, when = when, subject = subject, n = #commits + 1 }
+    end
   end
-  if name == '' then
+  if #commits == 0 then
     return nil
   end
-  local at = vim.trim(git(root, { 'merge-base', name, 'HEAD' }))
-  if at == '' or at == vim.trim(git(root, { 'rev-parse', 'HEAD' })) then
-    return nil
+  local head = commits[1].hash
+  local branches, tags = refs(root)
+  ask_left(root, branches)
+
+  local places, at = {}, {}
+  for _, b in ipairs(branches) do
+    if b.from and b.from ~= head then
+      local p = at[b.from]
+      if not p then
+        p = { from = b.from, names = {}, commits = {} }
+        at[b.from], places[#places + 1] = p, p
+      end
+      -- a remote's branch is not named again beside the one here
+      if not (b.remote and vim.list_contains(p.names, (b.name:gsub('^[^/]+/', '')))) then
+        p.names[#p.names + 1] = b.name
+      end
+    end
   end
-  return at:sub(1, 9), name
+  if #places > 0 then
+    -- a branch merged in was left at a commit that is none of these: git counts for every place
+    local counts, args = {}, { 'log', '--no-walk=unsorted', '--format=%H%x09%cr' }
+    for i, p in ipairs(places) do
+      counts[i] = start(root, { 'rev-list', '--first-parent', '--count', p.from .. '..HEAD' })
+      args[#args + 1] = p.from
+    end
+    for line in git(root, args):gmatch '[^\n]+' do
+      local hash, when = line:match '^(.-)\t(.*)$'
+      if at[hash] then
+        at[hash].when = when
+      end
+    end
+    for i, p in ipairs(places) do
+      p.n, p.i = tonumber(said(counts[i])) or 0, i
+    end
+    table.sort(places, function(a, b)
+      if a.n ~= b.n then
+        return a.n < b.n
+      end
+      return a.i < b.i
+    end)
+  end
+  local last = places[#places]
+  if #commits < COMMITS and (not last or last.n < #commits) then
+    places[#places + 1] = { from = EMPTY, names = {}, commits = {}, n = #commits, when = commits[#commits].when }
+  end
+  local i = 1
+  for _, p in ipairs(places) do
+    while commits[i] and i <= p.n do
+      p.commits[#p.commits + 1] = commits[i]
+      i = i + 1
+    end
+  end
+  return { commits = commits, places = places, branches = branches, tags = tags, head = head }
+end
+
+--- What a screen calls the range that starts with the commit `n` back.
+---@param n integer
+---@return string
+function M.last(n)
+  return n == 1 and 'the last commit' or ('the last %d commits'):format(n)
+end
+
+---@param p seam.Place
+---@return string
+function M.place_name(p)
+  return p.names[1] or 'the first commit'
 end
 
 ---@class seam.Ref: seam.Pick
----@field what string a branch, a tag, a commit
+---@field range seam.Range what picking it shows
+---@field what string where it is
 ---@field note string its subject
 
---- What `from` can be: HEAD first, then where the branch left the main one, the 40 last commits,
---- the branches here, those on a remote, and the tags; each kind the newest first.
----@param root string
+--- Every branch, tag and commit by name, for typing one.
+---@param T seam.Timeline
 ---@return seam.Ref[]
-function M.list(root)
-  local out, seen = {}, {}
-  local function add(id, name, what, note)
-    if not seen[id] then
-      seen[id] = true
-      out[#out + 1] = { id = id, name = name, used_by = 0, what = what, note = note or '' }
+function M.list(T)
+  local n_at = {}
+  for _, c in ipairs(T.commits) do
+    n_at[c.hash] = c.n - 1
+  end
+  for _, p in ipairs(T.places) do
+    n_at[p.from] = p.n
+  end
+  local out = { { id = 'HEAD', name = 'HEAD', used_by = 0, range = { from = 'HEAD' }, what = 'the last commit', note = T.commits[1].subject } }
+  for _, b in ipairs(T.branches) do
+    if b.from then
+      local n = n_at[b.from] or 0
+      out[#out + 1] = {
+        id = b.name,
+        name = b.name,
+        used_by = 0,
+        range = b.from == T.head and { from = 'HEAD' } or { from = b.from, name = b.name },
+        what = n == 0 and 'no commit since' or 'left ' .. draw.plural(n, 'commit') .. ' ago',
+        note = '',
+      }
     end
   end
-  local commits = {}
-  for line in git(root, { 'log', '-n', '40', '--format=%h%x09%cr%x09%s' }):gmatch '[^\n]+' do
-    local h, when, subject = line:match '^(.-)\t(.-)\t(.*)$'
-    if h then
-      commits[#commits + 1] = { h, when, subject }
-    end
+  for _, t in ipairs(T.tags) do
+    local n = n_at[t.at]
+    out[#out + 1] = {
+      id = t.name,
+      name = t.name,
+      used_by = 0,
+      range = { from = t.at, name = t.name },
+      what = n and ('tag, %s ago'):format(draw.plural(n, 'commit')) or 'tag',
+      note = '',
+    }
   end
-  add('HEAD', 'HEAD', 'the last commit', commits[1] and commits[1][3] or '')
-  local base, main = M.base(root)
-  if base then
-    add(base, main .. ' ' .. base, 'where it left ' .. main, vim.trim(git(root, { 'log', '-1', '--format=%s', base })))
-  end
-  for i, c in ipairs(commits) do
-    -- the last commit is HEAD, in the list already
-    if i > 1 then
-      add(c[1], c[1] .. ' ' .. c[3], 'commit, ' .. c[2], c[3])
-    end
-  end
-  for _, where in ipairs { 'refs/heads', 'refs/remotes', 'refs/tags' } do
-    local refs = git(root, { 'for-each-ref', '--sort=-committerdate', '--format=%(refname)%09%(refname:short)%09%(contents:subject)', where })
-    for line in refs:gmatch '[^\n]+' do
-      local full, short, subject = line:match '^(.-)\t(.-)\t(.*)$'
-      if full and not full:match '/HEAD$' then
-        add(short, short, where == 'refs/tags' and 'tag' or 'branch', subject)
-      end
-    end
+  for _, c in ipairs(T.commits) do
+    out[#out + 1] = {
+      id = c.hash,
+      name = c.hash:sub(1, 9) .. ' ' .. c.subject,
+      used_by = 0,
+      range = { from = c.from, name = M.last(c.n) },
+      what = c.when,
+      note = c.subject,
+      commit = true,
+    }
   end
   return out
 end
 
--- a ref's row: its name, what it is, its subject
+-- a ref's row: its name, where it is, its subject
 local function ref_row(p, W)
   local r = draw.row():add '  '
-  local name = p.what:match '^commit' and p.id or p.name
-  r:add(draw.trunc(name, 24), 'SeamRange')
-  r:to(28):add(draw.trunc(p.what, 24), 'SeamLabel')
-  r:to(54):add(draw.trunc(p.note, math.max(1, W - 56)), 'SeamText')
-  return r
+  if p.commit then
+    r:add(p.id:sub(1, 9), 'SeamLabel'):add '  '
+    return r:add(draw.trunc(p.note, W - 34), 'SeamText'):to(W - 20):add(draw.trunc(p.what, 19), 'SeamLabel')
+  end
+  return r:add(draw.trunc(p.name, W - 34), 'SeamRange'):to(W - 28):add(draw.trunc(p.what, 27), 'SeamLabel')
 end
 
---- The picker of what `from` can be, over window `over`; `done(ref)` with
---- the ref picked; not called when nothing is. As wide as the window, or `width`.
+--- One typed: a branch, a tag or a commit of the list, or any ref git knows, taken as it is.
 ---@param root string
----@param over integer
----@param done fun(ref: string)
+---@param T seam.Timeline
+---@param over integer the window it sits over
+---@param done fun(r: seam.Range)
 ---@param closed fun()
----@param width? integer
-function M.pick(root, over, done, closed, width)
+function M.type(root, T, over, done, closed)
   picker.open {
-    title = 'changes from',
-    noun = 'refs',
-    keys = '<CR> pick it, or the ref typed   <C-n>/<C-p> next   <Esc> back',
+    title = 'changes since',
+    noun = 'branches, tags and commits',
+    keys = '<CR> pick it, or the ref typed   <Down> <Up> move   <Esc> back',
     over = over,
-    col = 0,
-    width = width or api.nvim_win_get_width(over) - 2,
-    rows = math.min(20, vim.o.lines - 8),
-    items = M.list(root),
+    col = -1,
+    width = api.nvim_win_get_width(over),
+    rows = math.min(24, vim.o.lines - 8),
+    items = M.list(T),
     node = function()
       return {}
     end,
     row = ref_row,
-    zindex = 55,
+    zindex = 60,
     pick = function(p, query)
       local q = vim.trim(query or '')
       -- a ref typed that git knows, unless what is picked is that ref
-      if q ~= '' and not (p and (p.id == q or p.id:sub(1, #q) == q)) and M.known(root, q) then
-        return done(q)
+      if q ~= '' and not (p and p.id:sub(1, #q) == q) and M.known(root, q) then
+        return done { from = q }
       end
       if p then
-        done(p.id)
+        done(p.range)
       end
     end,
     closed = closed,
   }
-end
-
---- `f` in the filter: the picker of what the range's `from` can be, over its
---- window, the range set to what is picked; `x`, the range back to HEAD.
---- `after` once it is done.
----@param host seam.FilterHost
----@param which 'from'|'reset'
----@param win integer
----@param after fun()
-function M.filter(host, which, win, after)
-  if which == 'reset' then
-    host.set_range { from = 'HEAD' }
-    return after()
-  end
-  M.pick(host.root(), win, function(ref)
-    host.set_range { from = ref }
-  end, after)
 end
 
 return M

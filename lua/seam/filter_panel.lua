@@ -89,7 +89,7 @@ local function rows()
     line()
       .at(1, 'changes', 'SeamBold')
       .add('   from  ', 'SeamFilterOff')
-      .add(g.from, 'SeamRange')
+      .add(require('seam.changes').name(g), 'SeamRange')
       .add('   to  the working tree', 'SeamFilterOff')
       .add('      what the signs and ]c [c follow', 'SeamFilterOff')
   )
@@ -144,7 +144,7 @@ local function rows()
     or {
       'c b u  turn a column: only, hide, neither   ␣  all three together',
       'C B U  clear a column   X  clear all   a add   e edit   d delete   q close',
-      'on changes: f from   a branch, a tag, a hash, HEAD~3, to the working tree;   x back to HEAD',
+      'on changes: f from   a branch or a commit, to the working tree;   x back to HEAD',
     }
   for _, k in ipairs(keys) do
     push(line().at(1, k, 'SeamFilterOff'))
@@ -473,20 +473,27 @@ local function pick()
   }
 end
 
--- `f` `x` (seam.refs.filter), the panel drawn again after
+-- `f`: where the range starts, chosen over the panel (seam.since); `x`: at HEAD again
 local function range(which)
+  if which == 'reset' then
+    P.host.set_range { from = 'HEAD' }
+    return place(P.cursor)
+  end
   local at = P.cursor
-  P.picking = which ~= 'reset' or nil
-  require('seam.refs').filter(P.host, which, P.win, function()
+  P.picking = true
+  local function back()
     if P then
       P.picking = nil
       if api.nvim_win_is_valid(P.win) then
         api.nvim_set_current_win(P.win)
       end
-      draw()
       place(at)
     end
-  end)
+  end
+  require('seam.since').open(P.host.root(), P.host.range(), function(r)
+    P.host.set_range(r)
+    back()
+  end, back)
 end
 
 function M.close()

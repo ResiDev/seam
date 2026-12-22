@@ -367,7 +367,7 @@ return function(t)
     fail('the filter does not start with the range: ' .. tostring(filter[2]))
   end
   local refs = require 'seam.refs'
-  if (refs.list(repo)[1] or {}).id ~= 'HEAD' then
+  if (refs.list(refs.timeline(repo))[1] or {}).id ~= 'HEAD' then
     fail 'the picker does not start with HEAD'
   end
   key 'q'

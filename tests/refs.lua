@@ -1,10 +1,11 @@
--- What a range can start from, on a repository written here: HEAD, where the branch left the main
--- one, the commits, then the branches, those here before a remote's.
+-- Where a range can start, on a repository written here: the commits, the places other branches
+-- were left at, and the rows they make.
 --   nvim -l tests/refs.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 vim.opt.runtimepath:prepend(root)
 local refs = require 'seam.refs'
+local since = require 'seam.since'
 
 local failures, checks = {}, 0
 local function eq(got, want, what)
@@ -34,35 +35,96 @@ local function commit(what)
   git('commit', '-q', '--allow-empty', '-m', what)
   return git('rev-parse', 'HEAD')
 end
-local function list()
-  return vim.tbl_map(function(r)
-    return { r.what:match '^commit' or r.what, r.what:match '^commit' and r.note or r.name:match '^%S+' }
-  end, refs.list(repo))
+-- each place: its branches, how many commits since, and the commits under it
+local function places()
+  return vim.tbl_map(function(p)
+    return {
+      p.names,
+      p.n,
+      vim.tbl_map(function(c)
+        return c.subject
+      end, p.commits),
+    }
+  end, refs.timeline(repo).places)
 end
 
 git('init', '-q')
-commit 'one'
+eq(refs.timeline(repo), nil, 'no commit: nothing to start from')
+local one = commit 'one'
 local two = commit 'two'
-eq(refs.base(repo), nil, 'on the main branch there is no place it left it')
-eq(list(), { { 'the last commit', 'HEAD' }, { 'commit', 'one' }, { 'branch', 'main' } }, 'on main: HEAD, the commits before it, the branches')
+eq(places(), { { {}, 2, { 'two', 'one' } } }, 'one branch: the first commit, and all of them under it')
+local first = refs.timeline(repo).commits[2]
+eq(
+  { first.subject, #first.from, vim.fn.system { 'git', '-C', repo, 'diff', '--name-only', first.from } },
+  { 'one', 40, '' },
+  'the first commit has something git can compare it with'
+)
 
 git('checkout', '-q', '-b', 'work')
-commit 'three'
+for _, b in ipairs { 't3/a', 't3/b', 'old' } do
+  git('branch', b)
+end
+local three = commit 'three'
+git('branch', 'stacked')
 commit 'four'
+for _, b in ipairs { 'here', 't3/here' } do
+  git('branch', b)
+end
+eq(
+  places(),
+  { { { 'stacked' }, 1, { 'four' } }, { { 'main', 'old', 't3/a', 't3/b' }, 2, { 'three' } }, { {}, 4, { 'two', 'one' } } },
+  'branches left at one commit are one place, the main one named first; those at HEAD none'
+)
+
+-- a branch gone its own way since is where it was left, not its last commit
+git('checkout', '-q', 'main')
+local five = commit 'five'
+git('update-ref', 'refs/remotes/origin/main', five)
 git('update-ref', 'refs/remotes/origin/other', two)
-eq({ refs.base(repo) }, { two:sub(1, 9), 'main' }, 'on a branch: the commit it left main at')
-eq(list(), {
-  { 'the last commit', 'HEAD' },
-  { 'where it left main', 'main' },
-  { 'commit', 'three' },
-  { 'commit', 'two' },
-  { 'commit', 'one' },
-  { 'branch', 'work' },
-  { 'branch', 'main' },
-  { 'branch', 'origin/other' },
-}, 'the commits before the branches, those here before a remote’s')
+git('checkout', '-q', 'work')
+eq(places()[2], { { 'main', 'old', 't3/a', 't3/b', 'origin/other' }, 2, { 'three' } }, 'one with commits of its own; a remote’s not named twice')
+eq(refs.timeline(repo).places[2].from, two, 'and the range is from the commit it was left at')
+
+-- the names
+local T = refs.timeline(repo)
+local function named(id)
+  for _, r in ipairs(refs.list(T)) do
+    if r.id == id then
+      return { r.range.from, r.range.name, r.what }
+    end
+  end
+end
+eq(refs.list(T)[1].id, 'HEAD', 'HEAD first')
+eq(named 't3/b', { two, 't3/b', 'left 2 commits ago' }, 'every branch can be typed')
+eq(named 't3/here', { 'HEAD', nil, 'no commit since' }, 'one at HEAD too')
+eq(named(three), { two, 'the last 2 commits', T.commits[2].when }, 'a commit is picked with what it changed')
 eq(refs.known(repo, 'HEAD~2'), true, 'a ref typed that git knows')
 eq(refs.known(repo, 'nothing'), false, 'and one it does not')
+
+-- merged in: from where it was last left, only the commits here it has not
+git('merge', '-q', '--no-edit', '-m', 'merge main', 'main')
+local merged = refs.timeline(repo).places[3]
+eq(
+  { merged.from, merged.names, merged.n },
+  { five, { 'main' }, 3 },
+  'the main one merged in: from the commit merged, past the merge and what was here before it'
+)
+
+-- the rows
+T = { places = T.places, commits = T.commits }
+local function kinds(open)
+  return vim.tbl_map(function(x)
+    return x.kind == 'head' and 'HEAD' or x.kind == 'place' and refs.place_name(x.place) or x.commit.subject
+  end, since.rows(T, open))
+end
+eq(kinds {}, { 'HEAD', 'stacked', 'main', 'the first commit' }, 'closed: a row a place')
+eq(kinds { [two] = true }, { 'HEAD', 'stacked', 'main', 'three', 'the first commit' }, 'open: its commits under it')
+local rows = since.rows(T, { [two] = true })
+eq(
+  { since.held(rows, 1), since.held(rows, 2), since.held(rows, 3), since.held(rows, 4) },
+  { 1, 2, 4, 4 },
+  'a range holds the rows above, and an open place its commits'
+)
 
 vim.fn.delete(repo, 'rf')
 io.stdout:write(('refs: %d checks, %d failures\n'):format(checks, #failures))

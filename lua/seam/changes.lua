@@ -14,6 +14,7 @@ M.env = nil
 
 ---@class seam.Range
 ---@field from string a ref; the range always ends at the working tree
+---@field name? string what the screens call that ref, when it was not picked by it
 
 ---@class seam.Changes
 ---@field root string
@@ -40,6 +41,13 @@ end
 ---@return boolean
 function M.is_default(r)
   return r.from == 'HEAD'
+end
+
+--- What the screens call where the range starts.
+---@param r seam.Range
+---@return string
+function M.name(r)
+  return r.name or (#r.from == 40 and r.from:match '^%x+$' and r.from:sub(1, 7)) or r.from
 end
 
 local function key_of(r)
