@@ -572,9 +572,9 @@ local function imports(key, path)
   return f.imports
 end
 
---- The tests the range changed that call `id` now, or call what calls it;
---- and those that named it at the range's start. One further off, or only
---- set up with it by what many tests share, is not about it.
+--- The tests the range changed that call `id` now, or where none does, call
+--- what calls it; and those that named it at the range's start. One further
+--- off, or only set up with it by what many tests share, is not about it.
 ---@param m table
 ---@param C seam.Changes
 ---@param id string
@@ -599,13 +599,21 @@ function M.changed_of(m, C, id)
       out[#out + 1] = c
     end
   end
+  local direct = false
   for _, t in
     ipairs(M.of(m, id, function(path)
       return by[path] ~= nil
     end))
   do
-    if t.hops <= 1 and not t.shared then
-      put(now[t.test])
+    -- nearest first: past a changed test that calls it, one that calls a caller says
+    -- nothing more, and what everything calls would count every test
+    if t.hops > 1 or (t.hops == 1 and direct) then
+      break
+    end
+    local c = not t.shared and now[t.test]
+    if c then
+      put(c)
+      direct = direct or t.hops == 0
     end
   end
   local n = m.graph.nodes[id]
