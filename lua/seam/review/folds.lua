@@ -162,27 +162,59 @@ function M.set_at(win, buf, want_folded, fallback_file)
   if m.thread_page then
     return false
   end
-  local c = nil
+  -- the threads meant: the one the cursor is in, those whose envelope the line has, else the first on it
+  local ids = {}
   if m.kind == 'thread' and m.thread_id then
-    c = rdoc.thread_by_id(b.doc, m.thread_id)
+    ids = { m.thread_id }
+  elseif m.envelope then
+    ids = m.envelope
   elseif m.kind == 'code' and m.lnum then
     local p = (m.at and m.at.path) or fallback_file
-    if p then
-      c = rdoc.threads_at_line(b.doc, p, m.lnum)[1]
-    end
+    local c = not st.threads_hidden and p and rdoc.threads_at_line(b.doc, p, m.lnum)[1] or nil
+    ids = { c and c.id }
   end
+  local c = ids[1] and rdoc.thread_by_id(b.doc, ids[1])
   if not c then
     return false
   end
   b.folded = b.folded or {}
-  local cur_state = rdraw.thread_state(c, M.opts())
   local fold = want_folded
   if fold == nil then
-    fold = cur_state == 'expanded'
+    fold = rdraw.thread_state(c, M.opts()) == 'expanded'
   end
-  b.folded[c.id] = fold
+  for _, id in ipairs(ids) do
+    b.folded[id] = fold
+  end
   active.refresh()
+  M.show(win, buf, c.id, m.kind == 'thread')
   return true
+end
+
+--- After thread `id` was opened or folded: its first row in sight. A thread opens under its last
+--- line, which can be below the window, and folds to its first, which can be above.
+---@param win integer
+---@param buf integer
+---@param id integer
+---@param from_it boolean the cursor was in it, so it goes along
+function M.show(win, buf, id, from_it)
+  if not (api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf) then
+    return
+  end
+  for i = 1, api.nvim_buf_line_count(buf) do
+    local m = draw.meta(buf, i)
+    if (m.kind == 'thread' and m.thread_id == id) or vim.list_contains(m.envelope or {}, id) then
+      local out = i < vim.fn.line('w0', win) or i > vim.fn.line('w$', win)
+      if out or (from_it and m.kind ~= 'thread') then
+        api.nvim_win_set_cursor(win, { i, 0 })
+      end
+      if out then
+        api.nvim_win_call(win, function()
+          vim.cmd 'normal! zz'
+        end)
+      end
+      return
+    end
+  end
 end
 
 --- Toggle fold on the thread or message chunk under the cursor in `win` / `buf`.

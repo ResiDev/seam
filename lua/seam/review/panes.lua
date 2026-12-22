@@ -545,7 +545,7 @@ end
 
 local function add_fold_hints(t)
   local fo = folds.opts()
-  if fo.fold_level > 0 then
+  if fo.fold_level ~= rdraw.FOLDED then
     t:add('   ·   threads: ', 'SeamLabel'):add(rdraw.FOLD_LABELS[fo.fold_level] or 'folded', 'SeamRange')
   end
   if st.review and st.review.marks_off then

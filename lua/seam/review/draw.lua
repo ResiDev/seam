@@ -485,16 +485,20 @@ function M.more(t)
   return #parts > 0 and table.concat(parts, ' · ') or nil
 end
 
+--- How far the threads in the code are folded when a review is chosen: each its envelope by its
+--- line's number and nothing else, so the code reads as code until one is asked for.
+M.FOLDED = 3
+
 --- Effective fold display state for thread `t`: `'expanded' | 'compact' | 'gutter'`.
 function M.thread_state(t, fold_opts)
   fold_opts = fold_opts or {}
   local ov = fold_opts.folded and fold_opts.folded[t.id]
+  local lv = fold_opts.fold_level or 0
   if ov == false then
     return 'expanded'
   elseif ov == true then
-    return 'compact'
+    return lv >= 3 and 'gutter' or 'compact'
   end
-  local lv = fold_opts.fold_level or 0
   if lv >= 3 then
     return 'gutter'
   elseif lv == 2 then
@@ -687,9 +691,19 @@ function M.thread_rows(t, width, indent, state)
   return rows
 end
 
---- Splice the threads into code rows `out[start_idx..]`: each open or compact thread under its
---- line, a range's bracket `┏ ┃ ┗` left of the numbers, a thread folded to its mark at its line's
---- end; and what the review says of the lines, `opts.said`, as marks by their numbers
+--- The thread a row of code or of a thread stands for: its own, or the first whose envelope it has.
+---@param m table a row's meta
+---@return integer|nil
+function M.thread_on(m)
+  if m.kind == 'thread' then
+    return m.thread_id
+  end
+  return m.envelope and m.envelope[1] or nil
+end
+
+--- Splice the threads into code rows `out[start_idx..]`: each open or compact thread under its last
+--- line, its range's bracket `┏ ┃ ┗` left of the numbers; a folded one its envelope there, on its
+--- first line, that row's `meta.envelope` the threads it stands for; and what the review says of the lines, `opts.said`, as marks by their numbers
 --- (seam.review.said), never as rows of their own.
 function M.splice_code_rows(out, start_idx, path, doc, opts)
   opts = opts or {}
@@ -709,8 +723,49 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     return
   end
 
+  -- a folded thread is its envelope on the first of its lines that is drawn
+  local first, last = {}, 0
+  for i = start_idx, #out do
+    local m = out[i].meta or {}
+    if m.kind == 'code' and m.lnum then
+      first[m.lnum] = first[m.lnum] or out[i]
+      last = math.max(last, m.lnum)
+    end
+  end
+  local envelopes = {} -- by row: the threads folded there, and the move that asks most among them
+  for _, threads in pairs(by_line) do
+    for _, c in ipairs(threads) do
+      if M.thread_state(c, opts) == 'gutter' then
+        local s, e = rdoc.thread_range(c)
+        while s < math.min(e, last) and not first[s] do
+          s = s + 1
+        end
+        local r = first[s]
+        if r then
+          local env = envelopes[r] or { ids = {}, move = 'accepted' }
+          envelopes[r] = env
+          env.ids[#env.ids + 1] = c.id
+          local mv = rdoc.whose_move(c)
+          if mv == 'you' or (mv == 'waiting' and env.move == 'accepted') then
+            env.move = mv
+          end
+        end
+      end
+    end
+  end
+  for r, env in pairs(envelopes) do
+    table.sort(env.ids)
+    r.meta.envelope = env.ids
+    local g, g_hl = M.move(env.move)
+    r.virt = r.virt or {}
+    r.virt[#r.virt + 1] = { 0, g, g_hl, 'overlay', 215 }
+  end
+
   local range_glyph = {}
   for _, rg in ipairs(ranges) do
+    if rg.c.id and M.thread_state(rg.c, opts) == 'gutter' then
+      goto continue
+    end
     local hl = (rg.c.status or 'open') == 'open' and 'SeamRangeMark' or 'SeamLabel'
     for l = rg.s, rg.e do
       local g = rg.s == rg.e and '▎' or (l == rg.s and '┏' or (l == rg.e and '┗' or '┃'))
@@ -718,6 +773,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
         range_glyph[l] = { g, hl }
       end
     end
+    ::continue::
   end
 
   local spliced = {}
@@ -734,7 +790,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
     local m = r.meta or {}
     local lnum = m.kind == 'code' and m.lnum or nil
 
-    if lnum and range_glyph[lnum] then
+    if lnum and range_glyph[lnum] and not envelopes[r] then
       r.virt = r.virt or {}
       r.virt[#r.virt + 1] = { 0, range_glyph[lnum][1], range_glyph[lnum][2], 'overlay', 210 }
     end
@@ -743,30 +799,14 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
 
     if lnum and by_line[lnum] then
       local drawn_any = false
-      local gutter_ids = {}
-      local gutter_move = 'accepted' -- the move that asks most among them: yours, the agent's, none
       for _, c in ipairs(by_line[lnum]) do
         local st_mode = M.thread_state(c, opts)
-        if st_mode == 'gutter' then
-          gutter_ids[#gutter_ids + 1] = '#' .. tostring(c.id)
-          local mv = rdoc.whose_move(c)
-          if mv == 'you' or (mv == 'waiting' and gutter_move == 'accepted') then
-            gutter_move = mv
-          end
-        else
+        if st_mode ~= 'gutter' then
           for _, cr in ipairs(M.thread_rows(c, width, indent, st_mode)) do
             spliced[#spliced + 1] = cr
           end
           drawn_any = true
         end
-      end
-      if #gutter_ids > 0 then
-        r.virt = r.virt or {}
-        local g, g_hl = M.move(gutter_move)
-        if not range_glyph[lnum] then
-          r.virt[#r.virt + 1] = { 0, g, g_hl, 'overlay', 215 }
-        end
-        r.virt[#r.virt + 1] = { 0, ('  %s %s (za)'):format(g, table.concat(gutter_ids, ', ')), g_hl, 'eol', 170 }
       end
       if drawn_any and i < #out then
         spliced[#spliced + 1] = row()

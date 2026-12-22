@@ -1718,7 +1718,7 @@ lua/seam/
   review/panes.lua    what the review draws right of its list: the head over the screen, the pane with its own head for a section, a group, one of its members and a thread, the block a chunk or a listed file is drawn as
   review/nav.lua      moving through a review: into a section, a chunk's code, a thread or a prose section read full-screen, and back up; between the list and the pane; from a thread to its lines in Changes and back (gb)
   review/keys.lua     the review screen's keys: those of its list and of its pane, every one listed for ?, and the status line's hints
-  review/folds.lua    what is folded in a review: a chunk, a thread under its line, on every screen that shows them; the words s shows over a group's chunks, and hides on a group's own row
+  review/folds.lua    what is folded in a review: a chunk, a thread to its envelope by its first line's number (how a review opens, so the code reads as code) or open under its last, on every screen that shows them; the words s shows over a group's chunks, and hides on a group's own row
   review/side.lua     seam's own pane beside a thread read full-screen (gp): what it is on for the thread's cursor, the line it is scrolled to
   review/said.lua     what a review says of lines of code (seam.Said): each note and each function's prose, where, as marks by the line numbers on the rows drawn; ]n's stops; zn
   review/beside.lua   what is said of the line the cursor rests on, beside the code: when it shows, where (over the pane right of the code, else the window's right edge), lit, put away; ]n [n
