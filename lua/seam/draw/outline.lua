@@ -113,10 +113,7 @@ end
 function M.range(r)
   local g = changes.range()
   if not changes.is_default(g) then
-    r:add('   changes ', 'SeamLabel')
-      :add((#g.from == 40 and g.from:match '^%x+$') and g.from:sub(1, 7) or g.from, 'SeamRange')
-      :add(' → ', 'SeamLabel')
-      :add('now', 'SeamRange')
+    r:add('   changes ', 'SeamLabel'):add(changes.name(g), 'SeamRange'):add(' → ', 'SeamLabel'):add('now', 'SeamRange')
   end
   return r
 end
@@ -433,14 +430,14 @@ function M.rows(buf, m, o, rows)
       wait and '  ' .. wait
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
-        or '  nothing changed from ' .. changes.range().from .. ' to the working tree',
+        or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )
   elseif #out == 0 then
     local wait = o.only_changed and changes.waiting()
     out[1] = row():add(
       wait and '  ' .. wait
-        or o.only_changed and '  nothing changed from ' .. changes.range().from .. ' to the working tree'
+        or o.only_changed and '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree'
         or '  nothing the filter lets through',
       'SeamLabel'
     )

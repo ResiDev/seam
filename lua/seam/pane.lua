@@ -274,7 +274,7 @@ function M.diff_empty()
   end
   if #C.list == 0 then
     local r = ch.range()
-    return 'nothing changed from ' .. r.from .. ' to the working tree, F picks the range'
+    return 'nothing changed from ' .. ch.name(r) .. ' to the working tree, F picks the range'
   end
 end
 

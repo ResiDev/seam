@@ -510,10 +510,12 @@ seam in its worktree, and pick its start with `f`. Then:
   When the changed rows are more than the window holds it opens as many
   layers of them as fit: a range fifty commits back is its folders, not
   two thousand rows. `+` opens the next layer, `zR` all of it.
-- **`gC` picks where the range starts** without the filter: the same picker
-  over the tree, and only what changed since what is picked, at once. The
-  list starts with HEAD, the commit this branch left the main one at, and
-  the last commits; the branches and the tags come after.
+- **`gC` picks where the range starts** without the filter, and shows only
+  what changed since, at once. The range ends at the working tree, so a
+  branch only says where it was left, its merge base with HEAD: the list has
+  a row for each such commit, not for each branch, and opens to the commits
+  between. On synapse 59 refs are 8 rows. The rows a range holds are lit.
+  `/` finds a branch, a tag or a commit by name.
 - **`gx` lists the range to read** (a trial, 2026-12-22): every file git
   names, once, in the tree's place, with the diff on and Code in the pane.
   Its parts, in order: code, tests, not TypeScript, written by a tool (lock
@@ -1529,7 +1531,8 @@ lua/seam/
   changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from; an answer stands until the next is whole, and a gate can hold that one until what it is drawn with is ready
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
-  refs.lua          the refs a range can start from and the picker over them, gC on the tree, f x in the filter
+  refs.lua          where a range can start, from git: the commits, the places other branches were left at, and typing one by name
+  since.lua         the list of those places, gC on the tree, f in the filter
   tested.lua        what tests what: a test file's tests by title, in any version; those that reach a function; those the range changed, paired with what they were
   bare.lua          a version's code without its comments: whether a change is only to what is said
   views/tests.lua   the Tests view, on a function, a file and a test file; with the diff, the tests changed

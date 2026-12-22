@@ -74,7 +74,7 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `<C-e>` `<C-y>` | scroll the pane a line |
 | `zT` | with a review chosen: every thread out of the code in the pane, no line under it and no mark left; again, back. The same key and the same switch as in the pane and on the code screen |
 | `gc` | only what changed in the range: its folders and files all open, whatever the tree had open, so every changed function is a row (a changed type or value when `t` `v` list them); when they are more than the window holds, as many layers of them as fit, `+` opening the next and `zR` all. One closed there stays closed. Again, the tree as it was opened, the cursor on the row it was on. The status line says so |
-| `gC` | what changed since a commit, a branch or a tag: the picker of `f` in the filter, straight over the tree; the one picked is the range's start and only what changed since is shown, as `gc` |
+| `gC` | what changed since a branch was left or since a commit: chosen from a list over the tree ([where the range starts](#where-the-range-starts)), and only what changed since is shown, as `gc` |
 | `gx` | the range as a list to read, one row a changed file, the diff on and Code in the pane: the code first, that with the most lines changed times functions calling in on top; then tests; the files that are not TypeScript, which the tree has no rows for; those a tool writes; and last those where only comments or blank lines changed. `l` opens a file to its changed functions, a function to the tests that changed with it, a test file to its changed tests. `tests` at a row's end says how the code changed is tested: `none`, no test reaches it (`none for 2`, two of its functions), `3 changed` or `3 new`, the tests that changed with it, `same`, it is tested and no test near it changed, `comment`, only what is said of the function changed; on a test file, what it lost first: `2 gone`, `1 skipped`, `fewer checks`. The bar says how many are read, `2 of 73 read`, and how many the filter hides. Again, the tree and the pane as they were; `s` and `gc` leave it too |
 | `x` | the row's file is read: `✓`, dim, and on to the next that is not. On one read, not read again. Kept on disk and by what the file was and is: it holds in the next session, and is gone once the file or the start of the range changes. On any changed file's row, in the list or the tree |
 | `n` | on through the diff without leaving the tree: the pane half a screen down while it holds more, then the next changed file not read |
@@ -207,11 +207,24 @@ The code's head gives the cursor back to the code. In the pane, the pane's keys;
 | `a` | the picker: folders, or type a pattern and it lists what it matches as you type; `<CR>` on the pattern takes all it matches, on a folder or file just that; `<Tab>` picks several. A new rule does nothing until a column is turned |
 | `e` | edit this row's pattern; the panel lists what it matches as you type |
 | `d` | delete this row |
-| `f` | where the range starts: a picker of HEAD, the commit this branch left the main one at, the recent commits, the branches, those here before a remote's, and the tags; what is typed narrows it, or is taken as the ref when git knows it (`HEAD~3`, a hash) |
+| `f` | where the range starts, chosen from the list below |
 | `x` | the range back to starting at HEAD |
 | `q` `<Esc>` `F` | close |
 
 A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`packages/*/scripts/**`, or `**checklist**` for that text anywhere in it), a regex on the path between slashes (`/\.(test|spec)\./`), or any other text found in the path. All but a regex ignore case unless they have a capital.
+
+### Where the range starts
+
+`gC` on the tree, `f` in the filter. The first row is what is not committed yet. Then a row for each commit where other branches were left, the nearest first, with their names, the main branch's first: branches left at one commit are one row, and those with no commit here since are in no row. Each row says how many commits were made since, how many files changed, and when it was. A row opens to its commits, those since the row above it. The range holds the rows above the cursor and the cursor's own; the others are dim, so a commit picked is shown with what it changed. A branch is compared from where it was left, not from its last commit.
+
+| Key | Does |
+|---|---|
+| `j` `k` | the next or previous row, and Vim's own motions |
+| `l` `h` | open the row to its commits; close it, from a commit too |
+| `+` `-` | open or close every row |
+| `<CR>` | the range starts here |
+| `/` | type one: every branch, tag and commit by name, or any ref git knows (`HEAD~3`, a hash), taken as it is |
+| `q` `<Esc>` `gC` | back, nothing changed |
 
 ## A review
 

@@ -511,21 +511,22 @@ function M.fit()
   end, api.nvim_win_get_height(st.owin.tree) - 1)
 end
 
---- `gC`: a commit, a branch or a tag picked, and only what changed since it shown.
+--- `gC`: where the range starts chosen, and only what changed since shown.
 function M.since()
-  local o, was = st.outline, st.range
-  require('seam.refs').pick(st.root, st.owin.tree, function(ref)
+  local o, was = st.outline, require('seam.changes').range()
+  require('seam.since').open(st.root, was, function(r)
     -- once git has said: an answer not there yet has no rows
     o.since = true
-    if was and was.from == ref and require('seam.changes').get() then
+    if was.from == r.from and require('seam.changes').get() then
+      st.range = r
       return M.redraw(false)
     end
-    S().set_range { from = ref }
+    S().set_range(r)
   end, function()
     if valid() then
       api.nvim_set_current_win(st.owin.tree)
     end
-  end, math.min(120, vim.o.columns - 6))
+  end)
 end
 
 --- `]c` `[c`: the cursor on the next row that changed, or the one before.
@@ -811,7 +812,7 @@ function M.all_keys()
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
         { 'gc', 'only what changed, and back' },
-        { 'gC', 'what changed since a commit, a branch or a tag: pick it' },
+        { 'gC', 'what changed since a branch was left or a commit: choose it' },
         { 'gx', 'the diff as a list to read: most changed and used first, only comments last; and back' },
         { 'x', 'the changed file is read, on to the next that is not; again, not read' },
         { 'n', 'on through the diff: down the pane, then the next file not read' },
