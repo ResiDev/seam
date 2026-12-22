@@ -190,6 +190,7 @@ end
 ---@field b integer|nil the line of `b`: an added line, an unchanged one; a removed line, the one it was before
 ---@field spans integer[][]|nil the bytes that changed on it
 ---@field n integer|nil how many lines a fold holds
+---@field said string|nil what a fold says, when it is not that its lines are unchanged
 ---@field start boolean|nil the first line of a change, where ]c goes
 
 --- The hunks between `a` and `b` laid out a line a row: each unchanged line,

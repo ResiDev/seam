@@ -20,7 +20,7 @@ local M = {}
 
 ---@class seam.Target
 ---@field what seam.TargetWhat
----@field view 'Code'|'Types'|'Map'|nil
+---@field view 'Code'|'Outline'|'Types'|'Map'|nil
 ---@field display string|nil
 
 ---@class seam.TargetAt where a target is in the tree
@@ -30,7 +30,7 @@ local M = {}
 ---@field name string|nil a type's name
 ---@field contract table|nil the contract it names, for the filter
 
-M.VIEWS = { 'Code', 'Types', 'Map' }
+M.VIEWS = { 'Code', 'Outline', 'Types', 'Map' }
 local IDENT = '^[%a_$][%w_$]*$'
 
 local function views_of()
@@ -227,7 +227,7 @@ local function has(m, at, view)
   if view == 'Map' then
     return map_view.has(m, { kind = at.kind, name = at.name })
   end
-  return view == 'Types' or at.kind ~= 'dir'
+  return view == 'Types' or view == 'Outline' or at.kind ~= 'dir'
 end
 
 --- Where `t` is in the model `m`, or why it is nothing seam can show,

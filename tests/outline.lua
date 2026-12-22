@@ -62,9 +62,17 @@ local function row(rows, key)
   return i and rows[i], i
 end
 
+eq(outline.new().shows, { f = true, t = true, v = true }, 'a file lists all it declares')
+-- the rest of the specs list functions alone, unless they say so
+local function functions_only()
+  local o = outline.new()
+  o.shows = { f = true }
+  return o
+end
+
 -- the tree: packages open, a folder in one closed, no test file, a file
 -- of exports alone a row too
-local o = outline.new()
+local o = functions_only()
 local rows = outline.rows(m, o)
 eq(
   keys(rows),
@@ -77,7 +85,7 @@ eq({ row(rows, 'f:pa/src/main.ts').can_open, row(rows, 'f:pa/src/types.ts').can_
 
 -- opened until closed by a rule of the screen's (gc): the folders and files it names, the rest as the tree has them
 do
-  local go = outline.new()
+  local go = functions_only()
   go.opened = function(it)
     return (it.path == 'pa/src/sub' or it.path == 'pa/src/a.ts') or nil
   end
@@ -152,7 +160,7 @@ eq(f 'f:pa/src/main.ts', { 0, 0 }, 'a file calling nothing outside, through its 
 expect(outline.fan(m) == fan, 'the counts are made once a model and filter')
 
 -- #: the tree's counts on and off, its order kept
-o = outline.new()
+o = functions_only()
 local tree_keys = keys(outline.rows(m, o))
 local function counts(rs)
   return vim.tbl_map(function(r)
@@ -218,14 +226,14 @@ expect(
 )
 o.open['f:pa/src/a.ts'], o.open[k('f:pa/src/a.ts', A1)] = nil, nil
 eq(keys(outline.rows(m, o)), tree_keys, 'the tree as it was')
-o = outline.new()
+o = functions_only()
 o.open['d:pa/src/sub'] = true
 rows = outline.rows(m, o)
 outline.key(m, o, rows, select(2, row(rows, 'd:pa/src/sub')), 's')
 eq(o.cursor, k('f:pa/src/b.ts', B1), "s on a folder: the cursor on the list's first")
 
 -- reveal: a function in a closed folder, its folder and file opened
-o = outline.new()
+o = functions_only()
 eq(outline.reveal(m, o, D1), true, 'reveal d1')
 rows = outline.rows(m, o)
 eq(o.cursor, k('f:pa/src/sub/d.ts', D1), 'the cursor on d1')
@@ -235,12 +243,12 @@ eq(o.cursor, 'f:pa/src/types.ts', 'the cursor on the file')
 eq(outline.reveal(m, o, T1), false, 'a test function has no row')
 eq(outline.reveal(m, o, MAIN), true, "a file's top: its file")
 eq(o.cursor, 'f:pa/src/main.ts', 'on main.ts')
-o = outline.new()
+o = functions_only()
 o.order = 'used'
 eq({ outline.reveal(m, o, D1), o.order }, { true, 'used' }, 'in a sorted order a function is shown there')
 expect(row(outline.rows(m, o), k('f:pa/src/sub/d.ts', D1)) ~= nil, 'd1 is a row in the list', o.cursor)
 eq({ outline.reveal(m, o, 'pb/c.ts'), o.order, o.cursor }, { true, 'tree', 'f:pb/c.ts' }, 'a file: the tree, the list holding none')
-o = outline.new()
+o = functions_only()
 eq({ outline.reveal(m, o, 'pa/src/sub'), o.cursor }, { true, 'd:pa/src/sub' }, 'and a folder')
 expect(row(outline.rows(m, o), 'd:pa/src/sub') ~= nil, 'the folder is a row, the folders above it opened', o.cursor)
 eq(outline.reveal(m, o, 'pa/src/nowhere'), false, 'a folder the tree does not hold')
@@ -250,7 +258,7 @@ m.visible = function(path, col)
   return not (col == 'contracts' and path:find '^pb/')
 end
 eq(
-  keys(outline.rows(m, outline.new())),
+  keys(outline.rows(m, functions_only())),
   { 'd:pa', 'd:pa/src/sub', 'f:pa/src/a.ts', 'f:pa/src/b.ts', 'f:pa/src/main.ts', 'f:pa/src/types.ts', 'd:pb' },
   'the filter hides c.ts, its package kept'
 )
@@ -363,7 +371,7 @@ do
   end
   eq(outline.users(mu, KT, all), { KV, KF, Q }, "a type's users: functions, values and types, tests left out")
   eq(outline.users(mu, KV, all), { KF }, "a value's: functions and values alone")
-  local uo = outline.new()
+  local uo = functions_only()
   uo.shows.t, uo.shows.v, uo.order = true, true, 'used'
   uo.open['d:pk'], uo.open['f:pk/k.ts'] = true, true
   local rows = outline.rows(mu, uo)
@@ -396,20 +404,20 @@ do
       return path == 'pk/k.ts' and { { name = 'T', kind = 'type', path = path, line = 1, end_line = 1 } } or {}
     end,
   }
-  local ko = outline.new()
+  local ko = functions_only()
   ko.open['f:pk/k.ts'] = true
   local function listed()
     return keys(outline.rows(mk, ko))
   end
   eq(listed(), { 'd:pk', 'f:pk/k.ts', k('f:pk/k.ts', KF) }, 'functions alone: the tree as it was')
-  eq(outline.shows_word(ko), nil, 'functions alone says nothing')
+  eq(outline.shows_word(ko), 'functions', 'functions alone, in words')
   local krows = outline.rows(mk, ko)
   eq(outline.key(mk, ko, krows, 3, 't'), 'redraw', 't redraws')
   eq(listed(), { 'd:pk', 'f:pk/k.ts', k('f:pk/k.ts', 'type:T'), k('f:pk/k.ts', KF) }, 't: the type, in the file order')
   outline.key(mk, ko, outline.rows(mk, ko), 3, 'v')
   krows = outline.rows(mk, ko)
   eq(keys(krows), { 'd:pk', 'f:pk/k.ts', k('f:pk/k.ts', 'type:T'), k('f:pk/k.ts', KV), k('f:pk/k.ts', KF) }, 'v: the value too')
-  eq(outline.shows_word(ko), 'functions · types · values', 'what is on, in words')
+  eq(outline.shows_word(ko), nil, 'all of them says nothing')
   local t = row(krows, k('f:pk/k.ts', 'type:T'))
   eq({ t.kind, t.can_open, t.name, t.decl_kind }, { 'type', false, 'T', 'type' }, 'a type row does not open')
   local vr, vi = row(krows, k('f:pk/k.ts', KV))
@@ -427,10 +435,10 @@ do
   eq(row(outline.rows(mk, ko), 'f:pk/k.ts').can_open, false, 'a file listing nothing does not open')
   eq(#outline.functions(mk, 'pk/k.ts'), 1, 'its functions are not its values')
   -- a value revealed by name (/, the Map) while values are off: listed, the cursor on it
-  local ro = outline.new()
+  local ro = functions_only()
   eq(outline.reveal(mk, ro, KV), true, 'reveal a value')
   eq(outline.find(outline.rows(mk, ro), ro.cursor) ~= nil, true, 'a revealed value has its row')
-  eq(outline.shows_word(ro), 'functions · values', 'values listed from then on')
+  eq(outline.shows_word(ro), 'functions · constants', 'values listed from then on')
   package.loaded['seam.written'] = nil
 end
 
@@ -456,7 +464,7 @@ do
       }
     end,
   }
-  local xo = outline.new()
+  local xo = functions_only()
   xo.open['f:px/x.ts'] = true
   xo.shows.t = true
   outline.key(mx, xo, outline.rows(mx, xo), 1, 'e')
@@ -466,7 +474,7 @@ do
   xo.shows.t = false
   eq(outline.shows_word(xo), 'functions · exports only', 'e with functions alone says so')
   outline.key(mx, xo, outline.rows(mx, xo), 1, 'e')
-  eq(outline.shows_word(xo), nil, 'e again: every function, nothing said')
+  eq(outline.shows_word(xo), 'functions', 'e again: every function')
   -- a kept function revealed by name while exports only: all of the file again
   xo.shows.e = true
   outline.reveal(mx, xo, KF)
@@ -504,7 +512,7 @@ eq(oc.open, { ['d:pa'] = true, ['f:pa/src/a.ts'] = true, ['f:pa/src/a.ts\n' .. A
 
 -- a layer at a time, everywhere: - the innermost open, + the outermost closed
 do
-  local fo = outline.new()
+  local fo = functions_only()
   local a1k, subk = k('f:pa/src/a.ts', A1), 'd:pa/src/sub'
   local function press(key, at)
     local r = outline.rows(m, fo)
@@ -542,7 +550,7 @@ do
   eq(open(), { 'd:pa', subk, 'd:pb' }, 'a file open out of sight closes with the rest')
 
   -- only what changed shown: only that opens
-  fo = outline.new()
+  fo = functions_only()
   fo.opened = function(it)
     return it.path == 'pa' or it.path == 'pa/src/a.ts'
   end
@@ -551,7 +559,7 @@ do
   eq(open(), { 'd:pa', 'f:pa/src/a.ts' }, 'with gc, zR opens what changed')
 
   -- the row of something gone stays the cursor's while its file is open
-  fo = outline.new()
+  fo = functions_only()
   local r = outline.rows(m, fo)
   table.insert(r, 4, { key = 'f:pa/src/a.ts\n-old', kind = 'gone', depth = 2 })
   fo.cursor = r[4].key
@@ -565,7 +573,7 @@ do
 
   -- fit: as many layers open as a window holds
   local function fitted(h, cursor)
-    fo = outline.new()
+    fo = functions_only()
     fo.opened = function()
       return true
     end

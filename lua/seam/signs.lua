@@ -127,8 +127,11 @@ local function block_end(rows, i)
   return j
 end
 
--- the functions gone from an open file, each after the one before it at
--- `from`, when the files list functions
+-- a declaration's kind -> what lists it (seam.outline.SHOWS)
+local GONE_KEY = { fn = 'f', class = 'f', type = 't', value = 'v' }
+
+-- the declarations gone from an open file, each after the one before it at
+-- `from`, of the kinds the files list
 local function gone_fns(m, rows, i, C, put, shows)
   local x = rows[i]
   -- a new file had none to lose
@@ -148,7 +151,7 @@ local function gone_fns(m, rows, i, C, put, shows)
     local c = f.by[d.name]
     if at[d.name] then
       after = at[d.name]
-    elseif c.state == 'gone' and (d.kind == 'fn' or d.kind == 'class') and shows.f then
+    elseif c.state == 'gone' and shows[GONE_KEY[d.kind]] then
       put(after, {
         key = x.key .. '\n-' .. d.name,
         kind = 'gone',
@@ -200,7 +203,7 @@ end
 ---@param m table
 ---@param rows seam.ORow[]
 ---@param only? boolean
----@param shows table<string, boolean> what a file lists (seam.outline), a gone function only when it lists functions
+---@param shows table<string, boolean> what a file lists (seam.outline), a gone declaration only when it lists its kind
 ---@return seam.ORow[]
 function M.decorate(m, rows, only, shows)
   local C = changes.get()

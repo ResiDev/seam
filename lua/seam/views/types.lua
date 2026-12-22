@@ -393,23 +393,6 @@ local function title(out, text)
   out[#out + 1] = row():add(' ' .. text, 'SeamBold')
 end
 
--- rows naming types, a note after each, every type openable under its row
-local function type_rows(out, C, list, key)
-  local tw = 1
-  for _, t in ipairs(list) do
-    tw = math.max(tw, width(t.name))
-  end
-  local lines = {}
-  for i, t in ipairs(list) do
-    lines[i] = { id = 't' .. i, names = { t.name }, name = t.name, note = t.note, col = tw + 4, kind = 'type', path = t.path }
-    -- with the diff on, a type the range changed written out with its own lines
-    if C.diff and require('seam.views.changed').type_changed(t.path, t.name) then
-      C.defaults[tv.child(key, 't' .. i, t.name)] = true
-    end
-  end
-  render(out, C, lay(C, lines, key, {}, {}))
-end
-
 ---------------------------------------------------------------- the views
 
 local function fn_view(out, C, id)
@@ -420,81 +403,6 @@ local function fn_view(out, C, id)
   end
   local cols = columns(C, { f }, C.width)
   fn_rows(out, C, f, cols, false, true)
-end
-
-local function file_view(out, C, path)
-  local ex, kept = {}, {}
-  for _, n in ipairs(outline.functions(C.m, path)) do
-    local f = fn_of(C, n.id, 'f:' .. n.id)
-    if f then
-      table.insert(n.exported and ex or kept, f)
-    end
-  end
-  local cols = columns(C, vim.list_extend(vim.list_slice(ex), kept))
-  if #ex > 0 then
-    title(out, 'exported')
-    fn_list(out, C, ex, cols)
-  end
-  if #kept > 0 then
-    title(out, 'kept in ' .. path:match '[^/]+$')
-    fn_list(out, C, kept, cols, true)
-  end
-  local ts = {}
-  for _, t in ipairs(written.types(path)) do
-    ts[#ts + 1] = { name = t.name, note = t.kind .. (t.exported and '' or ', kept to itself'), path = path }
-  end
-  if #ts > 0 then
-    title(out, 'declared in ' .. path:match '[^/]+$')
-    type_rows(out, C, ts, 'decls')
-  end
-  if #out == 0 then
-    out[#out + 1] = row():add(' no function or type here', 'SeamLabel')
-  end
-end
-
-local CALLABLE = { ['function'] = true, component = true, class = true }
-
-local function dir_view(out, C, dir, label)
-  local inside = function(p)
-    return p:sub(1, #dir + 1) == dir .. '/'
-  end
-  local fs, ts = {}, {}
-  for _, e in ipairs(C.m.exports) do
-    if inside(e.path) and not index.is_test(e.path) then
-      local files = {}
-      for _, u in ipairs(e.uses or {}) do
-        if not inside(u.path) and not index.is_test(u.path) then
-          files[u.path] = true
-        end
-      end
-      local n = vim.tbl_count(files)
-      if n > 0 and CALLABLE[e.kind] and e.kind ~= 'class' then
-        local f = fn_of(C, e.id, 'f:' .. e.id)
-        if f then
-          fs[#fs + 1] = f
-        end
-      elseif n > 0 and types.KIND[e.kind] then
-        ts[#ts + 1] = { name = e.name, n = n, path = e.path, note = draw.plural(n, 'file') }
-      end
-    end
-  end
-  table.sort(fs, function(a, b)
-    return a.node.path < b.node.path or (a.node.path == b.node.path and a.node.line < b.node.line)
-  end)
-  table.sort(ts, function(a, b)
-    return a.n > b.n or (a.n == b.n and a.name < b.name)
-  end)
-  if #fs > 0 then
-    title(out, 'functions used outside ' .. label)
-    fn_list(out, C, fs, columns(C, fs))
-  end
-  if #ts > 0 then
-    title(out, 'types used outside ' .. label)
-    type_rows(out, C, ts, 'outside')
-  end
-  if #out == 0 then
-    out[#out + 1] = row():add(' nothing in it is used outside it', 'SeamLabel')
-  end
 end
 
 local function a(name)
@@ -623,7 +531,7 @@ function M.draw(out, x, m, ctx)
     out[#out + 1] = row():add(' ' .. M.why(), 'SeamLabel')
     return
   end
-  local path = x.kind == 'dir' and outline.full(x.item) or x.path
+  local path = x.path
   local C = M.context(m, ctx, path)
   -- the type the pane's head names, opened over the view
   if ctx.head then
@@ -636,12 +544,8 @@ function M.draw(out, x, m, ctx)
   end
   if x.kind == 'fn' then
     fn_view(out, C, x.id)
-  elseif x.kind == 'file' then
-    file_view(out, C, x.path)
-  elseif x.kind == 'type' then
-    type_view(out, C, x)
   else
-    dir_view(out, C, path, (x.item.segs and table.concat(x.item.segs, '/') or path:match '[^/]+$') .. '/')
+    type_view(out, C, x)
   end
 end
 

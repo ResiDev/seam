@@ -7,9 +7,9 @@
 -- display. The diff (D) is no view: Code and Types draw what changed.
 local changed_view = require 'seam.views.changed'
 local code_view = require 'seam.views.code'
+local declared_view = require 'seam.views.declared'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
-local shapes_view = require 'seam.views.shapes'
 local st = require 'seam.state'
 local tests_view = require 'seam.views.tests'
 local map_view = require 'seam.views.map'
@@ -76,6 +76,11 @@ local function as_name(row, m)
   return n and { kind = 'name', key = row.key, n = n, from = node.path, path = node.path } or row
 end
 
+-- a row that is a list of declarations, not one of them
+local function listed(row)
+  return row.kind == 'file' or row.kind == 'dir'
+end
+
 ---@type seam.View[]
 M.list = {
   {
@@ -112,22 +117,31 @@ M.list = {
     end,
   },
   {
+    name = 'Outline',
+    tab = true,
+    displays = { 'outline' },
+    has = function(row)
+      return listed(row) or row.kind == 'fn' or row.kind == 'type'
+    end,
+    draw = declared_view.draw,
+    cursor = declared_view.cursor,
+    count = function(m, row)
+      return changed_view.on() and changed_view.count(m, row) or nil
+    end,
+    under = function(win, _, m)
+      return code_view.at_cursor(win, m)
+    end,
+  },
+  {
     name = 'Types',
     tab = true,
     displays = { 'types' },
-    -- with the diff on, what the range changed of a file's or a folder's, and all of them on `o`
-    displays_of = function(row)
-      local both = changed_view.on() and (row.kind == 'file' or row.kind == 'dir') and changed_view.has(index.model(), row, true)
-      return both and { 'changed', 'all' } or { 'types' }
+    -- what one function or name takes, gives and is; a file's and a folder's are their Outline
+    has = function(row)
+      return not listed(row)
     end,
-    has = function()
-      return true
-    end,
-    draw = function(out, row, m, display, ctx)
+    draw = function(out, row, m, _, ctx)
       ctx.diff = changed_view.on()
-      if display == 'changed' and shapes_view.draw(out, row, m, ctx.width) then
-        return
-      end
       -- on the code screen, what the server says of the name at its level first
       local lead = require('seam.told').rows(row)
       row = as_name(row, m)
@@ -271,7 +285,8 @@ function M.shown(row, sv)
   local list = M.of(row)
   local v = sv.aside and find(list, sv.aside)
   if not v then
-    local at = find(list, sv.at)
+    -- a file has no Types of its own but its Outline, a name in the code no Outline but its Types
+    local at = find(list, sv.at) or sv.at == 'Types' and find(list, 'Outline') or sv.at == 'Outline' and find(list, 'Types')
     v = at and M.is_tab(at) and at or nil
   end
   -- the first tab

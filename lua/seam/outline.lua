@@ -55,7 +55,7 @@ M.ORDERS = { 'tree', 'used', 'calls' }
 M.SHOWS = {
   { key = 'f', word = 'functions' },
   { key = 't', word = 'types' },
-  { key = 'v', word = 'values' },
+  { key = 'v', word = 'constants' },
   { key = 'e', word = 'exports only' },
 }
 -- a node's kind -> its M.SHOWS key
@@ -63,11 +63,11 @@ local KIND_KEY = { ['function'] = 'f', component = 'f', class = 'f', value = 'v'
 
 ---@return seam.Outline
 function M.new()
-  return { order = 'tree', open = {}, shows = { f = true } }
+  return { order = 'tree', open = {}, shows = { f = true, t = true, v = true } }
 end
 
---- What `o` lists, in words, when it is not every function: `types ·
---- values`, `functions · exports only`, `nothing`; nil for every function.
+--- What `o` lists, in words, when it is not everything a file declares:
+--- `types · constants`, `functions · exports only`, `nothing`; else nil.
 ---@param o seam.Outline
 ---@return string|nil
 function M.shows_word(o)
@@ -81,7 +81,7 @@ function M.shows_word(o)
       on[#on + 1] = k.word
     end
   end
-  return not (#on == 1 and sh.f) and table.concat(on, ' · ') or nil
+  return not (sh.f and sh.t and sh.v and not sh.e) and table.concat(on, ' · ') or nil
 end
 
 -- the names each file exports, path -> name -> true, once for a model

@@ -798,7 +798,7 @@ function M.chunk_modes(orow, chunk)
     end
   end
   for _, v in ipairs(views.of(orow)) do
-    if v.name == 'Types' or v.name == 'Map' then
+    if v.name == 'Types' or v.name == 'Outline' and (orow.kind == 'file' or orow.kind == 'dir') or v.name == 'Map' then
       modes[#modes + 1] = v.name
     end
   end

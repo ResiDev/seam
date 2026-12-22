@@ -40,16 +40,20 @@ local function shown(row, sv)
   return (views.shown(row, sv) or {}).name
 end
 
-eq(tabs(own), { 'Map', 'Types', 'Tests' }, 'the left shows its code: the Map in Code’s place')
-eq(tabs(other), { 'Code', 'Types', 'Map', 'Tests' }, 'a name in the code has its own')
-eq(tabs(typed), { 'Types' }, 'a type nothing takes or gives has no Map: Types alone')
+eq(tabs(own), { 'Map', 'Outline', 'Types', 'Tests' }, 'the left shows its code: the Map in Code’s place')
+eq(tabs(other), { 'Code', 'Outline', 'Types', 'Map', 'Tests' }, 'a name in the code has its own')
+eq(tabs(typed), { 'Outline', 'Types' }, 'a type nothing takes or gives has no Map')
+eq(tabs { kind = 'file', path = 'src/a.ts' }, { 'Code', 'Outline', 'Map', 'Tests' }, 'a file has its Outline and no Types')
 
 local sv = views.new()
 eq(shown(own, sv), 'Map', 'the first shown is the Map')
 eq(shown(other, sv), 'Code', 'the next name shows its code')
 views.step(own, sv)
+eq(shown(own, sv), 'Outline', '<Tab> goes to the Outline')
+eq(shown(other, sv), 'Outline', 'which stays chosen on the next name')
+views.step(own, sv)
 eq(shown(own, sv), 'Types', '<Tab> goes to Types')
-eq(shown(other, sv), 'Types', 'which stays chosen on the next name')
+eq(shown({ kind = 'file', path = 'src/a.ts' }, sv), 'Outline', 'and a file, with none, shows its Outline')
 views.step(own, sv)
 eq(shown(own, sv), 'Tests', '<Tab> goes to Tests')
 views.step(own, sv)
@@ -68,7 +72,7 @@ changed.has = function()
   return true
 end
 sv = views.new()
-eq(tabs(own), { 'Map', 'Types', 'Tests' }, 'with the diff on too, the Map in Code’s place')
+eq(tabs(own), { 'Map', 'Outline', 'Types', 'Tests' }, 'with the diff on too, the Map in Code’s place')
 eq(shown(own, sv), 'Map', 'and is shown')
 eq(shown(other, sv), 'Code', 'a name in the code has its changes')
 

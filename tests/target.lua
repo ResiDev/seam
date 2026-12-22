@@ -52,7 +52,7 @@ eq(parse 'packages/@scope/pkg.ts:save', { what = { kind = 'name', path = 'packag
 
 says(parse '', { 'empty' }, 'nothing')
 says(parse '@Map', { 'empty' }, 'a view of nothing')
-says(parse 'src/store.ts@Mapp', { "no view 'Mapp'", 'Code, Types or Map' }, 'a view seam has not')
+says(parse 'src/store.ts@Mapp', { "no view 'Mapp'", 'Code, Outline, Types or Map' }, 'a view seam has not')
 says(parse 'src/store.ts@map', { "no view 'map'" }, 'a view is written as its tab is')
 says(parse 'src/store.ts@Map/libs', { "Map has no display 'libs'", 'folder, type or library' }, 'a display the Map has not')
 says(parse 'src/store.ts@Types/folder', { "Types has no display 'folder'" }, 'a display of another view')

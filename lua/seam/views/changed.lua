@@ -341,7 +341,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
   local by = m and used.lines(m, path) or {}
   for _, it in ipairs(items) do
     if it.kind == 'fold' then
-      out[#out + 1] = row():add(string.rep(' ', gw - 1) .. '  ⋯ ' .. plural(it.n, 'line') .. ' unchanged', 'SeamLabel')
+      out[#out + 1] = row():add(string.rep(' ', gw - 1) .. '  ⋯ ' .. (it.said or plural(it.n, 'line') .. ' unchanged'), 'SeamLabel')
     elseif it.kind == 'cut' then
       out[#out + 1] = M.cut_row(it.n, gw + 3, { path = path, line = math.max(1, b0 + it.b - 1) })
     elseif it.kind == 'del' then

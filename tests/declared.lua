@@ -1,8 +1,9 @@
--- Types with the diff on, on a small repo written here with git and indexed
--- by scripts/extract.lua: the types and signatures the range changed, as
--- code folded to what changed; who uses each; what changed only inside, what
--- is gone, and what is not a change at all.
---   nvim -l tests/shapes.lua
+-- The Outline on a small repo written here with git and indexed by
+-- scripts/extract.lua: what a file declares, as code without the insides of
+-- functions, of the kinds the tree's bar has on; with the diff on, what the
+-- range changed of it, what changed only inside, what is gone, and what is
+-- no change at all; and who uses each.
+--   nvim -l tests/declared.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 vim.opt.runtimepath:prepend(root)
@@ -63,6 +64,14 @@ export const wrapped = (menu: Menu | null | undefined) => Number(menu?.page) || 
 export function said(menu: Menu) {
   return menu.by;
 }
+export const LIMIT = 10;
+export const save = mutation({
+  args: { page: v.number() },
+  handler: async (ctx) => {
+    first(ctx);
+    second(ctx);
+  },
+});
 ]]
 )
 write(
@@ -119,6 +128,14 @@ export function said(menu: Menu) {
 function kept(at: MenuAt) {
   return at.page;
 }
+export const LIMIT = 10;
+export const save = mutation({
+  args: { page: v.number(), by: v.string() },
+  handler: async (ctx) => {
+    first(ctx);
+    third(ctx);
+  },
+});
 ]]
 )
 write('src/new.ts', 'export function fresh(n: number) {\n  return n;\n}\nfunction own() {\n  return 1;\n}')
@@ -138,31 +155,61 @@ vim.wait(10000, function()
   return changes.get() ~= nil
 end, 10)
 
--- what the Types tab draws for a row, each line with what is said at its end
-local types = vim.tbl_filter(function(v)
-  return v.name == 'Types'
-end, views.list)[1]
-local function drawn(x, display)
+local declared = require 'seam.views.declared'
+st.outline = require('seam.outline').new()
+local shows = st.outline.shows
+-- what the Outline draws for a row, each line with what is said at its end
+local function drawn(x)
   local rows = {}
-  types.draw(rows, x, m, display, { width = 100, open = {} })
+  declared.draw(rows, x, m, 'outline', { width = 100 })
   return vim.tbl_map(function(l)
     local t = l:text()
     for _, v in ipairs(l.virt or {}) do
       t = t .. ' |' .. vim.trim(v[2])
     end
     return (t:gsub('%s+$', ''))
-  end, rows)
+  end, rows),
+    rows
 end
 local menu = { kind = 'file', path = 'src/menu.ts' }
 local dir = { kind = 'dir', item = { kind = 'dir', path = 'src', segs = { 'src' } } }
 
-eq(views.displays(types, menu), { 'types' }, 'the diff off: the types, as they are')
-st.diff = true
-eq(views.displays(types, menu), { 'changed', 'all' }, 'on: what changed first, and all of them on o')
-eq(views.displays(types, { kind = 'file', path = 'src/screen.ts' }), { 'types' }, 'a file the range left alone: its types')
+shows.f, shows.t = false, false
+eq(drawn(menu), {
+  ' f functions   t types   v constants     e exports only',
+  '',
+  '   30  export const LIMIT = 10;',
+  '',
+  '   31  export const save = mutation({',
+  '   32    args: { page: v.number(), by: v.string() },',
+  '   33    handler: async (ctx) => {',
+  '     ⋯ 2 lines inside',
+  '   36    },',
+  '   37  });',
+}, 'the diff off, constants alone: all of them, a function in one without its inside')
+shows.f, shows.v, shows.e = true, false, true
+eq(vim.list_slice(drawn(menu), 11, 16), {
+  '   19  export function inside(menu: Menu) { |used by 3',
+  '',
+  '   22  export const wrapped = (menu: Menu | null | undefined) =>',
+  '   23    Number(menu?.page) || 0;',
+  '',
+  '   24  export function said(menu: Menu) {',
+}, 'functions as far as their bodies, the exports alone')
+shows.t, shows.v, shows.e = true, true, nil
 
-eq(drawn(menu, 'changed'), {
+st.diff = true
+local whole = {
+  ' f functions   t types   v constants     e exports only     only what changed, D for all',
+  '',
   "    1  export type MenuAt = { page: number; input: 'touch' | 'keys' }; |used by openMenu, kept |new",
+  '',
+  '   31  export const save = mutation({',
+  '   32    args: { page: v.number(), by: v.string() }, |−1',
+  '   33    handler: async (ctx) => {',
+  '     ⋯ 2 lines inside',
+  '   36    },',
+  '   37  });',
   '',
   '   10  export function openMenu(options: { |used by screen',
   '     ⋯ 2 lines unchanged',
@@ -175,31 +222,42 @@ eq(drawn(menu, 'changed'), {
   '',
   ' changed only inside  Menu, inside',
   ' gone  Input',
-}, 'a file: its types, its signatures, the rest by name; one only wrapped differently is not said')
+}
+eq(drawn(menu), whole, 'the diff on: only what changed; one only wrapped differently is not said')
+local on_fn, rows = drawn { kind = 'fn', id = 'src/menu.ts:10:openMenu', path = 'src/menu.ts' }
+eq({ on_fn, declared.cursor(rows) }, { whole, 12 }, 'on a function: the file it is in, resting on it')
+eq(
+  drawn({ kind = 'file', path = 'src/screen.ts' })[1]:match '%S+ in this file.*',
+  'nothing in this file changed',
+  'a file the range left alone says so, and has all of it'
+)
+shows.f, shows.v = false, false
+eq(drawn(menu), {
+  whole[1],
+  '',
+  whole[3],
+  '',
+  ' changed only inside  Menu',
+  ' gone  Input',
+}, 'types alone, in what is told by name too')
+shows.f, shows.v = true, true
 st.removed = true
-eq(vim.list_slice(drawn(menu, 'changed'), 5, 7), {
+eq(vim.list_slice(drawn(menu), 15, 17), {
   '   13    title: string;',
   '         onOpen: (page: number, input: Input) => void;',
   '   14    onOpen: (at: MenuAt) => void;',
 }, 'with the removed lines, as it was over as it is')
 st.removed = nil
-eq(drawn(dir, 'changed'), {
-  ' menu.ts',
-  "    1  export type MenuAt = { page: number; input: 'touch' | 'keys' }; |used by openMenu, kept |new",
-  '',
-  '   10  export function openMenu(options: { |used by screen',
-  '     ⋯ 2 lines unchanged',
-  '   13    title: string;',
-  '   14    onOpen: (at: MenuAt) => void; |−1',
-  '   15    onClose: () => void;',
-  '   16  }) {',
-  ' gone  Input',
+local folder = drawn(dir)
+eq({ folder[3], folder[4] }, { ' menu.ts', whole[3] }, 'a folder: by file')
+eq(vim.list_slice(folder, #folder - 5), {
   '',
   ' new.ts   new file',
   '    1  export function fresh(n: number) {',
+  '    4  function own() {',
   '',
   ' 1 file gone  old.ts',
-}, 'a folder: by file, what each exports')
+}, 'a new file said once, a file gone by name')
 
 -- who uses a declaration, at the end of its first line in the code
 local by = used.lines(m, 'src/menu.ts')
@@ -209,5 +267,5 @@ eq(by[11], nil, 'nor of a line that declares nothing')
 
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')
-io.stdout:write(('shapes: %d checks, %d failures\n'):format(checks, #failures))
+io.stdout:write(('declared: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

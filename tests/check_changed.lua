@@ -279,6 +279,10 @@ return function(t)
     -- Types with the diff: its line as it was, then as it is
     t.where 'changed D types'
     key '<Tab>'
+    if (views.shown(tree_screen.at(), st.view) or {}).name ~= 'Outline' then
+      fail '<Tab> did not show the Outline'
+    end
+    key '<Tab>'
     if (views.shown(tree_screen.at(), st.view) or {}).name ~= 'Types' then
       fail '<Tab> did not show Types'
     elseif m.sigs then
@@ -294,7 +298,7 @@ return function(t)
       end
     end
     -- round the tabs back to Code
-    for _ = 2, #views.tabs(tree_screen.at()) do
+    for _ = 3, #views.tabs(tree_screen.at()) do
       key '<Tab>'
     end
   end

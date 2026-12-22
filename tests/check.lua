@@ -198,7 +198,7 @@ local function check_tree()
     local all = vim.tbl_map(function(v)
       return v.name
     end, V.of(x))
-    local order, last = { Code = 1, Types = 2, Map = 3, Tests = 4 }, 0
+    local order, last = { Code = 1, Outline = 2, Types = 3, Map = 4, Tests = 5 }, 0
     for _, n in ipairs(all) do
       if not order[n] or order[n] < last then
         fail('beside the tree the tabs are out of order: ' .. table.concat(all, ', '))

@@ -19,7 +19,7 @@ spec:
 	nvim --headless --clean -l tests/outline.lua
 	nvim --headless --clean -l tests/names.lua
 	nvim --headless --clean -l tests/changes.lua
-	nvim --headless --clean -l tests/shapes.lua
+	nvim --headless --clean -l tests/declared.lua
 	nvim --headless --clean -l tests/refs.lua
 	nvim --headless --clean -l tests/reading.lua
 	nvim --headless --clean -l tests/tested.lua
