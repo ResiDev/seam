@@ -68,7 +68,6 @@ local function tree(P)
         local okp, trees = pcall(parser.parse, parser)
         if okp and trees[1] then
           P.root = trees[1]:root()
-          P.query = vim.treesitter.query.get(P.lang, 'highlights')
         end
       end
     end
@@ -88,7 +87,10 @@ end
 -- the captures of rows r0..r1 (0-based), cached per row
 local function captures(P, r0, r1)
   local root = tree(P)
-  if not root or not P.query then
+  -- asked for here, not where the file is parsed: the first of a session is compiled, a tenth
+  -- of a second, and a screen with no code on it has no use for it
+  local q = root and vim.treesitter.query.get(P.lang, 'highlights')
+  if not q then
     return
   end
   local s, e
@@ -104,7 +106,6 @@ local function captures(P, r0, r1)
   for r = s, e do
     P.caps[r] = {}
   end
-  local q = P.query
   for id, node, meta in q:iter_captures(root, P.text, s, e + 1) do
     local name = q.captures[id]
     if name ~= 'spell' and name ~= 'nospell' and name:sub(1, 1) ~= '_' and name ~= 'conceal' then
@@ -209,6 +210,24 @@ end
 ---@param rows table<integer, table>
 function M.track(buf, rows)
   shown[buf] = { rows = rows, painted = {} }
+end
+
+--- More of them, `rows` in place of what `buf` had from 0-based row `at` on.
+---@param buf integer
+---@param at integer
+---@param rows table<integer, table>
+function M.track_more(buf, at, rows)
+  local C = shown[buf]
+  for _, t in ipairs { C.rows, C.painted } do
+    for r in pairs(t) do
+      if r >= at then
+        t[r] = nil
+      end
+    end
+  end
+  for r, c in pairs(rows) do
+    C.rows[r] = c
+  end
 end
 
 --- The spans of copied code on 0-based row `row0` of `buf`: each

@@ -214,7 +214,10 @@ Decided 2026-10-31, from the mocks `design/mocks/types-view-*.png`:
 - **A folder has the views a file has where they make sense:** Types, Built
   from, Used by and the Map. It has no Code, but with the diff on its Code
   is its changed files one after another, every one and each in full: none
-  is left out or put behind a key (6,600 rows draw in about 55 ms).
+  is left out or put behind a key. A big range is 100,000 rows of them, so
+  what the pane shows and two screens more are drawn at once, the rest while
+  you are idle, up to 2,000 rows, and past that as you scroll near the end
+  or `]c` goes on; the last row says how many files are left.
 
 
 The Types view is the high-level picture at every level of the tree, with
@@ -1458,7 +1461,8 @@ lua/seam/
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
   refs.lua          the refs a range can start from and the picker over them, f x in the filter
-  warm.lua          the range's changes worked out ahead while you are idle: each changed file parsed and its diffs made, a few at a time
+  warm.lua          the range's changes worked out ahead while you are idle: the first changed files parsed and diffed, a few at a time
+  tail.lua          the rest of a view too long to draw at once, a folder's diff: drawn under what is there while you are idle, as it is scrolled to, as ]c asks
   views/changed.lua the diff on D: Code with the diff on a function, a type, a file or a folder; a type's own lines; a function's line as it was
   codediff.lua      the range's changes on the code shown: its changed lines numbered in the signs' colours, or with the diff on drawn inline; ]c [c
   views/codetypes.lua the code screen's types display: the function's line, its values, the functions inside; with the diff, a line as it was
@@ -1470,9 +1474,11 @@ lua/seam/
   map/fold.lua      which of the Map's groups close to a line so a side fits the pane: the fewest names first, never one opened with l, reopening any that fits after
   map/keys.lua      the Map's keys in the pane, l T J, where each acts, and the name under the cursor for the status line
 scripts/
-  extract.lua       the treesitter index, in a headless nvim of its own
+  extract.lua       the treesitter index, in a headless nvim of its own: the scans of the files put together, those of files not written since kept in `scans` beside it
+  scan.lua          what one file says, from its text alone: its exports, its imports, each place it names one of them; a few processes of it when there is much to read
   types.lua         types.json: the TypeScript server's hover of each callable, in a headless nvim of its own
 tests/
+  long.lua          what is done a part at a time, on a repo written here: the index from the files written since, a folder's diff drawn as far as it is seen
   names.lua         names in the code: each kind, its type, its later uses, the types after names and the types display, on files written by hand
   outline.lua       the tree's, the graph's and the picker's specs, on a graph written by hand
   here.lua          here's resolution specs, on a model written by hand

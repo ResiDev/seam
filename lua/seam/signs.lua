@@ -6,6 +6,7 @@
 -- `[c` go from one to the next. A row with a sign has the lines the range
 -- added to it and took from it, `x.add` `x.del`.
 local changes = require 'seam.changes'
+local code = require 'seam.code'
 local outline = require 'seam.outline'
 local M = {}
 
@@ -67,6 +68,10 @@ function M.of(m, x, C)
   end
   local id = M.top_id(x)
   local n = id and m.graph.nodes[id]
+  -- in a new file everything is, with nothing to parse to know it
+  if n and C.files[n.path] == 'new' then
+    return '+'
+  end
   local d = n and changes.decl(C, n.path, n.name)
   return d and SIGN[d.state]
 end
@@ -88,6 +93,9 @@ function M.stat(m, x, C)
     return changes.dir_stat(C, outline.full(x.item))
   end
   local n = x.kind == 'type' and x or m.graph.nodes[M.top_id(x)]
+  if n and x.kind == 'fn' and C.files[n.path] == 'new' then
+    return n.end_line - code.doc_start(n.path, n.line) + 1, 0
+  end
   local d = n and changes.decl(C, n.path, n.name)
   if d then
     return changes.decl_stat(d)
@@ -123,7 +131,8 @@ end
 -- `from`, when the files list functions
 local function gone_fns(m, rows, i, C, put, shows)
   local x = rows[i]
-  local f = changes.file(C, x.path)
+  -- a new file had none to lose
+  local f = C.files[x.path] == 'changed' and changes.file(C, x.path)
   if not f then
     return
   end

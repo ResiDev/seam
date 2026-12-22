@@ -14,6 +14,7 @@ local inline = require 'seam.review.inline'
 local odraw = require 'seam.draw.outline'
 local opening = require 'seam.opening'
 local st = require 'seam.state'
+local tail = require 'seam.tail'
 local views = require 'seam.views'
 local M = {}
 
@@ -73,6 +74,7 @@ end
 ---@param keep? boolean
 function M.show(x, keep)
   M.cancel()
+  tail.stop()
   local w = M.wins()
   if not w then
     return
@@ -223,7 +225,8 @@ function M.can_scroll()
   if not w or not api.nvim_win_is_valid(w.pane) then
     return false
   end
-  return api.nvim_win_text_height(w.pane, {}).all > api.nvim_win_get_height(w.pane)
+  local h = api.nvim_win_get_height(w.pane)
+  return api.nvim_win_text_height(w.pane, { max_height = h + 1 }).all > h
 end
 
 --- Does `D` act: has the range changes, or is the diff on to turn off?
@@ -339,6 +342,13 @@ function M.next_place(d, what)
   -- from the left, the place the pane's cursor is on counts as the next
   if not M.inside() and d > 0 then
     cur = cur - 1
+  end
+  -- the next one may be past what is drawn: round to the first only after the last there is
+  while d > 0 and (list[#list - vim.v.count1 + 1] or 0) <= cur and tail.more(st.obuf.pane) do
+    list = M.stops(what)
+  end
+  if d < 0 and list[1] >= cur and tail.left(st.obuf.pane) then
+    return vim.notify('seam: the first one here', vim.log.levels.INFO)
   end
   local i
   if d > 0 then

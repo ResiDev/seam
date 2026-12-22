@@ -76,6 +76,8 @@ local function paint()
   if not st.tab or not api.nvim_tabpage_is_valid(st.tab) then
     return
   end
+  -- first the rows a long view has not drawn yet, scrolled near
+  require('seam.tail').near()
   for _, w in ipairs(api.nvim_tabpage_list_wins(st.tab)) do
     code.paint_win(w)
   end

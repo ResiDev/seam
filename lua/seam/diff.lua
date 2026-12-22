@@ -16,7 +16,7 @@ local M = {}
 -- `false` to leave codediff out, for the specs
 M.codediff = true
 -- how long codediff may take over one diff before it gives what it has
-M.CODEDIFF_MS = 150
+M.CODEDIFF_MS = 75
 
 local function codediff()
   if not M.codediff then

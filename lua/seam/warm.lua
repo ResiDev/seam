@@ -12,7 +12,12 @@ local M = {}
 
 -- pieces run when no key came for IDLE ms, looked at every TICK ms, as many
 -- as fit in BUDGET ms of each tick
-M.IDLE, M.TICK, M.BUDGET = 250, 50, 25
+M.IDLE, M.TICK, M.BUDGET = 250, 25, 8
+-- the first DECLS changed files have their declarations compared, the first
+-- DIFFS their lines diffed. A range of a thousand files is seconds of work,
+-- most of it for files you never open, and a file past these is made ready
+-- as you come to it, in the time one takes.
+M.DECLS, M.DIFFS = 150, 40
 
 local last = vim.uv.now()
 local ns = vim.api.nvim_create_namespace 'seam.warm'
@@ -26,13 +31,23 @@ local function slice(lines, d)
   return d and vim.list_slice(lines, d.s, d.e) or {}
 end
 
--- the pieces for `path`: parse it, compare its declarations, then the whole
--- file's diff and each changed declaration's own, one piece each
-local function pieces(C, path, out)
-  out[#out + 1] = function()
-    if C.files[path] ~= 'gone' then
-      code.tree(path)
+-- the pieces for `path`: each version parsed, its declarations compared,
+-- then, with `lines`, the whole file's diff and each changed declaration's
+-- own, one piece each
+local function pieces(C, path, lines, out)
+  for _, side in ipairs { 'from', 'to' } do
+    out[#out + 1] = function()
+      local k = changes.key(C, path, side)
+      if k then
+        code.tree(k)
+      end
     end
+  end
+  out[#out + 1] = function()
+    changes.file(C, path)
+  end
+  if not lines then
+    return
   end
   out[#out + 1] = function()
     local A = changes.lines(changes.key(C, path, 'from'))
@@ -78,8 +93,8 @@ function M.changes(C)
     return
   end
   queue = {}
-  for _, path in ipairs(C.list) do
-    pieces(C, path, queue)
+  for i = 1, math.min(#C.list, M.DECLS) do
+    pieces(C, C.list[i], i <= M.DIFFS, queue)
   end
   timer = timer or vim.uv.new_timer()
   timer:start(

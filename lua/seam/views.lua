@@ -35,6 +35,8 @@ local M = {}
 ---@field open table<string, boolean> the types opened in place for the row, by key (seam.typesview)
 ---@field width integer the pane's
 ---@field height integer|nil the pane's
+---@field want integer|nil the rows to draw now, for a view that can go on later; nil for all of them
+---@field rest seam.Rest|nil the view's answer: how to draw the rest
 
 ---@class seam.ViewState
 ---@field at string the tab chosen, Code or Types

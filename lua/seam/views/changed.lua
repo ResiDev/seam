@@ -265,6 +265,21 @@ local function file_rows(out, C, path, fold)
   M.lines(out, diff.items(changes.lines(ka), changes.lines(kb), { fold = fold }), ka, kb, path, 0, 0)
 end
 
+-- a changed file in its folder's diff: its path, then its lines, changes only; made once a range
+local function folder_file(C, p)
+  C.rows = C.rows or {}
+  local out = C.rows[p]
+  if not out then
+    local s = C.files[p]
+    out = {
+      row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
+    }
+    file_rows(out, C, p, true)
+    C.rows[p] = out
+  end
+  return out
+end
+
 ---------------------------------------------------------------- a type opened
 
 --- A type opened in place with the diff on (seam.views.types' block),
@@ -404,16 +419,27 @@ function M.draw(out, x, m, display, ctx)
   end
   local fold = display ~= 'whole file'
   if x.kind == 'dir' then
-    local list = files_under(m, C, outline.full(x.item))
-    -- every changed file under it, each whole: nothing is left out or put behind a key
-    for _, p in ipairs(list) do
-      if #out > 0 then
-        out[#out + 1] = row()
-      end
-      local s = C.files[p]
-      out[#out + 1] =
-        row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel')
-      file_rows(out, C, p, true)
+    -- every changed file under it, each whole: nothing is left out or put behind a key. The
+    -- ones past what `ctx.want` rows hold are the rest, drawn as they are come to (seam.tail)
+    local list, at = files_under(m, C, outline.full(x.item)), 0
+    local rest = {
+      word = 'file',
+      left = function()
+        return #list - at
+      end,
+      next = function(to)
+        at = at + 1
+        if at > 1 then
+          to[#to + 1] = row()
+        end
+        vim.list_extend(to, folder_file(C, list[at]))
+      end,
+    }
+    while rest.left() > 0 and not (ctx and ctx.want and #out >= ctx.want) do
+      rest.next(out)
+    end
+    if ctx then
+      ctx.rest = rest
     end
     return
   end

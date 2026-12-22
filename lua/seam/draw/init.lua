@@ -99,25 +99,23 @@ function M.scratch(name)
   return b
 end
 
---- Replace `buf`'s lines and marks with `rows`.
----@param buf integer
----@param rows table[]
-function M.put(buf, rows)
+-- `rows` as the lines of `buf` from 0-based line `from` to its end, with
+-- their marks and metas; the rows of copied code, by 0-based row
+local function set(buf, from, rows)
   local lines = {}
   for i, r in ipairs(rows) do
     lines[i] = r:text()
   end
   vim.bo[buf].modifiable = true
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  api.nvim_buf_set_lines(buf, from, -1, false, lines)
   vim.bo[buf].modifiable = false
-  api.nvim_buf_clear_namespace(buf, M.ns, 0, -1)
-  api.nvim_buf_clear_namespace(buf, code.ns, 0, -1)
-  api.nvim_buf_clear_namespace(buf, ns_cursor, 0, -1)
+  for _, ns in ipairs { M.ns, code.ns, ns_cursor } do
+    api.nvim_buf_clear_namespace(buf, ns, from, -1)
+  end
   local codes = {}
-  metas[buf] = {}
   for i, r in ipairs(rows) do
-    metas[buf][i] = r.meta
-    local row0 = i - 1
+    local row0 = from + i - 1
+    metas[buf][row0 + 1] = r.meta
     for _, h in ipairs(r.h) do
       local e = math.min(h[2], #lines[i])
       if e > h[1] then
@@ -151,7 +149,28 @@ function M.put(buf, rows)
       codes[row0] = r.code
     end
   end
-  code.track(buf, codes)
+  return codes
+end
+
+--- Replace `buf`'s lines and marks with `rows`.
+---@param buf integer
+---@param rows table[]
+function M.put(buf, rows)
+  metas[buf] = {}
+  code.track(buf, set(buf, 0, rows))
+end
+
+--- `rows` in `buf` from 0-based line `at` to its end, what is above it left
+--- as it is, painted and all.
+---@param buf integer
+---@param at integer
+---@param rows table[]
+function M.append(buf, at, rows)
+  local m = metas[buf]
+  for i = #m, at + 1, -1 do
+    m[i] = nil
+  end
+  code.track_more(buf, at, set(buf, at, rows))
 end
 
 --- The meta row `lnum` of `buf` was drawn with.

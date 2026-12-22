@@ -161,10 +161,14 @@ function M.listed(m, path, shows)
 end
 
 --- Every file the tree holds, path -> true: those with a function or an
---- export, no test, through the filter.
+--- export, no test, through the filter; made once for a model and its filter.
 ---@param m table
 ---@return table<string, true>
 local function files(m)
+  local c = m.outline_files
+  if c and c.visible == m.visible then
+    return c.files
+  end
   local top = graph.visible(m, 'top')
   local out = {}
   local function add(path)
@@ -178,6 +182,7 @@ local function files(m)
   for _, e in ipairs(m.exports or {}) do
     add(e.path)
   end
+  m.outline_files = { visible = m.visible, files = out }
   return out
 end
 M.files = files

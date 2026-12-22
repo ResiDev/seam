@@ -507,11 +507,19 @@ end
 function M.pane(buf, win, m, x, sv, ctx, keep)
   local out = {}
   local v, display = views.shown(x, sv)
+  local ok = win and api.nvim_win_is_valid(win)
+  local view = keep and ok and api.nvim_win_call(win, vim.fn.winsaveview)
+  if ctx then
+    -- the rows to draw now: what is in view, and two screens to scroll into
+    ctx.want = ok and (view and view.topline or 1) + 3 * api.nvim_win_get_height(win) or nil
+  end
   if v then
     v.draw(out, x, m, display, ctx)
   end
-  local view = keep and win and api.nvim_win_is_valid(win) and api.nvim_win_call(win, vim.fn.winsaveview)
   draw.put(buf, out)
+  if ok then
+    require('seam.tail').start(buf, win, ctx and ctx.rest)
+  end
   if win and api.nvim_win_is_valid(win) then
     vim.wo[win].wrap = not (v and v.nowrap)
   end
