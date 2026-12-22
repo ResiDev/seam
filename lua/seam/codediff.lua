@@ -156,24 +156,31 @@ function M.inline(out, first, d, path, s, e, own)
     out[i] = nil
   end
   local gw = math.max(3, #tostring(e))
-  local function dels(l, edge)
-    local started = false
-    for _, x in ipairs(d.del[l] or {}) do
-      if not edge or (own and x.a >= own.s and x.a <= own.e) then
-        out[#out + 1] = changed.del_row(x.text, x.spans, gw + 3, { path = path, line = math.max(1, l - 1) }, x.start or not started)
-        started = true
-      end
-    end
-  end
-  -- how many of the lines removed before line `l` are told here, as `dels` draws them
-  local function gone(l, edge)
-    local n = 0
-    for _, x in ipairs(d.del[l] or {}) do
-      n = n + ((not edge or (own and x.a >= own.s and x.a <= own.e)) and 1 or 0)
-    end
-    return n
-  end
   local all = changed.removed()
+  -- the lines removed before line `l` drawn, all of them or what the added lines show of them;
+  -- how many are left to count at a line's end, and whether any was drawn
+  local function dels(l, edge)
+    local xs = vim.tbl_filter(function(x)
+      return not edge or (own ~= nil and x.a >= own.s and x.a <= own.e)
+    end, d.del[l] or {})
+    local n = #xs
+    if not all then
+      n = changed.alone(
+        vim.tbl_map(function(x)
+          return x.text
+        end, xs),
+        (d.add[l] or d.add[l - 1]) ~= nil
+      )
+    end
+    local at = { path = path, line = math.max(1, l - 1) }
+    for i = 1, n do
+      out[#out + 1] = changed.del_row(xs[i].text, xs[i].spans, gw + 3, at, xs[i].start or i == 1)
+    end
+    if n > 0 and n < #xs then
+      out[#out + 1] = changed.cut_row(#xs - n, gw + 3, at)
+    end
+    return n == 0 and #xs or 0, n > 0
+  end
   -- all of it new: numbered as added, on no green (seam.views.changed)
   local all_new = not next(d.del)
   for _, r in ipairs(rows) do
@@ -181,26 +188,25 @@ function M.inline(out, first, d, path, s, e, own)
   end
   for _, r in ipairs(rows) do
     local l = r.meta.lnum
-    if l and all then
-      dels(l, l == s and s > 1)
+    local gone, drawn = 0, false
+    if l then
+      gone, drawn = dels(l, l == s and s > 1)
     end
     if l and d.add[l] then
       changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil, all_new)
-      r.meta.change = (d.start[l] and not (all and d.del[l] and #d.del[l] > 0)) or nil
+      r.meta.change = (d.start[l] and not drawn) or nil
     end
-    local n = l and not all and gone(l, l == s and s > 1) or 0
-    if n > 0 then
-      changed.add_gone(r, n)
+    if gone > 0 then
+      changed.add_gone(r, gone)
       r.meta.change = true
     end
     out[#out + 1] = r
   end
-  local past = e < #code.file(path).lines
-  if all then
-    dels(e + 1, past)
-  elseif gone(e + 1, past) > 0 and #out >= first then
-    changed.add_gone(out[#out], gone(e + 1, past))
-    out[#out].meta.change = true
+  local last = #out
+  local gone = dels(e + 1, e < #code.file(path).lines)
+  if gone > 0 and last >= first then
+    changed.add_gone(out[last], gone)
+    out[last].meta.change = true
   end
 end
 

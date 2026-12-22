@@ -381,7 +381,11 @@ local two = test_of({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed', 'a
 eq({ two.open, two.change, two.go.line }, { false, true, 13 }, 'closed, where ]c stops and J goes')
 view.kept().open[two.test] = true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
-eq({ has(d, '~ ▾   13  adds two'), has(d, 'expect(sum(2, 2)).toBe(4);') }, { true, false }, 'one opened, its diff under it, the line taken out only counted')
+eq(
+  { has(d, '~ ▾   13  adds two'), has(d, 'expect(sum(2, 2)).toBe(4);') },
+  { true, true },
+  'one opened, its diff under it, with the line taken out and nothing put in its place'
+)
 st.removed = true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
 eq(

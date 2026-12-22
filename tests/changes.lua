@@ -232,6 +232,38 @@ do
   eq(#diff.items({ '  a();' }, { 'a();' }), 2, 'unless that is all there is of it')
 end
 
+-- the same words broken into lines elsewhere are no change; the same words saying something else are
+do
+  local function changed_lines(was, now)
+    table.insert(was, 'end')
+    table.insert(now, 'other')
+    return #diff.text_hunks(was, now)
+  end
+  local function same(was, now, what)
+    -- the last line always changes, so that one hunk is left; a blank between keeps the two apart
+    table.insert(was, '')
+    table.insert(now, '')
+    eq(changed_lines(was, now), 1, what)
+  end
+  local function other(was, now, what)
+    table.insert(was, '')
+    table.insert(now, '')
+    eq(changed_lines(was, now), 2, what)
+  end
+  same({ 'const f = (x) => g(x);' }, { 'const f = (x) =>', '  g(x);' }, 'a line broken in two')
+  same({ 'call(a, b);' }, { 'call(', '  a,', '  b,', ');' }, 'with the comma a formatter adds')
+  same({ ' * one two three', ' * four' }, { ' * one two', ' * three four' }, "a comment's words over its lines")
+  same({ '// one two' }, { '// one', '// two' }, 'either kind')
+  other({ 'const f = (x) => g(x);' }, { 'const f = (x) =>', '  g(y);' }, 'a word changed as it was broken')
+  other({ '// one two()' }, { '// one', 'two()' }, 'code let out of a comment')
+  other({ 'return', 'x;' }, { 'return x;' }, 'a statement that ended with its line')
+  other({ 'const s = `a b`;' }, { 'const s = `a', 'b`;' }, 'a line break in a template string')
+  other({ "say('a  b');" }, { "say('a b');" }, 'blanks in a string, no line broken')
+  other({ 'ab(c);' }, { 'a', 'b(c);' }, 'a name cut in two')
+  local items = diff.items({ 'f(a, b);', '', 'x', 'was', 'y' }, { 'f(', 'a, b', ');', '', 'x', 'now', 'y' })
+  eq({ items[6].kind, items[6].a, items[7].kind, items[7].b, #items }, { 'del', 4, 'add', 6, 8 }, 'a change after them at its own lines')
+end
+
 -- the hunks: a line changed, lines added, a line removed
 local A = { 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l' }
 local B = { 'a', 'B', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm' }
@@ -268,7 +300,6 @@ eq(shape(diff.layout(hs, #B, { fold = true })), {
 eq(#diff.layout(hs, #B), 14, 'the whole file: every line, the removed one too')
 local gone = diff.layout(diff.hunks({ 'x', 'y', 'z' }, { 'x', 'z' }), 2)
 eq(shape(gone), { 'same 1', 'del 2 *', 'same 2' }, 'a removed line where it was')
-eq(gone[3].a, 3, 'an unchanged line after a removed one, its line at from')
 eq(shape(diff.layout(diff.hunks({ 'x', 'y' }, {}), 0)), { 'del 1 *', 'del 2' }, 'all of it gone')
 eq(shape(diff.layout(diff.hunks({}, { 'x' }), 1)), { 'add 1 *' }, 'all of it new')
 
@@ -327,15 +358,31 @@ local function kinds(items)
   end, items)
 end
 local function it(kind, start)
-  return { kind = kind, start = start }
+  return { kind = kind, start = start, a = kind == 'del' and 1 or nil, b = 1 }
+end
+local function added(items, text)
+  return cv.added(items, { text or 'gone();' }, 0)
+end
+local function many(n)
+  local t = { it 'same', it('del', true) }
+  for _ = 2, n do
+    t[#t + 1] = it 'del'
+  end
+  t[#t + 1] = it 'same'
+  return t
 end
 eq(
-  kinds(cv.added { it 'same', it('del', true), it 'del', it 'add', it 'same', it('del', true) }),
-  { 'same', 'add-2 start', 'same-1 start' },
-  'removed lines counted on the line after, those at the end on the last'
+  kinds(added { it 'same', it('del', true), it 'del', it 'add', it 'same', it('del', true) }),
+  { 'same', 'add-2 start', 'same', 'del start' },
+  'removed lines with others in their place counted on the line after, those with none drawn'
 )
-eq(kinds(cv.added { it('add', true), it 'add' }), { 'add start', 'add' }, 'only added lines: as they were')
-eq(kinds(cv.added { it('del', true), it 'del' }), { 'del start', 'del' }, 'all of it removed: the lines there are')
+eq(kinds(added(many(2), '}')), { 'same', 'same-2 start' }, 'but only brackets counted')
+eq(kinds(added({ it 'same', it('del', true) }, '')), { 'same-1 start' }, 'at the end, on the last line')
+eq(#added(many(8)), 10, 'a short block removed is all there')
+eq(kinds(added(many(9))), { 'same', 'del start', 'del', 'del', 'cut', 'same' }, 'a long one its first lines')
+eq(added(many(9))[5].n, 6, 'and how many more')
+eq(kinds(added { it('add', true), it 'add' }), { 'add start', 'add' }, 'only added lines: as they were')
+eq(kinds(added { it('del', true), it 'del' }), { 'del start', 'del' }, 'all of it removed: the lines there are')
 st.diff, st.changes = nil, nil
 
 -- git asked, the answer kept from the screens until its gate lets it land

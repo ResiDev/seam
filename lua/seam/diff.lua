@@ -186,7 +186,7 @@ end
 
 ---@class seam.DiffItem
 ---@field kind 'same'|'del'|'add'|'fold'
----@field a integer|nil the line of `a`: a removed line, an unchanged one
+---@field a integer|nil the line of `a`, of a removed line
 ---@field b integer|nil the line of `b`: an added line, an unchanged one; a removed line, the one it was before
 ---@field spans integer[][]|nil the bytes that changed on it
 ---@field n integer|nil how many lines a fold holds
@@ -204,14 +204,14 @@ function M.layout(hunks, nb, opts)
   opts = opts or {}
   local ctx = opts.context or 3
   local out = {}
-  -- unchanged lines b0..b1, `shift` what the hunks before moved them in `a`
-  local function same(b0, b1, before, after, shift)
+  -- unchanged lines b0..b1
+  local function same(b0, b1, before, after)
     local n = b1 - b0 + 1
     if n <= 0 then
       return
     end
     local function line(b)
-      out[#out + 1] = { kind = 'same', b = b, a = b + shift }
+      out[#out + 1] = { kind = 'same', b = b }
     end
     if opts.fold then
       local head = before and math.min(ctx, n) or 0
@@ -231,9 +231,9 @@ function M.layout(hunks, nb, opts)
       line(b)
     end
   end
-  local nextb, shift = 1, 0
+  local nextb = 1
   for i, h in ipairs(hunks) do
-    same(nextb, h.b - 1, i > 1, true, shift)
+    same(nextb, h.b - 1, i > 1, true)
     local first = #out + 1
     for k = h.a, h.a + h.na - 1 do
       out[#out + 1] = { kind = 'del', a = k, b = h.b, spans = h.del[k] }
@@ -244,9 +244,9 @@ function M.layout(hunks, nb, opts)
     if out[first] then
       out[first].start = true
     end
-    nextb, shift = h.b + h.nb, shift + h.na - h.nb
+    nextb = h.b + h.nb
   end
-  same(nextb, nb, #hunks > 0, false, shift)
+  same(nextb, nb, #hunks > 0, false)
   return out
 end
 
@@ -322,8 +322,59 @@ local function split(h, a, b, out)
   piece(#ta - pa + 1, #tb - pb + 1)
 end
 
---- The hunks between `a` and `b` where the text changed: lines that only moved left or right are
---- in none, unless that is all that changed.
+-- after these a line's end is the end of the statement, so the same words on one line say another thing
+local ENDS = { ['return'] = true, ['throw'] = true, ['yield'] = true, ['break'] = true, ['continue'] = true }
+
+--- The words of `lines` in order, and the number each line starts at; nil where breaking a line
+--- elsewhere can change what it says: in a template string, and round a `//` with code beside it.
+---@param lines string[]
+---@return string[]|nil, string|nil
+local function flow(lines)
+  local words, starts, comment = {}, {}, nil
+  for _, l in ipairs(lines) do
+    local mark = l:match '^%s*(//)' or l:match '^%s*/?(%*)' and '*' or ''
+    comment = comment or mark
+    if mark ~= comment or (mark == '' and (l:find('`', 1, true) or l:find('//', 1, true))) then
+      return nil
+    end
+    -- what opens a comment's line is written again on each line it is broken into
+    l = mark == '//' and l:gsub('^%s*//+', '') or mark == '*' and l:gsub('^%s*%*%f[^*/]', '') or l
+    starts[#starts + 1] = #words + 1
+    for w, sign in l:gmatch '([%w_$\128-\255]*)([^%w_$%s\128-\255]?)' do
+      if w ~= '' then
+        words[#words + 1] = w
+      end
+      if sign ~= '' then
+        -- the comma a formatter leaves after the last of a list broken over lines
+        if sign:find '[%)%]}]' and words[#words] == ',' then
+          words[#words] = nil
+        end
+        words[#words + 1] = sign
+      end
+    end
+    if mark == '' and ENDS[words[#words]] then
+      return nil
+    end
+  end
+  return words, comment .. ' ' .. table.concat(starts, ' ')
+end
+
+-- Is the hunk the same words, only broken into lines at other places?
+---@param h seam.Hunk
+---@param a string[]
+---@param b string[]
+---@return boolean
+local function wrapped(h, a, b)
+  if h.na == 0 or h.nb == 0 then
+    return false
+  end
+  local wa, sa = flow(vim.list_slice(a, h.a, h.a + h.na - 1))
+  local wb, sb = flow(vim.list_slice(b, h.b, h.b + h.nb - 1))
+  return wa ~= nil and wb ~= nil and sa:match '^%S*' == sb:match '^%S*' and sa ~= sb and vim.deep_equal(wa, wb)
+end
+
+--- The hunks between `a` and `b` where the text changed: lines that only moved left or right, or
+--- were only broken at other places, are in none, unless that is all that changed.
 ---@param a string[]
 ---@param b string[]
 ---@return seam.Hunk[]
@@ -331,7 +382,9 @@ function M.text_hunks(a, b)
   local all, out = M.hunks(a, b), {}
   for _, h in ipairs(all) do
     if h.na > 0 and h.nb > 0 then
-      split(h, a, b, out)
+      if not wrapped(h, a, b) then
+        split(h, a, b, out)
+      end
     else
       out[#out + 1] = h
     end
