@@ -468,7 +468,13 @@ end
 --- above them all open, whatever the tree had open; again, every row, the
 --- tree opened as it was.
 function M.only_changed()
-  M.leave_reading()
+  if reading.on() then
+    M.leave_reading()
+    -- from the list it is always the changed tree, not a toggle of what was there before
+    if st.outline.only_changed then
+      return M.redraw(false)
+    end
+  end
   local o, x = st.outline, M.at()
   o.only_changed = not o.only_changed or nil
   if o.only_changed then
