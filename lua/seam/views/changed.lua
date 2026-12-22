@@ -3,9 +3,10 @@
 -- another, as the range changed them: added lines on green, and where
 -- lines were removed how many, at a line's end, so the code reads as it is;
 -- or, D again, the removed lines where they were, unnumbered on red, the
--- words that changed on a line lit stronger. Changes only, every run of unchanged lines folded three
--- lines from a change; or whole. For the Types view, a type's own lines and
--- a function's line as it was.
+-- words that changed on a line lit stronger. The added lines are to read, so
+-- all of the code is there; the removed ones are to check, so every run of
+-- unchanged lines is folded three lines from a change. For the Types view, a
+-- type's own lines and a function's line as it was.
 local changes = require 'seam.changes'
 local code = require 'seam.code'
 local diff = require 'seam.diff'
@@ -19,8 +20,8 @@ local M = {}
 
 local row, plural = draw.row, draw.plural
 
-M.DISPLAYS = { 'changes only', 'whole file' }
--- the most lines changed of a file not TypeScript, a lock file say, that are drawn
+-- the most lines of a file drawn whole, and the most changed in one not TypeScript, a lock file
+-- say, that are drawn at all
 M.LONG = 4000
 -- the file and the declaration a row stands for: nil for a file's own name
 local function subject(m, x)
@@ -98,6 +99,12 @@ end
 ---@param on boolean
 function M.show_removed(on)
   st.removed = on or nil
+end
+
+-- Is code of `n` lines shown as its changes only, its unchanged lines folded: with the
+-- removed lines shown, or when it is too long to draw whole.
+local function folded(n)
+  return M.removed() or n > M.LONG
 end
 
 --- `D`, for the session: the added lines; the removed ones with them; the diff off.
@@ -330,7 +337,7 @@ end
 ---@param C seam.Changes
 ---@param path string
 ---@param name string
----@param fold boolean
+---@param fold? boolean its unchanged lines folded or not, whatever `D` shows
 ---@return seam.DiffItem[]|nil, string|nil, string|nil, integer, integer
 function M.decl_items(C, path, name, fold)
   local d = changes.decl(C, path, name)
@@ -338,14 +345,19 @@ function M.decl_items(C, path, name, fold)
     return nil, nil, nil, 0, 0
   end
   local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
-  local items = diff.items(slice(changes.lines(ka), d.from), slice(changes.lines(kb), d.to), { fold = fold })
+  local now = slice(changes.lines(kb), d.to)
+  if fold == nil then
+    fold = folded(#now)
+  end
+  local items = diff.items(slice(changes.lines(ka), d.from), now, { fold = fold })
   return items, ka, kb, d.from and d.from.s - 1 or 0, d.to and d.to.s - 1 or (d.from and d.from.s - 1 or 0)
 end
 
--- a file's lines as the range changed them
+-- a file's lines as the range changed them; `fold`, its changes only whatever `D` shows
 local function file_rows(out, C, path, fold)
   local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
-  M.lines(out, diff.items(changes.lines(ka), changes.lines(kb), { fold = fold }), ka, kb, path, 0, 0)
+  local now = changes.lines(kb)
+  M.lines(out, diff.items(changes.lines(ka), now, { fold = fold or folded(#now) }), ka, kb, path, 0, 0)
 end
 
 -- a changed file in its folder's diff: its path, then its lines, changes only; made once a range
@@ -489,21 +501,19 @@ end
 
 ---------------------------------------------------------------- the view
 
---- Code with the diff for row `x`, in `display`.
+--- Code with the diff for row `x`.
 ---@param out table[]
 ---@param x seam.ORow
 ---@param m table
----@param display string
 ---@param ctx seam.ViewCtx
-function M.draw(out, x, m, display, ctx)
+function M.draw(out, x, m, ctx)
   local C = changes.get()
   if not C then
     out[#out + 1] = row():add(' git has not said yet', 'SeamLabel')
     return
   end
-  local fold = display ~= 'whole file'
   if x.kind == 'test' then
-    return require('seam.views.tests').diff(out, C, x.change, fold)
+    return require('seam.views.tests').diff(out, C, x.change, M.removed())
   end
   if x.kind == 'dir' then
     -- every changed file under it, each whole: nothing is left out or put behind a key. The
@@ -558,11 +568,11 @@ function M.draw(out, x, m, display, ctx)
   end
   if not name then
     local start_idx = #out + 1
-    file_rows(out, C, path, fold)
+    file_rows(out, C, path)
     words(start_idx, nil)
     return
   end
-  local items, ka, kb, a0, b0 = M.decl_items(C, path, name, fold)
+  local items, ka, kb, a0, b0 = M.decl_items(C, path, name)
   if not items then
     out[#out + 1] = row():add(' its own lines are the same at both ends', 'SeamLabel')
     return

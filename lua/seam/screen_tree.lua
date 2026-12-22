@@ -754,7 +754,7 @@ function M.all_keys()
       {
         { '<Tab>', 'the next tab: Code, Types, Map' },
         { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
-        { 'D', 'the diff: the added lines, the removed ones with them, or off; here and on the code screen, for the session' },
+        { 'D', 'the diff: the added lines in all of the code; only the changes, the removed lines too; or off; here and on the code screen, for the session' },
         { '<M-j> <M-k>', 'scroll it half a screen' },
       },
     },

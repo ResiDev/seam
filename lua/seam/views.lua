@@ -82,22 +82,26 @@ M.list = {
     tab = true,
     gone = true,
     displays = { 'code' },
-    -- with the diff on a row that changed: changes only, or whole
-    displays_of = function(row)
-      return diffed(as_type(row)) and changed_view.DISPLAYS or nil
-    end,
     has = function(row)
       if row.kind == 'dir' then
         return changed_view.on() and changed_view.has(index.model(), row, true)
       end
       return typed(row)
     end,
-    draw = function(out, row, m, display, ctx)
+    draw = function(out, row, m, _, ctx)
       local x = as_type(row)
       if diffed(x) then
-        return changed_view.draw(out, x, m, display, ctx)
+        return changed_view.draw(out, x, m, ctx)
       end
       code_view.draw(out, x, m)
+    end,
+    -- with the diff on, its first change: all of the code is there, and that may be far down
+    cursor = function(out)
+      for i, r in ipairs(out) do
+        if r.meta and r.meta.change then
+          return i
+        end
+      end
     end,
     count = function(m, row)
       return changed_view.on() and changed_view.count(m, as_type(row)) or nil

@@ -555,12 +555,16 @@ seam in its worktree, and pick its start with `f`. Then:
   codediff, Vim's own `vim.text.diff` and seam's drawing in the same shape.
   Removed lines show where they were, unnumbered on red; added on green;
   the words that changed in each lit stronger.
-- **Its displays,** on `<S-Tab>` while the diff is on and the row changed:
-  changes only, the default, every run of unchanged lines folded to
-  `⋯ 12 lines unchanged` with three lines kept around each change
-  (`design/mocks/changed-signs.png`); and the whole file
-  (`design/mocks/changed-whole.png`). codediff has no folding (its roadmap lists
-  it), so the folds are seam's.
+- **What is folded goes with `D`,** not with a key of its own (2026-12-22; it
+  was two displays on `o`, changes only and whole file). The added lines are
+  to read, so all of the code is there and the pane opens on the first
+  change; the removed ones are to check, so every run of unchanged lines is
+  folded to `⋯ 12 lines unchanged` with three lines kept around each change
+  (`design/mocks/changed-signs.png`). `D` keeps the line you were reading, so
+  on a `−4` it shows those four lines. A folder's files one after another,
+  and a file of more than 4000 lines, are their changes only either way. On
+  the code screen nothing is folded. codediff has no folding (its roadmap
+  lists it), so the folds are seam's.
 - **The tree folds a layer at a time,** everywhere at once: `-` closes the
   innermost layer with anything open, the calls, then the files, then the
   folders with no open folder in them, then the ones those are in; `+`

@@ -210,7 +210,7 @@ return function(t)
     fail '[c did not come back'
   end
 
-  -- D: the diff on; Code on the function its lines, removed then added, on <S-Tab> the whole file
+  -- D: the diff on; Code on the function all its lines, the added ones lit; again, its changes only, the removed ones too
   t.where 'changed D'
   local pane_ = require 'seam.pane'
   local draw = require 'seam.draw'
@@ -225,11 +225,11 @@ return function(t)
     fail 'D is not hinted on a range with changes'
   end
   key 'D'
-  local v, d = views.shown(tree_screen.at(), st.view)
+  local v = views.shown(tree_screen.at(), st.view)
   if not st.diff or not tree_screen.status():find('added lines', 1, true) then
     fail 'D did not turn the diff on, said in the status line'
-  elseif not (v and v.name == 'Code' and d == 'changes only') then
-    fail(('with the diff on the function shows %s %s, not Code changes only'):format(tostring(v and v.name), tostring(d)))
+  elseif not (v and v.name == 'Code') then
+    fail('with the diff on the function shows ' .. tostring(v and v.name) .. ', not Code')
   else
     -- the added lines first: the code as it is, how many lines were removed on the one after them
     local counted
@@ -239,6 +239,9 @@ return function(t)
         fail 'the first D shows a removed line'
       end
       counted = counted or (meta.change and meta.lnum == n1.line)
+    end
+    if table.concat(api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)):find('unchanged', 1, true) then
+      fail 'the first D folds unchanged lines'
     end
     if not counted then
       fail 'the line after a removed one is not where ]c stops'
@@ -262,8 +265,8 @@ return function(t)
       fail 'the removed line and the line now are not there'
     end
     local head = table.concat(api.nvim_buf_get_lines(st.obuf.phead, 0, -1, false), ' ')
-    if not head:find('signature changed', 1, true) or not head:find('changes only', 1, true) then
-      fail('the head does not say the signature changed, or name the display: ' .. head)
+    if not head:find('signature changed', 1, true) then
+      fail('the head does not say the signature changed: ' .. head)
     end
     -- ]c in the pane: the change
     api.nvim_set_current_win(st.owin.pane)
@@ -273,12 +276,6 @@ return function(t)
       fail ']c in the pane is not on a change'
     end
     api.nvim_set_current_win(st.owin.tree)
-    local short = api.nvim_buf_line_count(st.obuf.pane)
-    key '<S-Tab>'
-    if select(2, views.shown(tree_screen.at(), st.view)) ~= 'whole file' or api.nvim_buf_line_count(st.obuf.pane) < short then
-      fail 'the whole file is not shown, or is shorter than the changes only'
-    end
-    key '<S-Tab>'
     -- Types with the diff: its line as it was, then as it is
     t.where 'changed D types'
     key '<Tab>'

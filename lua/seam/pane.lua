@@ -189,9 +189,55 @@ function M.step(d, display)
   end
 end
 
+-- The line of code the pane is read at, to be found again when `D` draws it another way: the
+-- first change in the window, else its first line, and how far down the window that is. Nil at
+-- the top of code with no diff on it: the diff then opens on its first change.
+---@return { path: string|nil, line: integer, down: integer }|nil `path` where the rows say it
+local function reading_at()
+  local w = M.wins()
+  if not w or held.shown(w.pane) then
+    return nil
+  end
+  local top, bottom = vim.fn.line('w0', w.pane), vim.fn.line('w$', w.pane)
+  if top == 1 and not st.diff then
+    return nil
+  end
+  local first
+  for i = top, bottom do
+    local m = draw.meta(st.obuf.pane, i)
+    if m.lnum or m.removed then
+      local here = { path = m.at and m.at.path, line = m.lnum or m.at.line, down = i - top }
+      if m.change then
+        return here
+      end
+      first = first or here
+    end
+  end
+  return first
+end
+
+-- the pane on that line again, or on the nearest after it that is drawn, as far down the window
+local function read_at(at)
+  local w = M.wins()
+  if not at or not w or held.shown(w.pane) then
+    return
+  end
+  for i = 1, api.nvim_buf_line_count(st.obuf.pane) do
+    local m = draw.meta(st.obuf.pane, i)
+    local other = m.at and at.path and m.at.path ~= at.path
+    if m.lnum and not other and m.lnum >= at.line then
+      api.nvim_win_call(w.pane, function()
+        vim.fn.winrestview { lnum = i, col = 0, topline = math.max(1, i - at.down) }
+      end)
+      return
+    end
+  end
+end
+
 --- `D`: the diff's added lines, the removed ones with them, or off, for the session, both
 --- sides drawn again.
 function M.toggle_diff()
+  local at = reading_at()
   require('seam.views.changed').toggle()
   local why = st.diff and M.diff_empty()
   if why then
@@ -200,7 +246,10 @@ function M.toggle_diff()
   if st.screen == 'code' then
     require('seam.screen_code').redraw()
   else
-    shown_again(M.subject())
+    M.show(M.subject())
+    read_at(at)
+    require('seam.screen').paint()
+    vim.cmd 'redrawstatus'
   end
 end
 
