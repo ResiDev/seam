@@ -1,15 +1,17 @@
 -- The Tests view. On a function, the tests that call it, by their titles,
 -- then those that reach it through other functions. On a file, the same
 -- for each function of it, those no test reaches first. On a test file,
--- its tests and what each calls. With the diff on, the tests the range
--- changed, each with its own diff, and first the changed code that no test
--- reaches. seam.tested says what reached means.
+-- its tests. With the diff on, the tests the range changed, and first the
+-- changed code that no test reaches. A test is one line, its titles; opened
+-- (seam.views.testkeys) its code is under it, its own diff when it changed.
+-- seam.tested says what reached means.
 local changed = require 'seam.views.changed'
 local changes = require 'seam.changes'
 local diff = require 'seam.diff'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
 local signs = require 'seam.signs'
+local st = require 'seam.state'
 local tested = require 'seam.tested'
 local M = {}
 
@@ -46,6 +48,28 @@ end
 --- The ways to show it: with the diff on, the changed tests alone or all of them.
 function M.displays()
   return on() and M.DISPLAYS or { 'all' }
+end
+
+---------------------------------------------------------------- open and closed
+
+--- What the view keeps for the session: the tests opened (true) and closed
+--- (false) by hand, by the `test` their rows' meta has; `all`, every other
+--- one open.
+---@return { open: table<string, boolean>, all: boolean }
+function M.kept()
+  st.tests = st.tests or { open = {}, all = false }
+  return st.tests
+end
+
+--- Is the test open?
+---@param key string
+---@return boolean
+function M.is_open(key)
+  local s = M.kept()
+  if s.open[key] == nil then
+    return s.all
+  end
+  return s.open[key]
 end
 
 ---------------------------------------------------------------- a changed test
@@ -91,85 +115,147 @@ local function why(c)
   return c.note
 end
 
--- a changed test: its sign and title, where it is, then its lines
-local function change_rows(out, C, c, ctx)
-  local t = c.to or c.from
-  local at = { path = c.path, line = c.to and t.line or 1 }
-  out[#out + 1] = row()
-  local r = row { at = at }
-  r:add(SIGN[c.state] or ' ', signs.HL[SIGN[c.state]]):add ' '
-  r:add(trunc(t.title, math.max(20, ctx.width - 4)), c.to and 'SeamBold' or 'SeamGone')
-  out[#out + 1] = r
-  local w = row({ at = at }):add('  ' .. c.path:match '[^/]+$' .. (c.to and ':' .. t.line or ''), 'SeamLabel')
-  if t.suite ~= '' then
-    w:add('  ' .. trunc(t.suite, 60), 'SeamLabel')
-  end
-  if c.moved then
-    w:add('  moved from ' .. c.moved, 'SeamLabel')
-  end
-  local note = why(c)
-  if note then
-    w:add('   ' .. note, M.note_hl(c.note))
-  end
-  out[#out + 1] = w
-  M.diff(out, C, c, true)
-end
+---------------------------------------------------------------- a test in the view
 
----------------------------------------------------------------- tests listed
-
--- a test's sign in the range, whether the diff is on or not
-local function sign_of(C, t)
-  C.test_sign = C.test_sign or {}
-  local s = C.test_sign[t]
-  if s == nil then
-    s = false
-    for _, c in ipairs(tested.changed(C)[t.path] or {}) do
-      if c.to == t then
-        s = SIGN[c.state] or false
+-- what the range did to a test there is now, whether the diff is on or not
+local function change_of(C, t)
+  C.test_change = C.test_change or {}
+  local c = C.test_change[t]
+  if c == nil then
+    c = false
+    for _, x in ipairs(tested.changed(C)[t.path] or {}) do
+      if x.to == t and x.state then
+        c = x
       end
     end
-    C.test_sign[t] = s
+    C.test_change[t] = c
   end
-  return s or nil
+  return c or nil
 end
 
--- a test in a list: its sign, line, titles, and what else there is to say of it
-local function test_row(t, indent, width, x, suite)
-  local C = changes.get()
-  local s = C and sign_of(C, t)
-  local r = row { at = { path = t.path, line = t.line } }
-  r:add(s or ' ', s and signs.HL[s]):add(string.rep(' ', indent))
-  r:add(('%4d  '):format(t.line), 'SeamGutter')
-  local after = {}
-  if t.off then
-    after[#after + 1] = { '  ' .. (t.off == 'todo' and 'todo' or 'skipped'), 'SeamSignChange' }
+-- a test's lines as they are
+local function written(out, t)
+  local items = {}
+  for l = t.s, t.e do
+    items[#items + 1] = { kind = 'same', b = l - t.s + 1 }
+  end
+  changed.lines(out, items, nil, t.path, t.path, 0, t.s - 1)
+end
+
+-- what is said after a test's titles
+local function after_title(t, c, x)
+  local out = {}
+  local function put(s, hl)
+    out[#out + 1] = { '  ' .. s, hl }
+  end
+  if c and on() then
+    if c.add > 0 then
+      put('+' .. c.add, 'SeamSignAdd')
+    end
+    if c.del > 0 then
+      put('-' .. c.del, 'SeamSignDelete')
+    end
+    if why(c) then
+      put(trunc(why(c), 48), M.note_hl(c.note))
+    end
+    if c.moved then
+      put('moved from ' .. c.moved:match '[^/]+$', 'SeamLabel')
+    end
+  end
+  if t.off and not (c and on() and c.note) then
+    put(t.off == 'todo' and 'todo' or 'skipped', 'SeamSignChange')
   end
   if x and x.set_up then
-    after[#after + 1] = { '  in its set-up', 'SeamLabel' }
+    put('in its set-up', 'SeamLabel')
   elseif x and x.helper then
-    after[#after + 1] = { '  by ' .. x.helper .. '()', 'SeamLabel' }
+    put('by ' .. x.helper .. '()', 'SeamLabel')
   end
-  local w = 0
+  return out
+end
+
+---@class seam.TestShown
+---@field t seam.Test
+---@field c seam.TestChange|nil what the range did to it
+---@field x seam.TestOf|nil how it gets to the function it is listed for
+---@field group string|nil what it is listed for, a test being there once for each
+---@field indent integer|nil
+---@field calls string|nil what it calls, said when it is open
+
+-- a test: its sign, line, titles, and what else there is to say of it; open,
+-- its lines under that
+---@param o seam.TestShown
+local function test_rows(out, o, width)
+  local t, C = o.t, changes.get()
+  local c = o.c or C and change_of(C, t)
+  local now = not c or c.to ~= nil
+  local key = (o.group or '') .. '\n' .. t.path .. '\n' .. (now and '' or '-') .. t.id
+  local open = M.is_open(key)
+  local at = { path = t.path, line = now and t.line or 1 }
+  -- closed, `]c` stops at it; open, at the changes in it
+  local r = row { at = at, test = key, head = true, open = open, change = (c and on() and not open) or nil }
+  local s = c and SIGN[c.state]
+  r:add(s or ' ', s and signs.HL[s]):add(string.rep(' ', o.indent or 1)):add(open and '▾ ' or '▸ ', 'SeamText')
+  r:add(now and ('%4d  '):format(t.line) or '      ', 'SeamGutter')
+  local after, w = after_title(t, c, o.x), 0
   for _, a in ipairs(after) do
-    w = w + #a[1]
+    w = w + vim.api.nvim_strwidth(a[1])
   end
   local room = math.max(24, width - r.w - w - 1)
-  local title = t.title
-  if suite and t.suite ~= '' then
-    local lead = trunc(t.suite, math.max(12, math.floor(room / 3))) .. ' › '
-    r:add(lead, 'SeamLabel')
-    room = room - vim.api.nvim_strwidth(lead)
-  end
-  r:add(trunc(title, room), t.off and 'SeamLabel' or 'SeamText')
+  r:add(trunc(t.title, room), not now and 'SeamGone' or t.off and 'SeamLabel' or 'SeamText')
   for _, a in ipairs(after) do
     r:add(a[1], a[2])
   end
-  return r
+  out[#out + 1] = r
+  if not open then
+    return
+  end
+  local first = #out + 1
+  if o.calls then
+    out[#out + 1] = row({ at = at }):add('          ' .. trunc('calls  ' .. o.calls, width - 11), 'SeamDim')
+  end
+  if c and on() then
+    M.diff(out, C, c, true)
+  else
+    written(out, t)
+  end
+  out[#out + 1] = row()
+  for i = first, #out do
+    out[i].meta.test = key
+  end
+end
+
+-- the suites a test is in, over it when the one above is not in them
+local function suite_row(out, t, last, width)
+  if t.suite ~= '' and t.suite ~= last then
+    out[#out + 1] = row():add('  ' .. trunc(t.suite, width - 3), 'SeamLabel')
+  end
+  return t.suite
 end
 
 local function file_row(path, n)
   local r = row({ kind = 'file', path = path }):add(' ' .. path:match '[^/]+$', 'SeamText')
   return r:add('  ' .. (path:match '^(.*)/' or ''), 'SeamDim'):add(n and '  ' .. n or '', 'SeamLabel')
+end
+
+-- the changed tests, under the file each is in
+local function change_rows(out, list, width)
+  list = vim.list_slice(list)
+  table.sort(list, function(a, b)
+    if a.path ~= b.path then
+      return a.path < b.path
+    end
+    return (a.to or a.from).line < (b.to or b.from).line
+  end)
+  local last, suite
+  for _, c in ipairs(list) do
+    if c.path ~= last then
+      last, suite = c.path, nil
+      out[#out + 1] = row()
+      out[#out + 1] = file_row(last)
+    end
+    suite = suite_row(out, c.to or c.from, suite, width)
+    test_rows(out, { t = c.to or c.from, c = c }, width)
+  end
 end
 
 -- the tests set up with it by what many share, a row for each such function
@@ -192,7 +278,7 @@ end
 
 -- the tests that call it, by file; then those through others, by the one they call
 local function listed(out, m, list, width)
-  local last
+  local last, suite
   local through, order = {}, {}
   local shared = {}
   for _, x in ipairs(list) do
@@ -200,11 +286,12 @@ local function listed(out, m, list, width)
       shared[#shared + 1] = x
     elseif x.hops == 0 then
       if x.test.path ~= last then
-        last = x.test.path
+        last, suite = x.test.path, nil
         out[#out + 1] = row()
         out[#out + 1] = file_row(last)
       end
-      out[#out + 1] = test_row(x.test, 1, width, x, true)
+      suite = suite_row(out, x.test, suite, width)
+      test_rows(out, { t = x.test, x = x, group = 'by' }, width)
     else
       local g = through[x.top]
       if not g then
@@ -230,7 +317,7 @@ local function listed(out, m, list, width)
     local r = row { at = { path = n.path, line = math.max(1, n.line), name = n.name } }
     out[#out + 1] = r:add('  ' .. draw.shape(n), 'SeamName'):add('   ' .. plural(#g, 'test') .. '   ' .. n.path:match '[^/]+$', 'SeamLabel')
     for k = 1, math.min(#g, #g == UNDER + 1 and #g or UNDER) do
-      out[#out + 1] = test_row(g[k].test, 3, width, g[k])
+      test_rows(out, { t = g[k].test, x = g[k], group = id, indent = 3 }, width)
     end
     if #g > UNDER + 1 then
       out[#out + 1] = row():add(('           %d more'):format(#g - UNDER), 'SeamLabel')
@@ -289,9 +376,7 @@ local function draw_fn(out, m, id, all, ctx)
     return listed(out, m, list, ctx.width)
   end
   out[#out + 1] = row():add(' ' .. tally(ch), 'SeamBold'):add('   ' .. said(list), 'SeamLabel')
-  for _, c in ipairs(ch) do
-    change_rows(out, C, c, ctx)
-  end
+  change_rows(out, ch, ctx.width)
   if all then
     listed(out, m, list, ctx.width)
   end
@@ -349,9 +434,7 @@ local function draw_file(out, m, path, all, ctx)
       out[#out + 1] = row()
     end
     out[#out + 1] = row():add(#ch > 0 and ' ' .. tally(ch) or ' no test that reaches it changed', #ch > 0 and 'SeamBold' or 'SeamLabel')
-    for _, c in ipairs(ch) do
-      change_rows(out, C, c, ctx)
-    end
+    change_rows(out, ch, ctx.width)
     if #ch > 0 and not all then
       return
     end
@@ -380,7 +463,7 @@ local function draw_file(out, m, path, all, ctx)
               out[#out + 1] = file_row(last)
             end
           end
-          out[#out + 1] = test_row(x.test, 1, ctx.width, x)
+          test_rows(out, { t = x.test, x = x, group = n.id }, ctx.width)
         end
       end
       shared_rows(
@@ -422,8 +505,11 @@ local function draw_test_file(out, m, path, all, ctx)
     local ch = tested.changed_in(C, path)
     if #ch > 0 then
       out[#out + 1] = row():add(' ' .. tally(ch), 'SeamBold'):add('   ' .. plural(#tests, 'test') .. ' in the file now', 'SeamLabel')
+      out[#out + 1] = row()
+      local suite
       for _, c in ipairs(ch) do
-        change_rows(out, C, c, ctx)
+        suite = suite_row(out, c.to or c.from, suite, ctx.width)
+        test_rows(out, { t = c.to or c.from, c = c }, ctx.width)
       end
       return
     end
@@ -444,8 +530,6 @@ local function draw_test_file(out, m, path, all, ctx)
         out[#out + 1] = row():add(' ' .. trunc(suite, ctx.width - 2), 'SeamSection')
       end
     end
-    local r = test_row(t, 1, ctx.width)
-    out[#out + 1] = r
     local names, seen = {}, {}
     for l = t.line, t.e do
       for _, c in ipairs(by[l] or {}) do
@@ -455,9 +539,7 @@ local function draw_test_file(out, m, path, all, ctx)
         end
       end
     end
-    if #names > 0 then
-      out[#out + 1] = row({ at = r.meta.at }):add('          ' .. trunc(table.concat(names, '  '), ctx.width - 11), 'SeamDim')
-    end
+    test_rows(out, { t = t, calls = #names > 0 and table.concat(names, '  ') or nil }, ctx.width)
   end
 end
 

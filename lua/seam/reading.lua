@@ -305,9 +305,32 @@ end
 
 local SIGN = { new = '+', changed = '~', gone = '_' }
 
+-- a changed test's row, under the row `over` is the key of
+local function test_row(c, over, depth)
+  local t = c.to or c.from
+  return {
+    key = over .. '\ntest:' .. (depth > 1 and c.path .. ' ' or '') .. (c.to and '' or '-') .. t.id,
+    kind = 'test',
+    path = c.path,
+    name = t.title,
+    change = c,
+    line = c.to and t.line or nil,
+    end_line = c.to and t.e or nil,
+    depth = depth,
+    can_open = false,
+    open = false,
+    seen = false,
+    sign = SIGN[c.state],
+    add = c.add,
+    del = c.del,
+    tests = c.note and { text = c.note, look = c.note ~= 'renamed', gone = c.note == 'gone' } or c.moved and { text = 'moved' } or nil,
+  }
+end
+
 -- a changed file's rows opened: its declarations that changed, in its
--- order; a test file's tests that did, those to look at first on top
-local function decl_rows(m, C, path)
+-- order, one opened to the tests that changed with it; a test file's tests
+-- that did, those to look at first on top
+local function decl_rows(m, C, o, path)
   local out, fns, types = {}, {}, {}
   for _, n in ipairs(m.graph and outline.by_file(m.graph)[path] or {}) do
     if n.kind ~= 'module' then
@@ -319,24 +342,7 @@ local function decl_rows(m, C, path)
   end
   if index.is_test(path) then
     for _, c in ipairs(tested.changed_in(C, path)) do
-      local t = c.to or c.from
-      out[#out + 1] = {
-        key = 'f:' .. path .. '\ntest:' .. (c.to and '' or '-') .. t.id,
-        kind = 'test',
-        path = path,
-        name = t.title,
-        change = c,
-        line = c.to and t.line or nil,
-        end_line = c.to and t.e or nil,
-        depth = 1,
-        can_open = false,
-        open = false,
-        seen = false,
-        sign = SIGN[c.state],
-        add = c.add,
-        del = c.del,
-        tests = c.note and { text = c.note, look = c.note ~= 'renamed', gone = c.note == 'gone' } or c.moved and { text = 'moved' } or nil,
-      }
+      out[#out + 1] = test_row(c, 'f:' .. path, 1)
     end
   end
   for _, d in ipairs((changes.file(C, path) or { list = {} }).list) do
@@ -357,6 +363,12 @@ local function decl_rows(m, C, path)
       r.add, r.del = signs.stat(m, r, C)
       r.tests = r.kind == 'fn' and M.of_fn(m, C, r.id) or nil
       out[#out + 1] = r
+      local with = r.kind == 'fn' and r.tests and r.tests.text ~= 'comment' and tested.changed_of(m, C, r.id) or {}
+      r.can_open = #with > 0
+      r.open = r.can_open and o.open[r.key] == true
+      for _, c in ipairs(r.open and with or {}) do
+        out[#out + 1] = test_row(c, r.key, 2)
+      end
     end
   end
   return out
@@ -413,7 +425,7 @@ function M.rows(m, o, done)
     r.open = r.can_open and o.open[key] == true
     out[#out + 1] = r
     if r.open then
-      vim.list_extend(out, decl_rows(m, C, e.path))
+      vim.list_extend(out, decl_rows(m, C, o, e.path))
     end
   end
   return out
