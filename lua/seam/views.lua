@@ -10,6 +10,7 @@ local code_view = require 'seam.views.code'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
 local st = require 'seam.state'
+local tests_view = require 'seam.views.tests'
 local map_view = require 'seam.views.map'
 local names_view = require 'seam.views.names'
 local types_view = require 'seam.views.types'
@@ -50,7 +51,7 @@ end
 
 -- the row's own lines changed in the range, with the diff on, or a row gone
 local function diffed(row)
-  return row.kind == 'gone' or row.kind == 'other' or (changed_view.on() and changed_view.has(index.model(), row, true))
+  return row.kind == 'gone' or row.kind == 'other' or row.kind == 'test' or (changed_view.on() and changed_view.has(index.model(), row, true))
 end
 
 -- a name in the code is seen through its type: its Code is the type's;
@@ -153,6 +154,14 @@ M.list = {
     end,
   },
   {
+    name = 'Tests',
+    tab = true,
+    displays = { 'all' },
+    displays_of = tests_view.displays,
+    has = tests_view.has,
+    draw = tests_view.draw,
+  },
+  {
     -- there while a walk of uses is on the code screen, whatever the row
     name = 'Uses',
     tab = true,
@@ -191,8 +200,8 @@ M.under = code_view.under
 function M.of(row)
   local out = {}
   for _, v in ipairs(M.list) do
-    -- a row gone has only what it was, a file not TypeScript only its lines
-    if row and ((row.kind ~= 'gone' and row.kind ~= 'other') or v.gone) and v.has(row) then
+    -- a row gone has only what it was, a file not TypeScript and a test only their lines
+    if row and ((row.kind ~= 'gone' and row.kind ~= 'other' and row.kind ~= 'test') or v.gone) and v.has(row) then
       out[#out + 1] = v
     end
   end

@@ -514,6 +514,20 @@ seam in its worktree, and pick its start with `f`. Then:
   to be read again; ticks go after 90 days. `n` goes down the pane, then on
   to the next file not read. On a long range the list is worked out in
   pieces of 60 ms, the bar saying how far it is.
+- **The Tests tab** (a trial, 2026-12-22) says what tests a function: the
+  tests by their titles that call it, or that call a helper of their own file
+  that does; in one line, how many are only set up with it by a helper of
+  another file; then those that reach it through other functions, under the
+  function they call. On a file the same for each of its functions, the ones
+  no test reaches first; on a test file, its tests and what each calls. It is
+  by name, off the index: that a test calls it, not that it checks it, and a
+  browser test that clicks through a page names nothing. The filter does not
+  hide tests here. With the diff on it is the tests that changed, each with
+  its own diff and why to look at it: gone, skipped, fewer checks than it
+  had. A test is paired with what it was by its titles, else its body, in its
+  own file, then across the range's files, so one that moved is not gone.
+  Of a function, a changed test counts when it calls it or calls its caller;
+  one further off is not about it.
 - **`]c` and `[c`** go to the next and previous change: in the tree, the
   next changed row; in the pane and on the code screen, the next change in
   the diff shown. Your gitsigns keys.
@@ -1498,6 +1512,9 @@ lua/seam/
   changes.lua       what changed in the range, from git: the files, each end's lines, each declaration new, gone, signature or body changed, where a name was used at from; an answer stands until the next is whole, and a gate can hold that one until what it is drawn with is ready
   diff.lua          two versions of some lines compared: the hunks, the words changed, laid out with removed lines where they were and unchanged runs folded
   signs.lua         the range's signs on the tree's rows, the rows gone kept struck through, gc and ]c [c
+  tested.lua        what tests what: a test file's tests by title, in any version; those that reach a function; those the range changed, paired with what they were
+  bare.lua          a version's code without its comments: whether a change is only to what is said
+  views/tests.lua   the Tests view, on a function, a file and a test file; with the diff, the tests changed
   reading.lua       the reading list: the changed files in parts and in order, what is only comments, the ticks of what is read
   refs.lua          the refs a range can start from and the picker over them, f x in the filter
   warm.lua          the range's changes worked out ahead while you are idle: the first changed files parsed and diffed, a few at a time
@@ -1525,6 +1542,7 @@ tests/
   types.lua         hovers parsed, flows built, signatures fitted, on a model written by hand
   typesview.lua     a function's line, the names that are types, the types opened in place laid out
   changes.lua       what changed: declarations compared, signature and body, files new and gone, uses at from, the hunks, the words, the layout folded
+  tested.lua        what tests what, on a small repo written here and indexed: straight, by helpers, through others, through an object of modules; the tests changed; the list's column; the view
   reading.lua       the reading list on a small repo written here: its parts, its order, its rows, the ticks across sessions and once a file changes
   map.lua           the Map's layouts on graphs written by hand: the facts, both ways, the flow, which groups close to fit
   uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the filter hides, the head

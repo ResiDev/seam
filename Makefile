@@ -20,6 +20,7 @@ spec:
 	nvim --headless --clean -l tests/names.lua
 	nvim --headless --clean -l tests/changes.lua
 	nvim --headless --clean -l tests/reading.lua
+	nvim --headless --clean -l tests/tested.lua
 	nvim --headless --clean -l tests/map.lua
 	nvim --headless --clean -l tests/uses.lua
 	nvim --headless --clean -l tests/review.lua

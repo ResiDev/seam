@@ -122,6 +122,8 @@ function M.count(m, x)
   local C = changes.get()
   if not C then
     return nil
+  elseif x.kind == 'test' then
+    return x.change.note or x.change.state
   elseif x.kind == 'dir' then
     return plural(#files_under(m, C, outline.full(x.item)), 'file') .. ' changed'
   end
@@ -420,6 +422,9 @@ function M.draw(out, x, m, display, ctx)
     return
   end
   local fold = display ~= 'whole file'
+  if x.kind == 'test' then
+    return require('seam.views.tests').diff(out, C, x.change, fold)
+  end
   if x.kind == 'dir' then
     -- every changed file under it, each whole: nothing is left out or put behind a key. The
     -- ones past what `ctx.want` rows hold are the rest, drawn as they are come to (seam.tail)

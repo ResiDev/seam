@@ -90,7 +90,7 @@ function M.chunks(G, m, x)
     return x.item and G.bydir[outline.full(x.item)]
   elseif x.kind == 'file' or x.kind == 'other' then
     return G.byfile[x.path]
-  elseif x.kind == 'type' then
+  elseif x.kind == 'type' or (x.kind == 'test' and x.line) then
     return over(G.byfile[x.path], x.line, x.end_line)
   elseif x.kind == 'fn' then
     local id = x.id

@@ -65,7 +65,7 @@ function M.name(m, x)
     return shape(m.graph.nodes[x.id])
   elseif x.kind == 'file' or x.kind == 'other' then
     return x.path:match '[^/]+$'
-  elseif x.kind == 'type' then
+  elseif x.kind == 'type' or x.kind == 'test' then
     return x.name
   elseif x.kind == 'name' then
     return (x.n.object and (x.n.object .. '.') or '') .. x.n.name
@@ -192,7 +192,14 @@ function M.titles(o)
     local hid = reading.hidden()
     local said = (changes.get() and ('%d of %d read'):format(n, all) or 'to read') .. (hid > 0 and (', %d hidden'):format(hid) or '')
     local tb, tw = arrange.strip('tree', true)
-    return tb .. '%#SeamBold#   ' .. said .. '%#SeamLabel#' .. string.rep(' ', ends(o) - tw - 3 - #said - #'used by') .. 'used by'
+    return tb
+      .. '%#SeamBold#   '
+      .. said
+      .. '%#SeamLabel#'
+      .. string.rep(' ', ends(o) - tw - 3 - #said - #'used by')
+      .. 'used by'
+      .. string.rep(' ', 12 - #'tests')
+      .. 'tests'
   end
   local USED_END, CALLS_END = ends(o)
   local function hl(which)
@@ -216,6 +223,9 @@ local function tree_row(m, x)
     return row { at = { path = node.path, line = math.max(1, node.line), name = node.name } }
   elseif x.kind == 'type' then
     return row { at = { path = x.path, line = x.line, name = x.name } }
+  end
+  if x.kind == 'test' then
+    return row { at = { path = x.path, line = x.line or 1 } }
   end
   return row { kind = x.kind == 'other' and 'file' or x.kind, path = x.path }
 end
@@ -311,7 +321,13 @@ function M.rows(buf, m, o, rows)
       end
     end
     if file then
-      local w = math.min(#file + 2, math.max(12, room - api.nvim_strwidth(M.name(m, x))))
+      local left = room - api.nvim_strwidth(M.name(m, x))
+      -- in the reading list the name first: its folder has what that leaves, and nothing of too little
+      left = read_list and x.depth == 0 and left - 2 or math.max(12, left)
+      local w = math.min(#file + 2, left)
+      if w < 8 then
+        w, file = 0, nil
+      end
       room = room - w
     end
     if x.kind == 'fn' then
@@ -323,7 +339,13 @@ function M.rows(buf, m, o, rows)
       end
       fn_name(r, node, room, under, x.seen)
     elseif x.kind == 'gone' then
+      if x.can_open and not x.open then
+        r:add('▸ ', 'SeamText')
+        room = room - 2
+      end
       r:add(trunc(M.name(m, x), room), 'SeamGone')
+    elseif x.kind == 'test' then
+      r:add(trunc(x.name, room), x.line and 'SeamText' or 'SeamGone')
     elseif x.kind == 'type' then
       code.add_name(r, x.path, x.line, x.name, 'SeamType', room)
     else
@@ -366,6 +388,10 @@ function M.rows(buf, m, o, rows)
       if x.calls then
         r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), calls_hl)
       end
+    end
+    if read_list and x.tests then
+      local t = x.tests
+      r:to(CALLS_END - #t.text):add(t.text, t.gone and 'SeamSignDelete' or t.look and 'SeamSignChange' or 'SeamLabel')
     end
     if ticked then
       r.h[#r.h + 1] = { 0, r.b, 'SeamDim', 335 }
@@ -477,6 +503,10 @@ function M.pane_head(buf, m, o, x, sv)
     elseif WORDS[o.order] and x.used then
       h:add(o.order == 'used' and ('   used by ' .. x.used) or ('   built from ' .. x.calls), 'SeamLabel')
     end
+  elseif x and x.kind == 'test' then
+    h:add(trunc(x.name, math.max(30, vim.o.columns - M.width(o) - #x.path - 40)), 'SeamBold'):add('   test in ', 'SeamLabel')
+    draw.path(h, x.path, x.line)
+    h:add(count and ('   ' .. count) or '', 'SeamLabel')
   elseif x and x.kind == 'other' then
     h:add(M.name(m, x), 'SeamBold'):add('   file in ', 'SeamLabel')
     draw.path(h, x.path:match '^(.*/)' or '')
