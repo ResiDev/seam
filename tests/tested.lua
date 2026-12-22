@@ -43,7 +43,10 @@ export function sum(a: number, b: number) {
   return a + b;
 }
 export function total(xs: number[]) {
-  return xs.reduce(sum, 0);
+  return start(xs).reduce(sum, 0);
+}
+function start(xs: number[]) {
+  return xs;
 }
 /** Not tested. */
 export function lonely() {
@@ -200,7 +203,7 @@ eq(
   vim.tbl_map(function(n)
     return n.name
   end, tested.subjects(m, 'src/sum.ts')),
-  { 'sum', 'total', 'lonely' },
+  { 'sum', 'total', 'start', 'lonely' },
   'what a file has to be tested: no constant'
 )
 
@@ -215,6 +218,7 @@ local function swap(a, b)
 end
 swap('    expect(sum(2, 2)).toBe(4);\n', '')
 swap("it('adds one by a helper'", "it.skip('adds one by a helper'")
+swap('expect(board()).toBe(3)', 'expect(board()).toBe(1 + 2)')
 swap("it('is set up by nothing', () => {\n      expect(1)", "it('is set up by nobody', () => {\n      expect(1)")
 swap("it('has a row'", "it('has a new row', () => {\n  expect(1).toBe(1);\n});\nit('has a row'")
 text = text:sub(1, text:find("test('is going away", 1, true) - 1)
@@ -253,6 +257,7 @@ eq(said(tested.changed_in(C, T)), {
   'gone is going away with a long enough body to be known by: gone',
   'changed adds one by a helper: skipped',
   'changed adds two: fewer checks',
+  "changed takes the board's rows",
   'new is set up by nobody',
   'new has a new row',
 }, 'what a test file lost first; one with a short body under another title is not guessed at')
@@ -261,8 +266,13 @@ eq({ tested.changed(C)['src/more.test.ts'][1].moved }, { T }, 'and is known from
 eq(said(tested.changed_of(m, C, id('src/sum.ts', 'sum'))), {
   'changed adds two: fewer checks',
   'changed adds one by a helper: skipped',
-}, 'of a function, those that call it')
-eq(said(tested.changed_of(m, C, id('src/sum.ts', 'total'))), { 'gone is going away with a long enough body to be known by: gone' }, 'and one that did, gone')
+}, 'of a function, those that call it, and with one of them not those that call its caller')
+eq(
+  said(tested.changed_of(m, C, id('src/sum.ts', 'total'))),
+  { "changed takes the board's rows", 'gone is going away with a long enough body to be known by: gone' },
+  'and one that did, gone'
+)
+eq(said(tested.changed_of(m, C, id('src/sum.ts', 'start'))), { "changed takes the board's rows" }, 'where none calls it, those that call its caller')
 eq(tested.say(m, C, 'src/sum.ts'), { of = 1, none = 0, changed = 2, new = 0 }, 'of a file, the functions whose code changed: not the one whose comment did')
 eq(tested.say(m, C, 'convex/decks/queries.ts'), { of = 1, none = 1, changed = 0, new = 0 }, 'one changed that no test reaches')
 
@@ -303,6 +313,7 @@ eq(opened, {
   'test is going away with a long enough body to be known by gone',
   'test adds one by a helper skipped',
   'test adds two fewer checks',
+  "test takes the board's rows -",
   'test is set up by nobody -',
   'test has a new row -',
 }, 'opened: each function changed and how it is tested, each test changed and what became of it')
@@ -344,7 +355,7 @@ eq(
 d = drawn({ kind = 'file', path = 'convex/decks/queries.ts' }, 'changed')
 eq({ d[1], d[2] }, { ' changed, and no test reaches', '  other' }, 'of a file, first the code changed that no test reaches')
 d = drawn({ kind = 'file', path = T }, 'changed')
-eq(d[1], ' 2 tests gone, 2 changed, 2 new   8 tests in the file now', 'of a test file, what became of its tests')
+eq(d[1], ' 2 tests gone, 3 changed, 2 new   8 tests in the file now', 'of a test file, what became of its tests')
 
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')

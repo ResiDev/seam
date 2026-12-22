@@ -119,7 +119,8 @@ local function word(t)
   elseif t.none > 0 then
     return { text = t.none == t.of and 'none' or 'none for ' .. t.none, look = true }
   elseif t.changed > 0 then
-    return { text = t.changed .. (t.new == t.changed and ' new' or ' changed') }
+    -- what every test is set up with counts them all: how many says nothing past this
+    return { text = (t.changed > 99 and '99+' or t.changed) .. (t.new == t.changed and ' new' or ' changed') }
   end
   return { text = 'same' }
 end

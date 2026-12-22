@@ -540,8 +540,8 @@ seam in its worktree, and pick its start with `f`. Then:
   its own diff and why to look at it: gone, skipped, fewer checks than it
   had. A test is paired with what it was by its titles, else its body, in its
   own file, then across the range's files, so one that moved is not gone.
-  Of a function, a changed test counts when it calls it or calls its caller;
-  one further off is not about it.
+  Of a function, a changed test counts when it calls it, and where none does,
+  when it calls its caller; one further off is not about it.
 - **`]c` and `[c`** go to the next and previous change: in the tree, the
   next changed row; in the pane and on the code screen, the next change in
   the diff shown. Your gitsigns keys.
