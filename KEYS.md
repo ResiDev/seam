@@ -59,6 +59,9 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `j` `k` | move; the pane follows the row |
 | `l` | open the row: a folder, a file's functions, a function's calls; on an open row, its first row |
 | `h` | close an open row; on a closed one, the row it hangs from |
+| `-` `+` | fold the whole tree a layer at a time. `-` closes the innermost layer with anything open: the calls open under functions, then every file, then every folder with no open folder in it, then the folders those are in, up to the top. `+` (or `=`) opens the outermost: every folder shown closed, one level a press, then, once none is, every file. The row under the cursor stays where it is in the window; when it is folded away, the cursor goes to what it was in. A function's calls have no end, so only `l` opens them. `zm` and `zr` are the same two keys |
+| `zM` `zR` | every folder and file closed, or open. With `gc` on, those that changed |
+| `zC` `zO` | the same for the row alone: it and every folder and file under it |
 | `f` `t` `v` | what a file lists: its functions, its types, its values, each on or off for the session; functions alone at first. A type is in the code's type colour and does not open, a value is plain and opens to what it calls, as a function does. The bar over the tree lights the keys that are on, `f t v  e  #`, each in the colour its names have in code; anything but functions alone, the status line's left says what is on, `types · values` |
 | `e` | a file's exports only, whichever of `f` `t` `v` are on, or all it declares again; a function's calls stay all of them. The status line's left ends `exports only` |
 | `s` | the order: by folder, most used first, built from most first. The sorted orders are one list, no folders or files: every function, type and value the files list, as `f` `t` `v` `e` have them, the most used, or the one built from most, first, the tree's order between equals; each name with its file after it, dim, and its two counts, used by and built from, the one it sorts by lit; the tree wider while it shows. A function's used by is the functions and values calling it, its built from those it calls, each once; a value's used by the functions and values naming it, its built from what it calls; a type's used by the functions, values and types naming it, its built from blank; tests and a file's top don't count, and the filter is kept. A function or value opens to its calls, sorted the same way. The cursor stays on its row; from a file, on the file's first name in the list, from a folder on the list's first; back in the tree, a name's file is opened |
@@ -89,7 +92,7 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `go` | only the lit goal's rows and the folders over them, and back; with none lit, the first goal. The status line starts `only goal 2` |
 | `<Esc>` | no goal lit, every row as it was |
 | `<CR>` | on a row a chunk of the review touches: the review on that chunk, in its section's list (A review), the lit goal's chunk when the row has several. On any other row, nothing |
-| `?` | every key on the screen in a float, grouped: this row, the pane, the tree, the review on the tree, seam; `?` or `<Esc>` close it |
+| `?` | every key on the screen in a float, grouped: this row, folding, the pane, the tree, the review on the tree, seam; `?` or `<Esc>` close it |
 | `q` | close seam |
 
 ## The pane

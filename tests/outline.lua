@@ -502,6 +502,72 @@ outline.carry(oc, same, m)
 eq(oc.cursor, 'f:pa/src/a.ts\n' .. A1 .. '\n' .. A2b, "the cursor's row carried: each id in its key as the new index has it")
 eq(oc.open, { ['d:pa'] = true, ['f:pa/src/a.ts'] = true, ['f:pa/src/a.ts\n' .. A2b] = true }, 'the rows open carried, one of a function now gone let go')
 
+-- a layer at a time, everywhere: - the innermost open, + the outermost closed
+do
+  local fo = outline.new()
+  local a1k, subk = k('f:pa/src/a.ts', A1), 'd:pa/src/sub'
+  local function press(key, at)
+    local r = outline.rows(m, fo)
+    return outline.fold(m, fo, r, at and select(2, row(r, at)) or 1, key)
+  end
+  local function open()
+    local out = {}
+    for _, r in ipairs(outline.rows(m, fo)) do
+      if r.open then
+        out[#out + 1] = r.key
+      end
+    end
+    return out
+  end
+  eq({ press '+', open() }, { 'redraw', { 'd:pa', subk, 'd:pb' } }, '+: every folder shown opens')
+  local files = { 'd:pa', subk, 'f:pa/src/sub/d.ts', 'f:pa/src/a.ts', 'f:pa/src/b.ts', 'd:pb', 'f:pb/c.ts' }
+  eq({ press '+', open() }, { 'redraw', files }, '+ with no folder closed: every file that has something to list')
+  eq(press '+', nil, '+ with all of it open: nothing, not the calls')
+  fo.open[a1k] = true
+  eq({ press('-', k(a1k, B1)), open(), fo.cursor }, { 'redraw', files, a1k }, '-: first the calls open under functions, the cursor on the function')
+  eq({ press('-', a1k), open(), fo.cursor }, { 'redraw', { 'd:pa', subk, 'd:pb' }, 'f:pa/src/a.ts' }, '-: then every file, the cursor on the one it was in')
+  eq({ press '-', open() }, { 'redraw', { 'd:pa' } }, '-: then the folders with no open folder in them')
+  eq({ press('-', subk), open(), fo.cursor }, { 'redraw', {}, 'd:pa' }, '-: then those they are in')
+  eq(press '-', nil, '- with all of it closed: nothing')
+  press '+'
+  eq(open(), { 'd:pa', 'd:pb' }, '+ again: the top folders')
+
+  eq({ press 'zR', open() }, { 'redraw', files }, 'zR: all of it at once')
+  eq({ press('zC', 'd:pa'), open() }, { 'redraw', { 'd:pb', 'f:pb/c.ts' } }, "zC: the row's folder and all under it")
+  fo.open['d:pa'] = true
+  eq(open(), { 'd:pa', 'd:pb', 'f:pb/c.ts' }, 'what is under it is closed too')
+  eq({ press('zO', subk), open() }, { 'redraw', { 'd:pa', subk, 'f:pa/src/sub/d.ts', 'd:pb', 'f:pb/c.ts' } }, 'zO: the row and all under it, no more')
+  eq({ press 'zM', open() }, { 'redraw', {} }, 'zM: everything closed')
+
+  -- a file open in a folder closed over it is closed with the files
+  fo.open = { ['f:pa/src/sub/d.ts'] = true, ['f:pa/src/a.ts'] = true }
+  press '-'
+  press '+'
+  eq(open(), { 'd:pa', subk, 'd:pb' }, 'a file open out of sight closes with the rest')
+
+  -- only what changed shown: only that opens
+  fo = outline.new()
+  fo.opened = function(it)
+    return it.path == 'pa' or it.path == 'pa/src/a.ts'
+  end
+  press 'zM'
+  press 'zR'
+  eq(open(), { 'd:pa', 'f:pa/src/a.ts' }, 'with gc, zR opens what changed')
+
+  -- the row of something gone stays the cursor's while its file is open
+  fo = outline.new()
+  local r = outline.rows(m, fo)
+  table.insert(r, 4, { key = 'f:pa/src/a.ts\n-old', kind = 'gone', depth = 2 })
+  fo.cursor = r[4].key
+  fo.open['f:pa/src/a.ts'] = true
+  outline.fold(m, fo, r, 4, '+')
+  eq(fo.cursor, r[4].key, 'a row gone keeps the cursor while it is shown')
+  outline.fold(m, fo, r, 4, 'zM')
+  eq(fo.cursor, 'd:pa', 'and gives it to the nearest above that is')
+  fo.order = 'used'
+  eq(press '+', nil, 'a sorted list has no folders to open')
+end
+
 -- files written since the index was started
 do
   local dir = vim.fn.tempname()

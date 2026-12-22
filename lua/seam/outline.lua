@@ -658,6 +658,124 @@ function M.reveal(m, o, target)
   return true
 end
 
+-- the innermost layer with anything open: the calls open under functions,
+-- else the files open, else the open folders with no open folder in them
+local function innermost(rows)
+  local calls, files_, dirs = {}, {}, {}
+  -- the last open folder, no open one under it so far
+  local lone
+  for _, r in ipairs(rows) do
+    if r.kind == 'dir' and lone and r.depth <= lone.depth then
+      dirs[#dirs + 1], lone = lone, nil
+    end
+    if r.open then
+      if r.kind == 'dir' then
+        lone = r
+      else
+        local t = r.kind == 'file' and files_ or calls
+        t[#t + 1] = r
+      end
+    end
+  end
+  dirs[#dirs + 1] = lone
+  return #calls > 0 and calls or #files_ > 0 and files_ or dirs
+end
+
+-- the outermost layer with anything closed: the folders closed, else, with
+-- every folder open, the files
+local function outermost(rows)
+  local files_, dirs = {}, {}
+  for _, r in ipairs(rows) do
+    if r.can_open and not r.open and (r.kind == 'dir' or r.kind == 'file') then
+      local t = r.kind == 'dir' and dirs or files_
+      t[#t + 1] = r
+    end
+  end
+  return #dirs > 0 and dirs or files_
+end
+
+--- What the folding keys do, the cursor on row `i` of `rows`, those shown.
+--- A layer at a time over the whole tree, each press one that shows: `-`
+--- closes the innermost, the calls open under functions, then every file,
+--- then the folders with no open folder in them, then the ones those are
+--- in, up to the top; `+` opens the outermost, every folder shown closed,
+--- then, once no folder is, every file. All at once: `zM` closes every
+--- folder and file, `zR` opens them; `zC` `zO` the same for the row alone
+--- and what is under it. No key here opens a function's calls, which have
+--- no end: `l` does. The cursor stays on its row, or goes to the nearest
+--- above it still shown. Nil when there was nothing to do.
+---@param m table
+---@param o seam.Outline
+---@param rows seam.ORow[]
+---@param i integer
+---@param k '-'|'+'|'zM'|'zR'|'zC'|'zO'
+---@return 'redraw'|nil
+function M.fold(m, o, rows, i, k)
+  local row = rows[i]
+  if not row then
+    return nil
+  end
+  if k == '-' or k == '+' then
+    local layer = k == '-' and innermost(rows) or o.order == 'tree' and outermost(rows) or {}
+    if #layer == 0 then
+      return nil
+    end
+    for _, r in ipairs(layer) do
+      o.open[r.key] = k == '+'
+    end
+    if k == '-' and layer[1].kind == 'file' then
+      -- and those open in folders closed over them, which `+` would else show again
+      for key, open in pairs(o.open) do
+        if open and key:match '^f:[^\n]*$' then
+          o.open[key] = false
+        end
+      end
+    end
+  else
+    local to = k == 'zR' or k == 'zO'
+    local under = (k == 'zC' or k == 'zO') and row
+    -- with only what changed shown, only that is opened
+    local function takes(it)
+      if under then
+        local full = under.kind == 'dir' and M.full(under.item) or under.path
+        if it.path ~= under.path and it.path:sub(1, #full + 1) ~= full .. '/' then
+          return false
+        end
+      end
+      return not to or not o.opened or o.opened(it) == true
+    end
+    if o.order == 'tree' and not (under and under.kind ~= 'dir' and under.kind ~= 'file') then
+      for _, it in ipairs(walk(m)) do
+        if takes(it) then
+          o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
+        end
+      end
+    end
+    if not to then
+      for _, r in ipairs(rows) do
+        if r.kind == 'fn' and r.open and (not under or r.key:sub(1, #under.key) == under.key) then
+          o.open[r.key] = false
+        end
+      end
+    end
+  end
+  local shown = {}
+  for _, r in ipairs(M.rows(m, o)) do
+    shown[r.key] = r
+  end
+  local j = i
+  while j do
+    local r, over = rows[j], M.parent(rows, j)
+    -- a row gone is none of the outline's: it is there while what it hangs from is open
+    if shown[r.key] or (r.kind == 'gone' and (not over or (shown[rows[over].key] or {}).open)) then
+      break
+    end
+    j = over
+  end
+  o.cursor = j and rows[j].key or o.cursor
+  return 'redraw'
+end
+
 --- What a key does to the outline, the cursor on row `i` of `rows`: `l`
 --- opens the row, or goes into it when open; `h` closes it, or goes to the
 --- row it hangs from; `s` the next order, the cursor on its row there,

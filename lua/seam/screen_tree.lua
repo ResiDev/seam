@@ -129,9 +129,11 @@ local function cursor_to(key)
   moved()
 end
 
---- The rows again, the cursor on the row it was on; `keep` the scroll too.
+--- The rows again, the cursor on the row it was on; `keep` the scroll too,
+--- or with `at` that row as many lines down the window.
 ---@param keep? boolean
-function M.redraw(keep)
+---@param at? integer
+function M.redraw(keep, at)
   if not valid() then
     return
   end
@@ -159,6 +161,10 @@ function M.redraw(keep)
   -- from the top while the row is in the first screen, else a third down
   local h = api.nvim_win_get_height(w)
   local top = keep and o.top or (i <= math.floor(h * 2 / 3) and 1 or i - math.floor(h / 3))
+  if at then
+    -- no further down than the last rows need
+    top = math.max(1, math.min(i - at, #st.orows - h + 1))
+  end
   api.nvim_win_call(w, function()
     vim.fn.winrestview { topline = top, lnum = i, col = 0 }
   end)
@@ -241,6 +247,26 @@ local function press(k)
       M.redraw(k ~= 's')
     elseif a == 'move' then
       cursor_to(st.outline.cursor)
+    end
+  end
+end
+
+-- the layers folded and opened: the row under the cursor stays where it is in the window
+local function fold(k)
+  return function()
+    local _, i = M.at()
+    if not i then
+      return
+    end
+    local at = i - api.nvim_win_call(st.owin.tree, function()
+      return vim.fn.line 'w0'
+    end)
+    if outline.fold(index.model(), st.outline, st.orows, i, k) then
+      M.redraw(false, at)
+    elseif k == '+' and st.outline.order == 'tree' then
+      vim.notify('seam: every folder and file is open, l opens what a function calls', vim.log.levels.INFO)
+    elseif k == '-' then
+      vim.notify('seam: everything is closed', vim.log.levels.INFO)
     end
   end
 end
@@ -554,6 +580,15 @@ function M.all_keys()
       },
     },
     {
+      'Fold the tree',
+      {
+        { '-', 'close a layer everywhere: the files, then the folders, then the folders those are in' },
+        { '+ =', 'open a layer everywhere: the folders, one level each press, then the files' },
+        { 'zM zR', 'close every folder and file, or open them all' },
+        { 'zC zO', 'the same for this row and all that is under it' },
+      },
+    },
+    {
       'The pane',
       {
         { '<Tab>', 'the next tab: Code, Types, Map' },
@@ -661,6 +696,9 @@ function M.status()
     if x.kind == 'fn' or x.kind == 'type' or x.kind == 'file' then
       row[#row + 1] = 'J'
     end
+    if st.outline.order == 'tree' then
+      row[#row + 1] = { '- +', 'fold' }
+    end
   end
   local seam = { 's', '/', 'F', 'q' }
   -- the change keys take the room of the ones every tree has, still in ?
@@ -709,6 +747,9 @@ local function tree_keys(buf)
   S().goto_keys(buf)
   for _, k in ipairs { 'l', 'h', 's', '#', 'f', 't', 'v', 'e' } do
     vim.keymap.set('n', k, press(k), o(buf))
+  end
+  for _, k in ipairs { { '-', '-' }, { '+', '+' }, { '=', '+' }, { 'zm', '-' }, { 'zr', '+' }, { 'zM', 'zM' }, { 'zR', 'zR' }, { 'zC', 'zC' }, { 'zO', 'zO' } } do
+    vim.keymap.set('n', k[1], fold(k[2]), o(buf))
   end
   for _, k in ipairs { '<C-d>', '<C-u>', '<C-e>', '<C-y>' } do
     vim.keymap.set('n', k, pane.scroll(k), o(buf))

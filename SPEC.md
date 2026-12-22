@@ -521,6 +521,13 @@ seam in its worktree, and pick its start with `f`. Then:
   (`design/mocks/changed-signs.png`); and the whole file
   (`design/mocks/changed-whole.png`). codediff has no folding (its roadmap lists
   it), so the folds are seam's.
+- **The tree folds a layer at a time,** everywhere at once: `-` closes the
+  innermost layer with anything open, the calls, then the files, then the
+  folders with no open folder in them, then the ones those are in; `+`
+  opens every closed folder shown, one level a press, then the files.
+  Every press shows, wherever the tree was, and the row under the cursor
+  keeps its line in the window. `zM` `zR` do it all at once, `zC` `zO` for
+  one row and all under it.
 - **On a function or type,** Code with the diff is its lines alone; on a
   file, the file; on a folder, its changed files one after another, all of them; on a
   row gone, its lines as they were, all removed, diff or not (a row gone
