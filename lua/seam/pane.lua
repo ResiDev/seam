@@ -635,7 +635,7 @@ function M.keys(buf)
     end
     local c, anchor, cur = inline.target_at(w.pane, st.obuf.pane, pane_file())
     if not c then
-      vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
+      inline.none 'no thread here to reply to (press c to start one)'
       return
     end
     inline.compose(w.pane, st.obuf.pane, { force_new = false, thread = c, anchor = anchor, anchor_row = cur })
@@ -658,9 +658,10 @@ function M.keys(buf)
       return
     end
     local c = inline.target_at(w.pane, st.obuf.pane, pane_file())
-    if c then
-      inline.resolve(c.id)
+    if not c then
+      return inline.none 'no thread on this line'
     end
+    inline.resolve(c.id)
   end, o(buf))
   vim.keymap.set('n', 't', function()
     local w = M.wins()
@@ -668,9 +669,10 @@ function M.keys(buf)
       return
     end
     local c = inline.target_at(w.pane, st.obuf.pane, pane_file())
-    if c then
-      inline.pick_label(c.id)
+    if not c then
+      return inline.none 'no thread on this line'
     end
+    inline.pick_label(c.id)
   end, o(buf))
   vim.keymap.set('n', 'za', function()
     local w = M.wins()

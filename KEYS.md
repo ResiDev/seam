@@ -129,7 +129,7 @@ Seam maps no key to go into the pane: Vim's own window keys do.
 | `J` `<CR>` | on a thread, it read full-screen in the review; `<Esc>` or `K` there comes back here |
 | `za` | with a review chosen, fold or open what is under the cursor: a thread, the thread on the line |
 | `zm` `zr` `zM` `zR` | with a review chosen: every thread folded a level more or less, to a mark at its line's end or all open, as in a review's pane |
-| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or starting a thread with `c`, show them again |
+| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or sending a thread started with `c`, show them again. While hidden no key acts on one, and the status line says `zT threads hidden` |
 | `]n` `[n` `zn` | with a review chosen: the next or previous line it says something of, what it says beside the code; its marks hidden or shown (Notes by the line numbers) |
 | `]t` `[t` | the next or previous thread in the pane, centred; at the last or the first, nothing |
 | `gr` | the reviews, as anywhere; `1` `2` `3` stay counts here |
@@ -174,7 +174,7 @@ The name under the cursor answers in the pane, or off a name the nearest on its 
 | `r` `e` `d` `a` `t` | on a thread or a line that has one: reply, edit or delete your own message, accept or reopen it, pick its label, as in a review. Seam's whether a review is chosen or not, so Vim's `e` and `t` do not move the cursor here |
 | `za` `<Tab>` | with a review chosen, on a thread or a line that has one: fold or open it; `<Tab>` anywhere else is the pane's, as above |
 | `zm` `zr` `zM` `zR` | with a review chosen: every thread folded a level more or less, to a mark at its line's end or all open, as in a review's pane |
-| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or starting a thread with `c`, show them again |
+| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or sending a thread started with `c`, show them again. While hidden no key acts on one, and the status line says `zT threads hidden` |
 | `]n` `[n` `zn` | with a review chosen: the next or previous line it says something of, what it says beside the code; its marks hidden or shown (Notes by the line numbers) |
 | `]t` `[t` | the next or previous thread in the code, centred; at the last or the first, nothing |
 | `gr` `1` `2` `3` `gh` | the reviews, and with one chosen the tabs, as anywhere, the cursor on the function or file the code is: `gh` and `1` its row in the tree, `2` the first chunk on its lines, else in its file, `3` the first thread in its file |
@@ -298,7 +298,7 @@ A chunk is its head, `▾`, the file and lines, its label and `+` `-`; with `s`,
 | `zC` `zO` | every chunk of the section folded, open |
 | `zm` `zr` | every thread folded a level more, a level less: all open; the accepted ones a line each; every one a line; every one a mark at its line's end, its move's shape and its number, `󱡯 #7` |
 | `zM` `zR` | every thread a mark; every thread open and the section's chunks open |
-| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or starting a thread with `c`, show them again |
+| `zT` | with a review chosen: every thread out of the code, no line under it and no mark left, the code alone; again, back as they were folded. It holds for the session, whichever review is chosen, on the code screen, in the pane and in a review's pane; the lists and the Threads tab still count and show them. `zm` `zr` `zM` `zR`, or sending a thread started with `c`, show them again. While hidden no key acts on one, and the status line says `zT threads hidden` |
 | `s` | the words over the group the cursor is in, shown or hidden again: the group's prose and each chunk's summary over its code (`design/mocks/review-quiet.png`, `review-quiet-told.png`). Hidden at first: a chunk or a file is its code with its notes marked, its head and its group's title saying `explained (s)` while there is more. On a group's own row of the list it is the other way: its words are what the row shows, first, and `s` hides them or shows them again. A thread's words are shown, being asked for |
 | `]n` `[n` | the next or previous note, its lines', beside them (Notes by the line numbers) |
 | `zn` | the notes' marks hidden, the code alone, or shown again; a chunk's head then counts them, `2 notes (zn)` |
@@ -359,10 +359,12 @@ In the review's pane, in the pane beside the tree and on the code screen, wherev
 | `c` in visual mode | a new thread on the lines of code selected, of one file |
 | `r` | reply to the thread under the cursor, or the open one on this line; none there, said |
 | `e` | edit your own message under the cursor, else your last in the thread, in place. The agent's cannot be |
-| `d` | delete it, its text kept in register `"`; the thread goes with its only message |
+| `d` | delete it, its text kept in register `"`; the thread goes with its only message. From the thread's heading, your last message only when it is drawn there; else it says so |
 | `a` | accept the thread, or open it again |
 | `t` | its label, in a float: `b` bug, `f` flaw, `d` decision, `q` question, `e` explanation, `s` suggestion, `n` note, or `j` `k` and `<CR>`; `<Esc>` leaves it as it was. Wherever a thread is named its label is a shape and the word, in the label's colour: thread.nvim's shapes for the same kinds, a note its comment's, from a Nerd Font, or plain ones (`ж` `≠` `⚖` `?` `¶` `✦` `❝`) with `vim.g.have_nerd_font = false` |
 | `n` | on the review's screen, a new general thread: Threads, the composer at the top of its pane |
+
+A thread follows its code: its file edited above it, it is drawn on the line its code is on now. Its code gone, or written in several places with nothing to say which, it stays on the line it had and its heading says `the code it was on has changed`.
 
 The composer is a window under the line, in insert mode, its text markdown, growing to twelve lines as you type; over it the label, `you` and the place, under it its keys.
 

@@ -1606,6 +1606,12 @@ read is the exception: a step may be the part of it from one quoted line to
 another, which its pane says, and `W` shows the rest. What the step's lines
 lost is in its Diff, `<Tab>`.
 
+A thread's lines are found the same way: by what the first and the last
+of them read, `from` and `to`, when they are no longer where the thread
+says. Only a place that can be told for sure moves it; the same line
+twice, or none, leaves it where it was and its heading says the code has
+changed. The review's file keeps the lines as they were written.
+
 The words said of a step's lines are in the margin, level with the line
 (`review/margin.lua`), the one place that departs from the marks below: the
 code still reads straight down with nothing among its lines, and the words
@@ -1696,7 +1702,7 @@ lua/seam/
   review/draw.lua     what turns a review's data into rows: wrapped text, markdown with its fenced blocks, prose with its backticked references, the threads spliced into code and the notes marked on it, the colours of each
   review/lists.lua    the rows of the review's left column: the Changes tab (each goal over its groups, a group's title over its files or chunks), the Threads tab and a section's groups and chunks, and by line the item a row stands for
   review/story.lua    how something happens: the pane of a section told by its data and steps, of one shape filled in, of one step with its code
-  review/where.lua    where a declaration, a quoted line or a name is in a file as it is on disk now
+  review/where.lua    where a declaration, a quoted line, a name or a thread's lines are in a file as it is on disk now
   review/margin.lua   what is said of a step's lines, written right of the code, level with them
   review/tabs.lua     the two arrangements a review adds to the left column, Changes and Threads: what the cursor is on in either as a place, and each shown on its best row for one
   review/screen.lua   the review's screen: its buffers and windows, what is drawn in them for where the review is (its level, tab, section, thread), the cursor moved in them

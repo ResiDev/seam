@@ -788,6 +788,75 @@ do
   rdoc.reset_cache()
 end
 
+-- a thread follows the code it was started on: its file edited above it, its lines grown, the code
+-- gone; and the review's file keeps the lines as they were written
+do
+  local at = dir .. '/src/follow.ts'
+  vim.fn.mkdir(dir .. '/src', 'p')
+  local n = 0
+  local function code_is(lines)
+    n = n + 1
+    vim.fn.writefile(lines, at)
+    -- a second write within the clock's step is a change too
+    vim.uv.fs_utime(at, 1000 + n, 1000 + n)
+  end
+  code_is { 'import a', 'export function save() {', '  return null;', '}', 'const x = 1' }
+  local function thread(id, s, e, from, to)
+    return {
+      id = id,
+      status = 'open',
+      label = 'note',
+      file = 'src/follow.ts',
+      lines = { s, e },
+      from = from,
+      to = to,
+      messages = { { author = 'you', text = 'x' } },
+    }
+  end
+  write {
+    title = 'Follow',
+    sections = {},
+    threads = {
+      thread(1, 2, 4, 'export function save() {', '}'),
+      thread(2, 5, 5, 'const x = 1', 'const x = 1'),
+      thread(3, 3, 3, 'return null;', 'return null;'),
+    },
+  }
+  local doc = assert(rdoc.load(path))
+  local function places()
+    return vim.tbl_map(function(t)
+      return rdoc.adrift(t) and 'adrift' or { rdoc.thread_range(t) }
+    end, doc.threads)
+  end
+  eq(places(), { { 2, 4 }, { 5, 5 }, { 3, 3 } }, 'threads where they were written')
+  eq(rdoc.moved(doc), false, 'nothing changed: nothing to look up')
+
+  code_is { 'import a', 'import b', '', 'export function save() {', '  return null;', '}', 'const x = 1' }
+  eq(rdoc.moved(doc), true, "a thread's file changed on disk")
+  rdoc.anchor(doc)
+  eq(places(), { { 4, 6 }, { 7, 7 }, { 5, 5 } }, 'two lines above them: each two further down')
+  eq(#rdoc.threads_at_line(doc, 'src/follow.ts', 7), 1, 'the thread is on the line its code is on')
+  eq(#rdoc.threads_at_line(doc, 'src/follow.ts', 2), 0, 'and not on the one it was on')
+
+  code_is { 'export function save() {', '  log()', '  return null;', '}', 'function b() {', '  return null;', '}' }
+  rdoc.anchor(doc)
+  eq(places()[2], 'adrift', 'its code is gone: said, not guessed')
+  eq(places()[3], { 3, 3 }, 'a line there twice, one of them where it was: that one')
+  code_is { 'export function save() {', '  log()', '  more()', '  return null;', '}', 'function b() {', '  return null;', '}' }
+  rdoc.anchor(doc)
+  eq(places()[3], 'adrift', 'a line there twice, neither where it was: not guessed')
+  code_is { 'export function save() {', '  log()', '  more()', '}', 'const x = 1' }
+  rdoc.anchor(doc)
+  eq(places()[1], { 1, 4 }, 'the lines between its first and last grown: from the one to the other')
+
+  rdoc.reply_thread(doc, 1, 'more')
+  eq(on_disk().threads[1].lines, { 2, 4 }, 'the file keeps the lines as they were written')
+  local th = rdoc.add_thread(doc, { file = 'src/follow.ts', lines = { 5, 5 }, from = 'const x = 1' }, 'new')
+  code_is { '', 'export function save() {', '  log()', '  more()', '}', 'const x = 1' }
+  rdoc.anchor(doc)
+  eq({ rdoc.thread_range(th) }, { 6, 6 }, 'a thread started here follows its code too')
+end
+
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('review: %d checks, %d failures\n'):format(checks, #failures))
 os.exit(#failures == 0 and 0 or 1)

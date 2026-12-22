@@ -210,6 +210,48 @@ function M.line(root, path, text, s, e)
   return said
 end
 
+--- Where lines `s` to `e` are now, `from` and `to` what the first and the last of them read, blanks
+--- aside: where they were while they still read so, else the one other place the file has them,
+--- as many lines apart, or, the lines between them more or fewer now, the one place each is. Nil
+--- when they are nowhere, or in several places and nothing says which.
+---@param root string
+---@param path string
+---@param s integer
+---@param e integer
+---@param from string
+---@param to string
+---@return integer|nil s, integer|nil e
+function M.follow(root, path, s, e, from, to)
+  local F = read(root, path)
+  if not F then
+    return nil
+  end
+  F.trimmed = F.trimmed or vim.tbl_map(vim.trim, F.lines)
+  local T, n = F.trimmed, e - s
+  from, to = vim.trim(from), vim.trim(to)
+  if T[s] == from and T[e] == to then
+    return s, e
+  end
+  local whole, first, last = {}, {}, {}
+  for l = 1, #T do
+    if T[l] == from then
+      first[#first + 1] = l
+      if T[l + n] == to then
+        whole[#whole + 1] = l
+      end
+    end
+    if T[l] == to then
+      last[#last + 1] = l
+    end
+  end
+  if #whole == 1 then
+    return whole[1], whole[1] + n
+  end
+  if #whole == 0 and n > 0 and #first == 1 and #last == 1 and first[1] < last[1] then
+    return first[1], last[1]
+  end
+end
+
 --- The first line of code from `s` to `e` that uses the name `name`, a whole word.
 ---@param root string
 ---@param path string
