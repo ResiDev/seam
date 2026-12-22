@@ -206,12 +206,12 @@ end
 --- the middle of the centre's name (`centre.from`, its piece), else its end, a line on
 --- down to `bottom`'s heads. Past `height` rows the groups
 --- of both sides with the fewest names close to a line each
---- (seam.map.fold), never one in `open`; each opened by `left:` above or
---- `right:` below, then its key.
+--- (seam.map.fold), but as `open` and `all` have them; each opened by
+--- `left:` above or `right:` below, then its key.
 ---@param top seam.FlowGroup[]
 ---@param centre { segs: table[], from: integer|nil }
 ---@param bottom seam.FlowGroup[]
----@param o { width: integer, height: integer|nil, open: table<string, boolean>|nil }
+---@param o { width: integer, height: integer|nil, open: table<string, boolean>|nil, all: 'open'|'shut'|nil }
 ---@return table[]
 function M.draw(top, centre, bottom, o)
   local G = M.G
@@ -253,7 +253,7 @@ function M.draw(top, centre, bottom, o)
   if o.labels then
     fixed = fixed + (#top > 0 and 2 or 0) + (#bottom > 0 and 2 or 0)
   end
-  local shut = fold.closed(gs, (o.height or math.huge) - fixed, o.open or {})
+  local shut = fold.closed(gs, (o.height or math.huge) - fixed, o.open or {}, o.all)
   -- the columns as wide as the open groups need; narrower, they take no
   -- more rows than measured
   local function open_of(list)
@@ -276,10 +276,14 @@ function M.draw(top, centre, bottom, o)
         put_closed(cv, g, keys[g], x + 3, y)
         y = y + 1
       else
-        cv:seg((o.open or {})[keys[g]] and fold.head(g.head, keys[g]) or g.head, x + 3, y)
+        cv:seg(fold.head(g.head, keys[g]), x + 3, y)
         y = y + 1
         for _, it in ipairs(g.items) do
-          y = put_item(cv, it, ws_, x + 5, y, o.width)
+          local cols = {}
+          for i, c in ipairs(it.cols) do
+            cols[i] = fold.inside(c, keys[g])
+          end
+          y = put_item(cv, { cols = cols, tail = it.tail and fold.inside(it.tail, keys[g]), gap = it.gap }, ws_, x + 5, y, o.width)
         end
       end
     end

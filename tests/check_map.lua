@@ -1,6 +1,6 @@
 -- The Map, driven through its keys, from tests/check.lua: on a function,
 -- its file, its folder and a type, reached with gm, each of its displays on
--- <S-Tab>, the head listing them, no row cut, the pane unwrapped; T on the
+-- o, the head listing them, no row cut, the pane unwrapped; T on the
 -- folder display, each signature or names only; on the folder, its groups
 -- closed to fit a small room and l opening one.
 local api = vim.api
@@ -53,7 +53,7 @@ return function(t)
   local function tree_win()
     api.nvim_set_current_win(st.owin.tree)
   end
-  -- every display on <S-Tab> from the tree, back to the first
+  -- every display on o, <S-Tab> on a plain key, from the tree, back to the first
   local function displays(what)
     t.where('map displays ' .. what)
     tree_win()
@@ -91,10 +91,10 @@ return function(t)
       if not head:find(table.concat(ds, ' · '), 1, true) then
         fail(('%s %s: the head does not list the displays: %s'):format(what, d, head))
       end
-      key '<S-Tab>'
+      key 'o'
     end
     if shown() ~= first then
-      fail(what .. ': <S-Tab> did not come back to ' .. first)
+      fail(what .. ': o did not come back to ' .. first)
     end
   end
   -- a side taller than its room: its smallest groups closed to a line, ▸,
@@ -165,6 +165,11 @@ return function(t)
           end
           showed_type = true
         end
+        key 'za'
+        if closed() ~= n then
+          fail(('%s %s: za on the head of %s did not close it'):format(what, d, name))
+        end
+        key 'za'
         tree_win()
         key 'j'
         key 'k'
@@ -173,6 +178,37 @@ return function(t)
         end
       end
     end
+    foot.SHARE = share
+    -- in a room they fit: every group closed, and open again, whatever the display
+    local function heads()
+      local n = 0
+      for _, l in ipairs(lines()) do
+        n = n + (l:find('▸ ', 1, true) and 1 or 0)
+      end
+      return n
+    end
+    api.nvim_set_current_win(st.owin.pane)
+    key '-'
+    local shut = heads()
+    key 'zR'
+    if shut == 0 or heads() ~= 0 then
+      fail(('%s: - left %d groups closed, zR %d'):format(what, shut, heads()))
+    end
+    local most = table.concat(lines(), '\n')
+    key 's'
+    if not map_view.kept().by_name then
+      fail(what .. ': s did not put the groups A to Z')
+    end
+    key 's'
+    if table.concat(lines(), '\n') ~= most then
+      fail(what .. ': s again did not put the order back')
+    end
+    key '-'
+    key '+'
+    if map_view.kept().all ~= nil then
+      fail(what .. ': + after - did not open as many as fit')
+    end
+    tree_win()
     foot.SHARE = share
     st.view.display.Map = map_view.DISPLAYS[1]
     pane.redraw()

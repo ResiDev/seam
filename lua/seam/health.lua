@@ -72,7 +72,7 @@ local function keys()
   if m.lhs then
     health.info('<S-Tab> in normal mode outside seam: ' .. (m.desc or m.rhs or 'a Lua function') .. ' (seam’s own, on its buffers, wins over it)')
   end
-  health.info 'if <S-Tab> does nothing on seam: in insert mode press <C-v> then <S-Tab>; Neovim needs to see <S-Tab> (^[[Z), not <Tab>'
+  health.info 'if <S-Tab> does nothing on seam, o does the same. To see what the terminal sends: run `cat -v` in the shell outside Neovim and press <S-Tab>; ^[[Z is right, nothing or a blank is a terminal that keeps the key or sends a plain <Tab>'
 end
 
 local function server()

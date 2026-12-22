@@ -1,6 +1,8 @@
--- The Map's keys in the pane: l opens a group closed to fit, or shows a name
--- in the tree; h on the head of one l opened closes it again, else from a
--- type l showed back to the row; T each signature or names only, by folder; J the code screen on the name. What
+-- The Map's keys in the pane: l opens a closed group, or shows a name in
+-- the tree; h on the head of an open one closes it, else from a type l
+-- showed back to the row; za closes the group the cursor is in, or opens
+-- it; - closes them all, + opens them again, as many as fit and then the
+-- rest; s their order; T each signature or names only, by folder; J the code screen on the name. What
 -- is under the cursor, for them and the status line.
 local api = vim.api
 local data = require 'seam.map.data'
@@ -77,7 +79,7 @@ local function typed_display(_, d)
 end
 
 --- What each of the Map's keys would do where the pane's cursor is, nil where nothing.
----@return { l: string|nil, h: 'close'|'back'|nil, T: boolean, J: table|nil }
+---@return { l: string|nil, h: 'close'|'back'|nil, za: string|nil, T: boolean, J: table|nil }
 function M.acts()
   local x, d = shown()
   local out = { T = false }
@@ -97,6 +99,7 @@ function M.acts()
     out.l = 'show'
   end
   out.h = it.opened and 'close' or out.h
+  out.za = it.fold or it.opened or it.group
   if it.id and m.graph.nodes[it.id] and m.graph.nodes[it.id].kind ~= 'module' then
     out.J = { kind = 'fn', id = it.id }
   elseif it.kind == 'file' and it.path then
@@ -122,14 +125,14 @@ local function show_in_tree(it)
   end
 end
 
--- the pane's cursor on the piece standing for `field` = `key` after a
--- redraw, which moves a group when both ways centre on the row
-local function cursor_to(field, key)
+-- the pane's cursor on the head of the group `key`, open or closed, after
+-- a redraw, which moves a group when both ways centre on the row
+local function cursor_to(key)
   local w = require('seam.pane').wins()
   local buf = api.nvim_win_get_buf(w.pane)
   for l = 1, api.nvim_buf_line_count(buf) do
     for _, h in ipairs(draw.meta(buf, l).hits or {}) do
-      if h.item[field] == key then
+      if h.item.fold == key or h.item.opened == key then
         api.nvim_win_set_cursor(w.pane, { l, h.s })
         return
       end
@@ -137,7 +140,26 @@ local function cursor_to(field, key)
   end
 end
 
---- A Map key, `l` `h` `T` or `J`, where the pane's cursor is: true when it acted.
+-- every group closed; or open, as many as fit, and pressed again, or with
+-- `whole`, all of them: on every row, those opened and closed by hand
+-- forgotten
+---@param all 'open'|'shut'
+---@param whole boolean|nil
+local function fold_all(all, whole)
+  local kept = map_view.kept()
+  if all == 'open' and not whole and kept.all == 'shut' then
+    all = nil
+  end
+  kept.all, kept.rows = all, {}
+end
+
+local ALL = { ['-'] = { 'shut' }, zm = { 'shut' }, zM = { 'shut' }, ['+'] = { 'open' }, zr = { 'open' }, zR = { 'open', true } }
+
+--- The keys that act on the Map in the pane and are something else, or
+--- nothing, on its other views.
+M.OWN = { 'l', 'h', 'T', 'J', 's', 'za', '-', '+', 'zm', 'zr', 'zM', 'zR' }
+
+--- A Map key, one of `OWN`, where the pane's cursor is: true when it acted.
 ---@param k string
 ---@return boolean
 function M.key(k)
@@ -151,12 +173,28 @@ function M.key(k)
   if k == 'l' and a.l == 'open' then
     s.open[it.fold] = true
     require('seam.pane').redraw()
-    cursor_to('opened', it.fold)
+    cursor_to(it.fold)
     return true
   elseif k == 'h' and a.h == 'close' then
-    s.open[it.opened] = nil
+    s.open[it.opened] = false
     require('seam.pane').redraw()
-    cursor_to('fold', it.opened)
+    cursor_to(it.opened)
+    return true
+  elseif k == 'za' and a.za then
+    s.open[a.za] = it.fold ~= nil
+    require('seam.pane').redraw()
+    cursor_to(a.za)
+    return true
+  elseif ALL[k] or k == 's' then
+    if k == 's' then
+      map_view.kept().by_name = not map_view.kept().by_name
+    else
+      fold_all(unpack(ALL[k]))
+    end
+    require('seam.pane').redraw()
+    if a.za then
+      cursor_to(a.za)
+    end
     return true
   elseif k == 'h' and a.h == 'back' then
     local at = st.ptype.pane_at
@@ -194,6 +232,13 @@ function M.hints()
   if a.h then
     out[#out + 1] = { 'h', a.h }
   end
+  -- on a head h or l says it
+  if a.za and a.h ~= 'close' and a.l ~= 'open' then
+    out[#out + 1] = { 'za', 'fold' }
+  end
+  if shown() then
+    vim.list_extend(out, { { '- +', 'fold all' }, 's' })
+  end
   if a.T then
     out[#out + 1] = 'T'
   end
@@ -204,7 +249,7 @@ function M.hints()
 end
 
 --- What the status line adds after the view on the Map: ` · types` with
---- T on where it acts, and in the pane the name under the cursor.
+--- T on where it acts, ` · A–Z` in that order, and in the pane the name under the cursor.
 ---@param inside boolean the cursor is in the pane
 ---@return string
 function M.status(inside)
@@ -213,6 +258,7 @@ function M.status(inside)
     return ''
   end
   local out = (map_view.types_on() and typed_display(x, d)) and ' · types' or ''
+  out = out .. (map_view.kept().by_name and ' · A–Z' or '')
   local name = inside and M.under_name()
   return out .. (name and ('   › ' .. name) or '')
 end

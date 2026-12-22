@@ -1,8 +1,9 @@
 -- The Map's both ways display: what the row is built from on the left, who
 -- uses it on the right, the order of the tabs; each side gathered into
 -- folders, an empty row between them, their files, each file's names after
--- it, a line from each file into the row; a side taller than its room
--- with its smallest folders closed to a line each. A function's calls and
+-- it, a line from each file into the row, the files and the names A to Z; a
+-- side taller than its room with its smallest folders closed to a line
+-- each. A function's calls and
 -- callers, a folder's or a file's files across its edge with the names
 -- that cross, a type's makers and takers. Pure: the items come as pieces,
 -- the rows go out with what each name stands for in `meta.hits`.
@@ -30,19 +31,28 @@ end
 ---@field dir string|nil the folder's path, what its name stands for
 ---@field path string the file
 ---@field segs table[] the name's pieces `{ text, hl, hit }`
+---@field last boolean|nil after the names that are not, in its file: a test's
 
 ---@class seam.BothLine
 ---@field segs table[]
 ---@field join boolean a line from it into the row
 ---@field indent integer|nil columns before it
 
--- the items in folders, the most names first, the files in the order met
-local function group(items)
+-- a piece's text, all of a name's
+local function text(segs)
+  return table.concat(vim.tbl_map(function(s)
+    return s[1]
+  end, segs))
+end
+
+-- the items in folders, the most names first or `by_name` A to Z, the
+-- files in each and the names in each file A to Z, a test's after
+local function group(items, by_name)
   local out, at = {}, {}
   for _, it in ipairs(items) do
     local g = at[it.folder]
     if not g then
-      g = { title = it.folder, dir = it.dir, files = {}, fat = {}, n = 0, i = #out + 1 }
+      g = { title = it.folder, dir = it.dir, files = {}, fat = {}, n = 0 }
       at[it.folder] = g
       out[#out + 1] = g
     end
@@ -52,11 +62,27 @@ local function group(items)
       g.fat[it.path] = f
       g.files[#g.files + 1] = f
     end
-    f.names[#f.names + 1] = it.segs
+    f.names[#f.names + 1] = it
     g.n = g.n + 1
   end
+  for _, g in ipairs(out) do
+    table.sort(g.files, function(a, b)
+      return fold.before(a.path, b.path)
+    end)
+    for _, f in ipairs(g.files) do
+      table.sort(f.names, function(a, b)
+        if (a.last or false) ~= (b.last or false) then
+          return not a.last
+        end
+        return fold.before(text(a.segs), text(b.segs))
+      end)
+    end
+  end
   table.sort(out, function(a, b)
-    return a.n > b.n or (a.n == b.n and a.i < b.i)
+    if not by_name and a.n ~= b.n then
+      return a.n > b.n
+    end
+    return fold.before(a.title, b.title)
   end)
   return out
 end
@@ -73,13 +99,14 @@ end
 --- its names after it in lines of at most `room` columns, or one a line
 --- when `each`, an empty row before the next folder. Past `budget` rows
 --- the folders with the fewest names close to a line each (seam.map.fold),
---- never one in `open`; each opened by `side .. ':' .. its name`.
+--- but as `open` and `all` have them; each opened by `side .. ':' .. its
+--- name`.
 ---@param items seam.BothItem[]
 ---@param room integer
----@param o { each: boolean|nil, budget: integer|nil, open: table<string, boolean>|nil, side: 'left'|'right' }
+---@param o { each: boolean|nil, budget: integer|nil, open: table<string, boolean>|nil, all: 'open'|'shut'|nil, by_name: boolean|nil, side: 'left'|'right' }
 ---@return seam.BothLine[]
 function M.side(items, room, o)
-  local gs = group(items)
+  local gs = group(items, o.by_name)
   for _, g in ipairs(gs) do
     g.key, g.body = o.side .. ':' .. g.title, {}
     local mf = 0
@@ -89,7 +116,8 @@ function M.side(items, room, o)
     local nroom = math.max(room - mf - 4, M.NAMES)
     for _, f in ipairs(g.files) do
       local lines, cur = {}, nil
-      for _, segs in ipairs(f.names) do
+      for _, it in ipairs(f.names) do
+        local segs = fold.inside(it.segs, g.key)
         if cur and (o.each or width(cur) + 2 + width(segs) > nroom) then
           lines[#lines + 1] = cur
           cur = nil
@@ -98,7 +126,7 @@ function M.side(items, room, o)
       end
       lines[#lines + 1] = cur
       for k, l in ipairs(lines) do
-        local file = k == 1 and { f.name, 'SeamText', { kind = 'file', path = f.path } } or { '' }
+        local file = k == 1 and { f.name, 'SeamText', { kind = 'file', path = f.path, group = g.key } } or { '' }
         local pad = string.rep(' ', mf + 2 - W(file[1]))
         g.body[#g.body + 1] = { segs = vim.list_extend({ file, { pad } }, l), join = k == 1, indent = 2 }
       end
@@ -106,7 +134,7 @@ function M.side(items, room, o)
     g.lines = 1 + #g.body
   end
   -- the empty rows between folders stay, whatever closes
-  local shut = fold.closed(gs, (o.budget or math.huge) - (#gs - 1), o.open or {})
+  local shut = fold.closed(gs, (o.budget or math.huge) - (#gs - 1), o.open or {}, o.all)
   local out = {}
   for i, g in ipairs(gs) do
     if i > 1 then
@@ -116,7 +144,7 @@ function M.side(items, room, o)
       out[#out + 1] = closed_line(g)
     else
       local head = { { g.title, 'SeamBold', g.dir and { kind = 'dir', path = g.dir } or nil } }
-      out[#out + 1] = { segs = (o.open or {})[g.key] and fold.head(head, g.key) or head, join = false }
+      out[#out + 1] = { segs = fold.head(head, g.key), join = false }
       vim.list_extend(out, g.body)
     end
   end

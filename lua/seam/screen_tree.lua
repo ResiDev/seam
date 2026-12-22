@@ -633,7 +633,7 @@ function M.all_keys()
       {
         { '<Tab>', 'the next tab: Code, Types, Map' },
         { 'gm', 'straight to the Map, and back' },
-        { '<S-Tab>', 'the next display' },
+        { 'o <S-Tab>', 'the same view another way: the Map by folder, type or library' },
         { 'D', 'the diff on or off, here and on the code screen, for the session' },
         { 'zT', 'with a review chosen: its threads under the lines of code hidden, or shown again' },
         { 'T', 'the Map by folder: names only, or each signature' },

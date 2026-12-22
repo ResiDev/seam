@@ -68,7 +68,7 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `#` | in the tree's own order, every row's two counts, used by and built from, or none again, for the session; a file's or folder's are what outside it calls into it or names its values and types, and what outside it it calls. Lit on the bar over the tree when the rows have their counts; in a sorted order it does nothing, the list always having them |
 | `<Tab>` | the pane's next tab: Code, Types, Map, those the row has. The one chosen stays as the cursor moves, and a row without it (a folder has no Code) shows the first it has; on the code screen, where Code and Types are the only tabs, the tab you were on there |
 | `gm` | straight to the Map, lit among the tabs; the same key again goes back to the tab you were on. In `?`; beside the tree it is a tab, so the status line leaves it out |
-| `<S-Tab>` | the next display of the pane's view, named after its tabs: Map folder, type, library (no library on a type); Code with the diff on a row that changed, changes only, whole file; Types has one. The display chosen stays for its view |
+| `o` `<S-Tab>` | the next display of the pane's view (`o` for a terminal that keeps `<S-Tab>` for itself, as some on Windows do; `:checkhealth seam` says how to tell), named after its tabs: Map folder, type, library (no library on a type); Code with the diff on a row that changed, changes only, whole file; Types has one. The display chosen stays for its view |
 | `D` | the diff, on or off, for the whole session and both screens: Code and Types show what the range changed, the code screen's left too. With nothing to draw it says why, there and in the status line: `nothing changed from HEAD to the working tree, F picks the range`, or `no git repository here` |
 | `<C-d>` `<C-u>` `<M-j>` `<M-k>` | scroll the pane half a screen, the cursor staying in the tree |
 | `<C-e>` `<C-y>` | scroll the pane a line |
@@ -119,8 +119,11 @@ Seam maps no key to go into the pane: Vim's own window keys do.
 | `-` | close the type the cursor is in, and what was opened inside it, the cursor back on the line naming it; on a function opened as written, close it. What is open stays for the row as long as seam is open |
 | `=` | the type at the foot at its next level: as written, flat, in full, round; the choice stays for the session. Hinted, `= flat`, only where the foot tells a type at its levels |
 | `]c` `[c` | with the diff on, in Code and Types: the next or previous change, round the ends |
-| `l` | in the Map, on a group closed to fit, `▸`, open it, for the row, as long as seam is open; on a name, show it in the tree (a type, its Map in the pane) |
-| `h` | in the Map, on the head of a group `l` opened, close it again; else, on a type `l` showed, back to the row's Map, the cursor where it was |
+| `l` | in the Map, on a closed group, `▸`, open it, for the row, as long as seam is open; on a name, show it in the tree (a type, its Map in the pane) |
+| `h` | in the Map, on an open group's head, close it; else, on a type `l` showed, back to the row's Map, the cursor where it was |
+| `za` | in the Map, close the group the cursor is in, wherever on it; on a closed one, open it |
+| `-` `+` | in the Map, close every group, on every row; `+` opens them again, as many as fit, and pressed again all of them. `zm` `zM` are `-`, `zr` is `+`, `zR` opens them all at once. It holds for the session; a group opened or closed by hand after it stays as you left it |
+| `s` | in the Map, the groups' order: the most names first, or A to Z, ` · A–Z` in the status line. Their files are A to Z in both |
 | `T` | in the Map by folder: names only, as it opens, or each signature; the choice stays across rows, ` · types` in the status line while on |
 | `J` | in the Map, the code screen on the function or file under the cursor |
 | `J` `<CR>` | in Uses, the walk on the use under the cursor, the cursor back in the code |
@@ -136,7 +139,7 @@ Seam maps no key to go into the pane: Vim's own window keys do.
 | `gr` | the reviews, as anywhere; `1` `2` `3` stay counts here |
 | `gh` | not seam's here: left to Vim and to your own keys (the window to the left). `<Esc>` goes back to the left side on every screen |
 | `<Tab>` | with a review chosen, on a thread or a line that has one, folds or opens it, as `za`; anywhere else the next tab |
-| `<Tab>` `<S-Tab>` `gm` `D` | as in the tree |
+| `<Tab>` `o` `<S-Tab>` `gm` `D` | as in the tree |
 | `gf` `gd` | in your own code: on a line of code, that line; on a file's line, the file; on a function's line, its declaration; on the head, the row's |
 | `F` | the filter, as from the tree |
 | `?` | every key here |
