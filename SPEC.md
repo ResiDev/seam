@@ -533,11 +533,13 @@ seam in its worktree, and pick its start with `f`. Then:
   that does; in one line, how many are only set up with it by a helper of
   another file; then those that reach it through other functions, under the
   function they call. On a file the same for each of its functions, the ones
-  no test reaches first; on a test file, its tests and what each calls. It is
+  no test reaches first; on a test file, its tests. A test is one
+  line, `▸`, its titles, until it is opened with the keys the tree has (`l` `h`
+  `-` `+`): its code is then under it, and in a test file what it calls. It is
   by name, off the index: that a test calls it, not that it checks it, and a
   browser test that clicks through a page names nothing. The filter does not
   hide tests here. With the diff on it is the tests that changed, each with
-  its own diff and why to look at it: gone, skipped, fewer checks than it
+  its lines counted and why to look at it, opened its own diff: gone, skipped, fewer checks than it
   had. A test is paired with what it was by its titles, else its body, in its
   own file, then across the range's files, so one that moved is not gone.
   Of a function, a changed test counts when it calls it, and where none does,
@@ -1531,6 +1533,7 @@ lua/seam/
   tested.lua        what tests what: a test file's tests by title, in any version; those that reach a function; those the range changed, paired with what they were
   bare.lua          a version's code without its comments: whether a change is only to what is said
   views/tests.lua   the Tests view, on a function, a file and a test file; with the diff, the tests changed
+  views/testkeys.lua the Tests tab's keys in the pane: a test opened and closed, or all of them
   reading.lua       the reading list: the changed files in parts and in order, what is only comments, the ticks of what is read
   warm.lua          the range's changes worked out ahead while you are idle: the first changed files parsed and diffed, a few at a time
   tail.lua          the rest of a view too long to draw at once, a folder's diff: drawn under what is there while you are idle, as it is scrolled to, as ]c asks

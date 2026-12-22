@@ -337,6 +337,11 @@ function M.rows(buf, m, o, rows)
         tree.bar(r, pkg)
         room = room - 1
       end
+      -- in the reading list one opens to its tests; in the tree to its calls, which the line under it says
+      if reading.on() and x.can_open and not x.open then
+        r:add('▸ ', 'SeamText')
+        room = room - 2
+      end
       fn_name(r, node, room, under, x.seen)
     elseif x.kind == 'gone' then
       if x.can_open and not x.open then

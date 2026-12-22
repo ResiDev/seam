@@ -318,6 +318,19 @@ eq(opened, {
   'test has a new row -',
 }, 'opened: each function changed and how it is tested, each test changed and what became of it')
 
+local sum_key = 'f:src/sum.ts\n' .. id('src/sum.ts', 'sum')
+opened = {}
+for _, r in ipairs(reading.rows(m, { order = 'read', open = { ['f:src/sum.ts'] = true, [sum_key] = true } })) do
+  if r.depth == 2 then
+    opened[#opened + 1] = r.kind .. ' ' .. r.name .. ' ' .. (r.tests and r.tests.text or '-')
+    st.outline = { order = 'read' }
+    eq({ r.path, reading.path_of(r) }, { T, 'src/sum.ts' }, 'a test under a function is in the test file, read with the function')
+  elseif r.kind == 'fn' then
+    opened[#opened + 1] = m.graph.nodes[r.id].name .. (r.can_open and ' opens' or '')
+  end
+end
+eq(opened, { 'sum opens', 'test adds two fewer checks', 'test adds one by a helper skipped', 'lonely' }, 'a function opened: the tests that changed with it')
+
 ---------------------------------------------------------------- the view
 
 local view = require 'seam.views.tests'
@@ -340,18 +353,53 @@ st.diff = nil
 local d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'all')
 eq(d[1], ' 2 tests call it, 3 more through other functions', 'of a function, how many call it')
 eq(
-  { has(d, '~   13  sum › adds two'), has(d, 'by add()'), has(d, '1 test set up with it, by makeRow()'), has(d, 'total()   2 tests') },
+  { has(d, '~ ▸   13  adds two'), has(d, 'by add()'), has(d, '1 test set up with it, by makeRow()'), has(d, 'total()   2 tests') },
   { true, true, true, true },
   'each with its sign, how it gets there, and those through others by what they call'
 )
 eq(drawn({ kind = 'fn', id = id('src/sum.ts', 'lonely') }, 'all'), { ' no test reaches it' }, 'and one of none')
 st.diff = true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
+eq(d, {
+  ' 2 tests changed   2 tests call it, 3 more through other functions',
+  '',
+  ' sum.test.ts  src',
+  '  sum',
+  '~ ▸   13  adds two  -1  1 check, it had 2',
+  '~ ▸   16  adds one by a helper  +1  -1  skipped, it does not run',
+}, 'with the diff on, those that changed, a line each, and why to look')
+local function test_of(row, display, title)
+  local out = {}
+  view.draw(out, row, m, display, { width = 100 })
+  for _, l in ipairs(out) do
+    if l.meta.head and l:text():find(title, 1, true) then
+      return l.meta
+    end
+  end
+end
+local two = test_of({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed', 'adds two')
+eq({ two.open, two.change, two.go.line }, { false, true, 13 }, 'closed, where ]c stops and J goes')
+view.kept().open[two.test] = true
+d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
 eq(
-  { has(d, '2 tests changed'), has(d, '1 check, it had 2'), has(d, 'expect(sum(2, 2)).toBe(4);'), has(d, 'skipped, it does not run') },
-  { true, true, true, true },
-  'with the diff on, those that changed, why to look, and their lines'
+  { has(d, '~ ▾   13  adds two'), has(d, 'expect(sum(2, 2)).toBe(4);'), has(d, "skip('adds one") },
+  { true, true, false },
+  'one opened, its diff under it, the other still a line'
 )
+view.kept().open, view.kept().all = { [two.test] = false }, true
+d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
+eq({ has(d, '~ ▸   13  adds two'), has(d, "skip('adds one") }, { true, true }, 'all open but one closed by hand')
+st.diff = nil
+view.kept().open = {}
+d = drawn({ kind = 'file', path = T }, 'all')
+eq(
+  { has(d, '▾   13  adds two'), has(d, 'calls  sum()'), has(d, 'expect(sum(1, 2)).toBe(3);') },
+  { true, true, true },
+  'the diff off, its code, and what it calls'
+)
+view.kept().all = false
+eq(has(drawn({ kind = 'file', path = T }, 'all'), 'expect('), false, 'closed, only the titles')
+st.diff = true
 d = drawn({ kind = 'file', path = 'convex/decks/queries.ts' }, 'changed')
 eq({ d[1], d[2] }, { ' changed, and no test reaches', '  other' }, 'of a file, first the code changed that no test reaches')
 d = drawn({ kind = 'file', path = T }, 'changed')

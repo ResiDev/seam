@@ -391,6 +391,7 @@ function M.hints(back)
   end
   local x = M.subject()
   local row = require('seam.map.keys').hints()
+  vim.list_extend(row, require('seam.views.testkeys').hints())
   if cur_meta.stop then
     row[#row + 1] = { 'J', 'this use' }
   elseif cur_meta.go then
@@ -472,6 +473,16 @@ function M.all_keys(back)
         { 'J', 'the code screen on the name under the cursor' },
       },
     },
+    {
+      'The Tests tab',
+      {
+        { 'l', 'open the test under the cursor: its code, or its diff' },
+        { 'h', 'close the one the cursor is in' },
+        { 'za', 'either' },
+        { '- +', 'close them all, open them all, on every row' },
+        { 'J', 'the code screen on the test' },
+      },
+    },
     { 'Seam', seam },
   }
 end
@@ -534,7 +545,7 @@ function M.keys(buf)
       require('seam.screen_code').back(vim.v.count1)
     end
   end, o(buf))
-  -- the Map's keys, and what each does on the other views: h and l move as
+  -- the Map's keys, those of them the Tests tab has, and what each does on the other views: h and l move as
   -- they do, + and - open and close a type, the folds are the threads'; J
   -- on a thread row opens it full-screen
   local mk = require 'seam.map.keys'
@@ -580,7 +591,7 @@ function M.keys(buf)
           return (st.screen == 'code' and sc.go or sc.open)(vim.deepcopy(m.go))
         end
       end
-      if mk.key(k) then
+      if mk.key(k) or require('seam.views.testkeys').key(k) then
         return
       elseif elsewhere[k] then
         elsewhere[k]()
