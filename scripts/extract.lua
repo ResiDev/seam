@@ -241,7 +241,9 @@ local function paths_for(file)
   end
 end
 
-local function resolve_spec(from, spec)
+-- the file an import names; `check`, in place of `try`, makes of a path what is asked of it
+local function resolve_spec(from, spec, check)
+  local try = check or try
   if spec:sub(1, 1) == '.' then
     return try(join(dir_of(from), spec))
   end
@@ -332,7 +334,7 @@ local function library_of(spec)
 end
 
 -- the format of a scan: raised when scan.lua comes to say more of a file, or says it otherwise
-local FACTS = 1
+local FACTS = 2
 
 -- the scans kept from the last run, each good while its file has the time and size it was read at
 local function kept()
@@ -480,6 +482,25 @@ local function find(path, name, depth)
   return hit
 end
 
+-- the Convex function a scan names by `convex:<import path>\n<module>`: the
+-- modules are the files of the folder `_generated` is in
+local function convex_fn(from, ns, name)
+  local spec, module = ns:match '^convex:(.-)\n(.*)$'
+  local dir = resolve_spec(from, spec, function(p)
+    p = norm(p):match '^(.-)_generated/api'
+    return p and (p == '' or vim.uv.fs_stat(repo .. '/' .. p) ~= nil) and p or nil
+  end)
+  return dir and find(try(dir .. module), name)
+end
+-- the one a scan names by `object:<import>\n<module>`, `api.library.list`:
+-- the file `api` is declared in has `import * as library`
+local function object_fn(from, bound, ns, name)
+  local as, module = ns:match '^object:(.-)\n(.*)$'
+  local at = bound[as]
+  local im = at and at.path ~= from and F[at.path].imports[module]
+  return im and im.spec and im.name == '*' and find(resolve_spec(at.path, im.spec), name) or nil
+end
+
 local CALLABLE = { ['function'] = true, component = true, class = true }
 local function is_test(path)
   return (path:find '%.test%.' or path:find '%.spec%.' or path:find '/__tests__/' or path:find '/tests/') ~= nil
@@ -526,7 +547,13 @@ for _, path in ipairs(files) do
     local txt, r, c = ref[1], ref[2], ref[3]
     local hit
     if ref[7] then
-      hit = ns[ref[7]] and find(ns[ref[7]], txt)
+      if ref[7]:sub(1, 7) == 'convex:' then
+        hit = convex_fn(path, ref[7], txt)
+      elseif ref[7]:sub(1, 7) == 'object:' then
+        hit = object_fn(path, bound, ref[7], txt)
+      else
+        hit = ns[ref[7]] and find(ns[ref[7]], txt)
+      end
     else
       hit = bound[txt] or own[txt]
     end
@@ -666,7 +693,7 @@ local json = vim.json.encode {
   notes = { 'imports resolved by relative path and tsconfig paths only; a local that shadows an imported or top-level name still counts' },
 }
 -- the version first: seam reads it from the start of the file, without the rest
-fh:write('{"version":9,' .. json:sub(2))
+fh:write('{"version":10,' .. json:sub(2))
 fh:close()
 local used = 0
 for _, e in ipairs(exports) do
