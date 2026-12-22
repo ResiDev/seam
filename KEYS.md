@@ -92,7 +92,7 @@ The bar over the tree starts with the left column's tabs, `1 Tree  2 Changes  3 
 | `go` | only the lit goal's rows and the folders over them, and back; with none lit, the first goal. The status line starts `only goal 2` |
 | `<Esc>` | no goal lit, every row as it was |
 | `<CR>` | on a row a chunk of the review touches: the review on that chunk, in its section's list (A review), the lit goal's chunk when the row has several. On any other row, nothing |
-| `?` | every key on the screen in a float, grouped: this row, folding, the pane, the tree, the review on the tree, seam; `?` or `<Esc>` close it |
+| `?` | every key on the screen in a float with a prompt, grouped: this row, folding, the pane, the tree, the review on the tree, seam. Typing keeps the keys whose words have all that is typed, `fold`, `next change`, or a key's own name, the best first; `<C-n>` `<C-p>` `<Down>` `<Up>` move, `<CR>` presses the one selected (its foot says which key) where the cursor was; `?` or `<Esc>` close it. The same words are each key's description in Neovim, so which-key shows them after `g` `z` `]` `[` |
 | `q` | close seam |
 
 ## The pane

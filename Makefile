@@ -27,6 +27,7 @@ spec:
 	nvim --headless --clean -l tests/target.lua
 	nvim --headless --clean -l tests/held.lua
 	nvim --headless --clean -l tests/long.lua
+	nvim --headless --clean -l tests/keylist.lua
 
 test: spec
 	SEAM_REPO=$(SEAM_REPO) SEAM_MAX=$(SEAM_MAX) nvim --headless -c 'luafile tests/check.lua'

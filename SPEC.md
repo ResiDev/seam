@@ -1442,7 +1442,8 @@ lua/seam/
   typesview.lua     the Types view as data: a function's line, the names that are types, the types opened as a set of keys laid out
   written.lua       what a file has written, from treesitter: a function's signature, the types it declares
   draw/outline.lua  the tree's rows and head, the pane's head and tabs
-  hints.lua         the keys that act where the cursor is: the status line's three groups and the ? float
+  hints.lua         the keys that act where the cursor is: the status line's three groups; each key described for which-key and :map
+  keylist.lua       ?: every key here in a float with a prompt, found by what it does, pressed from there
   screen_tree.lua   the tree's tab layout, its keys and the pane beside it
   opening.lua       + and - in the pane: the type or function line under the cursor opened or closed in place
   told.lua          + and - on a name in the code: the TypeScript server's hover of it a level further in or back, the level kept by name, the rows the pane's Types leads with

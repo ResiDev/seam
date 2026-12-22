@@ -1,9 +1,9 @@
 -- The keys, said where they act: in the status line each key that acts
 -- there with its one word, lit, in three groups always in this order (the
--- row, the pane, seam); and `?`, a float of every key on the screen,
--- grouped as KEYS.md is.
+-- row, the pane, seam); and in `?` (seam.keylist) and Neovim's own lists of
+-- keys, every key of the screen in the words KEYS.md has.
 local api = vim.api
-local draw = require 'seam.draw'
+local keylist = require 'seam.keylist'
 local M = {}
 
 --- Each key's one word, the same on every screen.
@@ -103,93 +103,65 @@ function M.status(left, groups, rules)
   return '%#SeamMode# NORMAL %#SeamStatus# ' .. waiting .. left:gsub('%%', '%%%%') .. '%=' .. right .. '%#SeamStatus# '
 end
 
-local H -- the float open: { win, buf, back }
+---@alias seam.KeyGroup { [1]: string, [2]: { [1]: string, [2]: string }[] }
 
--- close the float, the cursor back where it was unless it went elsewhere
-local function shut(back)
-  if not H then
-    return
-  end
-  local h = H
-  H = nil
-  if api.nvim_win_is_valid(h.win) then
-    api.nvim_win_close(h.win, true)
-  end
-  if back and api.nvim_win_is_valid(h.back) then
-    api.nvim_set_current_win(h.back)
-  end
-end
-
---- Close the float of keys.
+--- The float of keys closed, opened on `groups`, or closed when it is open.
 function M.close()
-  shut(true)
+  keylist.close()
 end
 
 function M.is_open()
-  return H ~= nil
+  return keylist.is_open()
 end
 
----@alias seam.KeyGroup { [1]: string, [2]: { [1]: string, [2]: string }[] }
-
---- `?`: a float at the bottom right of every key on the screen, a group a
---- title, each key lit and what it does; `?` `<Esc>` `q` close it.
 ---@param groups seam.KeyGroup[]
 function M.open(groups)
-  if H then
-    return M.close()
-  end
-  local kw = 0
-  for _, g in ipairs(groups) do
-    for _, e in ipairs(g[2]) do
-      kw = math.max(kw, api.nvim_strwidth(e[1]))
+  keylist.open(groups)
+end
+
+--- The keys mapped in `buf` said in what lists them, `:map` and which-key's
+--- popup after `g` `z` `]` `[`, in the words `?` has for them.
+---@param buf integer
+---@param groups seam.KeyGroup[]
+function M.describe(buf, groups)
+  local of = {}
+  for _, e in ipairs(keylist.entries(groups)) do
+    for _, k in ipairs(keylist.split(e.keys)) do
+      of[vim.keycode(k)] = of[vim.keycode(k)] or e.text
     end
   end
-  kw = kw + 3
-  local rows = {}
-  for j, g in ipairs(groups) do
-    if j > 1 then
-      rows[#rows + 1] = draw.row()
+  for _, mode in ipairs { 'n', 'x' } do
+    for _, map in ipairs(api.nvim_buf_get_keymap(buf, mode)) do
+      local text = of[vim.keycode(map.lhs)]
+      if text and map.desc ~= text and map.callback then
+        api.nvim_buf_set_keymap(buf, mode, map.lhs, '', {
+          callback = map.callback,
+          nowait = map.nowait == 1,
+          silent = map.silent == 1,
+          expr = map.expr == 1,
+          noremap = true,
+          desc = text,
+        })
+      end
     end
-    rows[#rows + 1] = draw.row():add(' ' .. g[1], 'SeamBold')
-    for _, e in ipairs(g[2]) do
-      rows[#rows + 1] = draw.row():add('   '):add(e[1], 'SeamKey'):to(3 + kw):add(e[2], 'SeamText')
-    end
   end
-  rows[#rows + 1] = draw.row()
-  rows[#rows + 1] = draw.row():add(' every key on this screen   ? or <Esc> closes', 'SeamKeyWord')
-  local w = 0
-  for _, r in ipairs(rows) do
-    w = math.max(w, r.w + 1)
-  end
-  local buf = draw.scratch 'keys'
-  vim.bo[buf].bufhidden = 'wipe'
-  draw.put(buf, rows)
-  local back = api.nvim_get_current_win()
-  local win = api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = math.max(0, vim.o.lines - 3 - #rows - 2),
-    col = math.max(0, vim.o.columns - w - 3),
-    width = w,
-    height = #rows,
-    border = 'rounded',
-    zindex = 40,
-  })
-  local wo = vim.wo[win]
-  wo.cursorline, wo.wrap, wo.number, wo.relativenumber, wo.signcolumn = false, false, false, false, 'no'
-  wo.winhighlight = 'NormalFloat:Normal,FloatBorder:SeamSep'
-  wo.statusline = "%!v:lua.require'seam.screen'.status()"
-  H = { win = win, buf = buf, back = back }
-  local o = { buffer = buf, nowait = true, silent = true }
-  for _, k in ipairs { '?', '<Esc>', 'q' } do
-    vim.keymap.set('n', k, M.close, o)
-  end
-  api.nvim_create_autocmd('WinLeave', {
+end
+
+--- `?` in `buf`: every key there, `groups` said when asked for since they
+--- follow the screen; and each described where Neovim lists them.
+---@param buf integer
+---@param groups fun(): seam.KeyGroup[]
+function M.keys(buf, groups)
+  vim.keymap.set('n', '?', function()
+    M.open(groups())
+  end, { buffer = buf, nowait = true, silent = true, desc = 'every key here' })
+  api.nvim_create_autocmd('BufEnter', {
     buffer = buf,
-    once = true,
     callback = function()
+      -- once the screen has settled on what it is
       vim.schedule(function()
-        if H and H.buf == buf then
-          shut(false)
+        if api.nvim_buf_is_valid(buf) and api.nvim_get_current_buf() == buf then
+          M.describe(buf, groups())
         end
       end)
     end,

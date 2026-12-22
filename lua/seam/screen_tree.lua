@@ -562,7 +562,13 @@ function M.all_keys()
   if pane.inside() then
     return pane.all_keys 'tree'
   end
-  local seam = { { 'gr', 'the reviews: choose the active one' }, { 'F', 'the filter: what the tree shows' }, { 'gf gd', 'that place in your own code' } }
+  local seam = {
+    { '1 2 3', 'with a review chosen: the tabs of the left column, Tree, Changes, Threads' },
+    { 'gr', 'the reviews: choose the active one' },
+    { 'gb', 'with a review chosen: back to it as you left it' },
+    { 'F', 'the filter: what the tree shows' },
+    { 'gf gd', 'that place in your own code' },
+  }
   if #st.names > 1 then
     seam[#seam + 1] = { 'S', 'the next source' }
   end
@@ -582,8 +588,8 @@ function M.all_keys()
     {
       'Fold the tree',
       {
-        { '-', 'close a layer everywhere: the files, then the folders, then the folders those are in' },
-        { '+ =', 'open a layer everywhere: the folders, one level each press, then the files' },
+        { '- zm', 'close a layer everywhere: the files, then the folders, then the folders those are in' },
+        { '+ = zr', 'open a layer everywhere: the folders, one level each press, then the files' },
         { 'zM zR', 'close every folder and file, or open them all' },
         { 'zC zO', 'the same for this row and all that is under it' },
       },
@@ -738,9 +744,7 @@ local function tree_keys(buf)
   vim.keymap.set('n', '<Tab>', pane.step(1), o(buf))
   vim.keymap.set('n', '<S-Tab>', pane.step(1, true), o(buf))
   pane.view_keys(buf)
-  vim.keymap.set('n', '?', function()
-    hints.open(M.all_keys())
-  end, o(buf))
+  hints.keys(buf, M.all_keys)
   vim.keymap.set('n', 'q', function()
     S().close()
   end, o(buf))
