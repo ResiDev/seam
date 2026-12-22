@@ -40,6 +40,7 @@ end
 ---@field seen boolean a call already open above on its branch: dim, it does not open
 ---@field used integer|nil with the counts: its fan-in, M.fan's
 ---@field calls integer|nil with the counts: its fan-out, M.fan's
+---@field own boolean|nil on the code screen: the left is showing its code already, so the pane has its Map in Code's place
 
 ---@class seam.Fan
 ---@field used integer the functions calling it; a file's or folder's from outside it

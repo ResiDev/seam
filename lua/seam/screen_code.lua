@@ -9,6 +9,7 @@ local arrange = require 'seam.arrange'
 local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
+local odraw = require 'seam.draw.outline'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
@@ -120,7 +121,12 @@ M.name_row = name_row
 ---@return seam.ORow|nil
 function M.subject()
   local e = top()
-  return e and (st.code.subject or entry_row(e)) or nil
+  if not e or st.code.subject then
+    return e and st.code.subject
+  end
+  local x = entry_row(e)
+  x.own = st.code.display == 'code' or nil
+  return x
 end
 
 ---------------------------------------------------------------- drawing
@@ -222,8 +228,8 @@ local function heads(m, e)
     c:add('   ' .. e.decl.kind .. ' in ', 'SeamLabel')
     draw.path(c, e.path, e.decl.line)
   else
-    c:add(label(m, e), 'SeamBold'):add('   file in ', 'SeamLabel')
-    draw.path(c, e.path:match '^(.*/)' or '')
+    c:add(label(m, e), 'SeamBold')
+    odraw.file_in(c, e.path)
   end
   if st.code.display ~= 'code' then
     c:add('   ' .. st.code.display, 'SeamText')
@@ -332,10 +338,13 @@ local function moved()
   local n = answer()
   local rf = not n and ref_under() or nil
   local x = n and name_row(m, e, n) or ref_row(m, rf)
-  if not x then
+  local node, l = fn_here(m, e)
+  if x then
+    -- the function's own name, at its declaration
+    x.own = node ~= nil and x.kind == 'fn' and x.id == node.id or nil
+  else
     -- a line with no name on it: the function it sits in; outside every function, the
     -- type the code is while on its lines, else the file
-    local node, l = fn_here(m, e)
     local own = st.code.own
     if node then
       x = { kind = 'fn', id = node.id, path = node.path, key = 'f:' .. node.path .. '\n' .. node.id }
@@ -344,11 +353,12 @@ local function moved()
     else
       x = entry_row(e)
     end
+    x.own = st.code.display == 'code' or nil
   end
   st.code.n = n
   st.code.ref = x.kind ~= 'name' and rf or nil
   light(n)
-  local key = x.key .. (x.note or '')
+  local key = x.key .. (x.note or '') .. (x.own and ' own' or '')
   if st.code.shown ~= key then
     st.code.shown = key
     st.code.subject = x
@@ -494,6 +504,8 @@ local function show()
   st.code.shown, st.code.subject = nil, nil
   api.nvim_set_current_win(w)
   moved()
+  -- opened, not moved over: the pane at once, not what the screen before had in it
+  pane.flush()
   S().paint()
 end
 

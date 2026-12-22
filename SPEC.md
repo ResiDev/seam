@@ -127,6 +127,13 @@ view: `D` turns the diff on in Code and Types (What changed, below).
   only where the row has the Map; beside the tree it is left to `?`. A row with neither Code nor Types shows the
   first aside view it has, named in the head; every row has one or the
   other (a folder has Types, a row gone has Code), so this is a fallback.
+- **The pane never says the left over again.** On the code screen, the
+  cursor on no name, or on the function's own, the pane is about the code
+  the left is showing: its tabs are the Map and Types, the Map first, what
+  it is built from and used by, in Code's place. A name in the code has its
+  Code as before. `<Tab>` to Types stays chosen; the Map there is Code
+  chosen, so the next name shows its code. With the diff on and the
+  function changed, its Code is the changes alone, and stays.
 - **Where it's called is the Map's foot.** The cursor on a caller or a
   call in the Map shows the line that calls it, so "used by" and "called
   at" are one place.

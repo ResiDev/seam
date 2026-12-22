@@ -185,6 +185,31 @@ end
 
 M.under = code_view.under
 
+local function find(list, name)
+  for _, v in ipairs(list) do
+    if v.name == name then
+      return v
+    end
+  end
+end
+
+-- a row whose code the left of the code screen is already showing: its Map in Code's place, what
+-- it is built from and used by, so the pane never says the left over again. With the diff on
+-- its Code is only what changed, which the left is not, and stays
+local function beside_own(row, list)
+  local map = row and row.own and not diffed(row) and find(list, 'Map')
+  if not map then
+    return list
+  end
+  local out = { map }
+  for _, v in ipairs(list) do
+    if v ~= map and v.name ~= 'Code' then
+      out[#out + 1] = v
+    end
+  end
+  return out
+end
+
 --- The views that have something for `row`, in the tabs' order.
 ---@param row seam.ORow|nil
 ---@return seam.View[]
@@ -196,7 +221,7 @@ function M.of(row)
       out[#out + 1] = v
     end
   end
-  return out
+  return beside_own(row, out)
 end
 
 --- The ways `v` can be shown for `row`.
@@ -205,14 +230,6 @@ end
 ---@return string[]
 function M.displays(v, row)
   return row and v.displays_of and v.displays_of(row) or v.displays
-end
-
-local function find(list, name)
-  for _, v in ipairs(list) do
-    if v.name == name then
-      return v
-    end
-  end
 end
 
 --- Is `v` a tab on the screen shown: every view beside the tree, Code and
@@ -297,7 +314,9 @@ function M.step(row, sv, d)
       i = k
     end
   end
-  sv.at = tabs[(i - 1 + (d or 1)) % #tabs + 1].name
+  local to = tabs[(i - 1 + (d or 1)) % #tabs + 1].name
+  -- the Map in Code's place is Code chosen: the next name the cursor is on shows its code
+  sv.at = to == 'Map' and row.own and not find(tabs, 'Code') and 'Code' or to
   return true
 end
 
