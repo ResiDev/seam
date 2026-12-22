@@ -1,4 +1,4 @@
--- nvim --headless --clean -l extract.lua <repo> <out.json>
+-- nvim --headless --clean -l extract.lua <repo> <out.json> [<facts>]
 -- The treesitter index of a TypeScript repo: every export, the files that
 -- use it and the names it is built from, resolved through relative paths,
 -- every tsconfig's `paths` and workspace packages by name; and the call
@@ -6,17 +6,12 @@
 -- file's top, with the callables it names; each value and type with the
 -- declarations naming it; and each name taken from a library, a package from
 -- outside the repo, with every place it is named.
-local repo, out = arg[1], arg[2]
-local site = vim.fn.stdpath 'data' .. '/site/parser/'
-local function add_lang(lang)
-  local ok, found = pcall(vim.treesitter.language.add, lang)
-  if not (ok and found) then
-    vim.treesitter.language.add(lang, { path = site .. lang .. '.so' })
-  end
-end
-add_lang 'typescript'
-add_lang 'tsx'
-
+--
+-- In two parts. scan.lua reads one file and says what is in it, from its
+-- text alone. The link here puts the files together, and parses nothing. So
+-- a file's scan is good until the file is written: with `<facts>`, a file to
+-- keep the scans in, only the files written since are read again.
+local repo, out, facts_file = arg[1], arg[2], arg[3]
 local function now()
   return vim.uv.hrtime()
 end
@@ -29,17 +24,30 @@ local function sh(cmd)
   return vim.fn.systemlist { 'sh', '-c', 'cd ' .. vim.fn.shellescape(repo) .. ' && ' .. cmd }
 end
 
-local files = vim.fn.systemlist { 'git', '-C', repo, 'ls-files', '--cached', '--others', '--exclude-standard', '*.ts', '*.tsx', '*.mts', '*.cts' }
+-- The repo's files by name. Git answers from its own index, and leaves out
+-- what the repo ignores: its libraries, and the other checkouts of it kept
+-- in a folder of its own, whose packages are not this repo's. Without git,
+-- a walk that never enters node_modules.
+local listed = vim.fn.systemlist { 'git', '-C', repo, '-c', 'core.quotepath=off', 'ls-files', '--cached', '--others', '--exclude-standard' }
 if vim.v.shell_error ~= 0 then
-  files =
-    sh "find . \\( -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \\) -not -path '*/node_modules/*' -not -path '*/dist/*' -not -path '*/.git/*' | sed 's|^./||'"
+  listed = sh "find . \\( -name node_modules -o -name dist -o -name .git \\) -prune -o -type f -print | sed 's|^./||'"
 end
-files = vim.tbl_filter(function(f)
-  return not f:match '%.d%.[mc]?ts$' and vim.fn.filereadable(repo .. '/' .. f) == 1
-end, files)
+local files, stats, package_files, tsconfigs = {}, {}, {}, {}
 local is_file = {}
-for _, f in ipairs(files) do
-  is_file[f] = true
+for _, f in ipairs(listed) do
+  local base = f:match '[^/]+$' or f
+  local ts = (f:match '%.tsx?$' or f:match '%.[mc]ts$') and not f:match '%.d%.[mc]?ts$'
+  local config = base == 'package.json' and package_files or base:match '^tsconfig.*%.json$' and tsconfigs
+  if (ts or config) and not is_file[f] then
+    local stat = vim.uv.fs_stat(repo .. '/' .. f)
+    if stat and stat.type == 'file' then
+      if ts then
+        files[#files + 1], stats[f], is_file[f] = f, stat, true
+      else
+        config[#config + 1] = f
+      end
+    end
+  end
 end
 
 local function jsonc(path)
@@ -112,7 +120,7 @@ end
 -- workspace packages: a directory with a package.json is a package; and
 -- every package any of them depends on
 local workspace, pkgdirs, deps = {}, {}, {}
-for _, pj in ipairs(sh "find . -name package.json -not -path '*/node_modules/*' -not -path '*/.git/*' | sed 's|^./||'") do
+for _, pj in ipairs(package_files) do
   local j = jsonc(pj)
   local dir = dir_of(pj)
   if j and dir ~= '' then
@@ -202,7 +210,7 @@ local function load_config(path, depth)
   end
   return res
 end
-for _, tc in ipairs(sh "find . -name 'tsconfig*.json' -not -path '*/node_modules/*' -not -path '*/.git/*' | sed 's|^./||'") do
+for _, tc in ipairs(tsconfigs) do
   local c = load_config(tc)
   if c.paths then
     local list = {}
@@ -323,256 +331,123 @@ local function library_of(spec)
   return (deps[lib] or in_modules[lib] or BUILTIN[lib]) and lib or nil
 end
 
-local function text_of(node, src)
-  return vim.treesitter.get_node_text(node, src)
-end
-local function line_of(node)
-  return (node:start()) + 1
-end
+-- the format of a scan: raised when scan.lua comes to say more of a file, or says it otherwise
+local FACTS = 1
 
-local KIND = {
-  function_declaration = 'function',
-  generator_function_declaration = 'function',
-  class_declaration = 'class',
-  abstract_class_declaration = 'class',
-  interface_declaration = 'interface',
-  type_alias_declaration = 'type',
-  enum_declaration = 'enum',
-}
-
-local function members_of(decl, src)
-  local out = {}
-  local body = decl:field('body')[1] or decl:field('value')[1]
-  if not body then
-    return out
+-- the scans kept from the last run, each good while its file has the time and size it was read at
+local function kept()
+  local fh = facts_file and io.open(facts_file, 'rb')
+  if not fh then
+    return {}
   end
-  for child in body:iter_children() do
-    local t = child:type()
-    local name
-    if t == 'property_signature' or t == 'method_signature' or t == 'public_field_definition' or t == 'method_definition' then
-      local acc = false
-      for c in child:iter_children() do
-        if c:type() == 'accessibility_modifier' and text_of(c, src) ~= 'public' then
-          acc = true
-        end
-      end
-      local n = child:field('name')[1]
-      if n and not acc then
-        name = text_of(n, src)
-      end
-    elseif t == 'enum_assignment' then
-      local n = child:field('name')[1]
-      name = n and text_of(n, src)
-    elseif t == 'property_identifier' and body:type() == 'enum_body' then
-      name = text_of(child, src)
-    end
-    if name and name:sub(1, 1) ~= '#' then
-      out[#out + 1] = { name = name, line = line_of(child) }
-    end
-  end
-  return out
+  local s = fh:read '*a'
+  fh:close()
+  local ok, d = pcall(vim.mpack.decode, s)
+  return ok and type(d) == 'table' and d.format == FACTS and d.scans or {}
 end
 
--- pass 1: parse, exports, imports, re-exports
-local F = {} -- path -> { src, root, lang, exports = {name -> exp}, imports = {local -> {spec, name}}, reexports = {}, top = {name -> node} }
+local t = now()
+local F = {} -- path -> seam.Scan
+local scans, stale = kept(), {}
+for path in pairs(scans) do
+  scans[path] = is_file[path] and scans[path] or nil
+end
+local function stamp(path)
+  local s = stats[path]
+  return ('%d.%d:%d'):format(s.mtime.sec, s.mtime.nsec, s.size)
+end
+for _, path in ipairs(files) do
+  if not (scans[path] and scans[path].stamp == stamp(path)) then
+    stale[#stale + 1] = path
+  end
+end
+
+local HERE = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p'))
+-- a process is worth its start from this many files on
+local SHARE = 60
+
+-- the scans of `paths`, read in as many processes as they are worth, at most half the cores and six
+local function scan_apart(paths)
+  local n = math.min(math.floor(#paths / SHARE), math.floor(#vim.uv.cpu_info() / 2), 6)
+  local got = {}
+  if n < 2 then
+    return got
+  end
+  local jobs = {}
+  for i = 1, n do
+    local share = {}
+    for k = i, #paths, n do
+      share[#share + 1] = paths[k]
+    end
+    local list = vim.fn.tempname()
+    vim.fn.writefile(share, list)
+    local cmd = { vim.v.progpath, '--headless', '--clean', '-l', HERE .. '/scan.lua', repo, list, list .. '.out' }
+    jobs[i] = { out = list .. '.out', run = vim.system(cmd) }
+  end
+  for _, job in ipairs(jobs) do
+    local fh = job.run:wait().code == 0 and io.open(job.out, 'rb')
+    if fh then
+      for path, sc in pairs(vim.mpack.decode(fh:read '*a')) do
+        got[path] = sc
+      end
+      fh:close()
+    end
+  end
+  return got
+end
+
+local apart, scan = scan_apart(stale), nil
+for _, path in ipairs(stale) do
+  -- a few files, or a process that failed: read here
+  if not apart[path] then
+    scan = scan or dofile(HERE .. '/scan.lua')
+    apart[path] = scan(repo, path)
+  end
+  scans[path] = { stamp = stamp(path), scan = apart[path] }
+end
+for _, path in ipairs(files) do
+  F[path] = scans[path].scan
+end
+if facts_file and #stale > 0 then
+  -- whole or not at all: another editor may be reading it
+  local part = facts_file .. '.' .. vim.uv.os_getpid()
+  local fh = io.open(part, 'wb')
+  if fh then
+    fh:write(vim.mpack.encode { format = FACTS, scans = scans })
+    fh:close()
+    os.rename(part, facts_file)
+  end
+end
+timing.scan, timing.read = ms(t), #stale
+
+-- the exports, one record a declaration however many names it is exported by
+t = now()
 local EXPORTS = {} -- id -> export record
 local LIST = {}
-local t = now()
+local NAMED_BY = {} -- path -> { exported name -> export }
 for _, path in ipairs(files) do
-  local src = table.concat(vim.fn.readfile(repo .. '/' .. path), '\n')
-  local lang = path:match '%.tsx$' and 'tsx' or 'typescript'
-  local root = vim.treesitter.get_string_parser(src, lang):parse()[1]:root()
-  local f = { src = src, root = root, lang = lang, exports = {}, imports = {}, reexports = {}, top = {}, local_exports = {} }
-  F[path] = f
-
-  local function add_export(name_node, decl, kind)
-    local name = text_of(name_node, src)
-    if kind == 'function' and lang == 'tsx' and name:match '^%u' then
-      kind = 'component'
-    end
-    local e = {
-      id = path .. ':' .. line_of(name_node) .. ':' .. name,
-      name = name,
-      kind = kind,
-      path = path,
-      line = line_of(name_node),
-      end_line = (select(1, decl:end_())) + 1,
-      members = members_of(decl, src),
-      uses = {},
-      deps = {},
-      _decl = decl,
-      _range = { decl:range() },
-    }
-    f.exports[name] = e
-    EXPORTS[e.id] = e
-    LIST[#LIST + 1] = e
-  end
-
-  local function remember(n, decl, kind, span)
-    local name = text_of(n, src)
-    if kind == 'function' and lang == 'tsx' and name:match '^%u' then
-      kind = 'component'
-    end
-    -- `const Status = {…}; type Status = …`: the value keeps the name, its calls its own
-    if f.top[name] and (kind == 'type' or kind == 'interface') then
-      return
-    end
-    f.top[name] = { node = n, decl = decl, kind = kind, span = span or decl }
-  end
-
-  local function declare(decl, exported)
-    if decl:type() == 'ambient_declaration' then
-      decl = decl:named_child(0) or decl
-    end
-    local kind = KIND[decl:type()]
-    if kind then
-      local n = decl:field('name')[1]
-      if n then
-        remember(n, decl, kind)
-        if exported then
-          add_export(n, decl, kind)
-        end
-      end
-    elseif decl:type() == 'lexical_declaration' or decl:type() == 'variable_declaration' then
-      for d in decl:iter_children() do
-        if d:type() == 'variable_declarator' then
-          local n, v = d:field('name')[1], d:field('value')[1]
-          if n and n:type() == 'identifier' then
-            local k = (v and (v:type() == 'arrow_function' or v:type() == 'function_expression' or v:type() == 'function')) and 'function' or 'const'
-            remember(n, decl, k, d)
-            if exported then
-              add_export(n, decl, k)
-            end
-          end
-        end
-      end
-    end
-  end
-
-  for node in root:iter_children() do
-    local ty = node:type()
-    if ty == 'import_statement' then
-      local s = node:field('source')[1]
-      local spec = s and text_of(s, src):sub(2, -2)
-      for clause in node:iter_children() do
-        if clause:type() == 'import_clause' then
-          for c in clause:iter_children() do
-            if c:type() == 'identifier' then
-              f.imports[text_of(c, src)] = { spec = spec, name = 'default' }
-            elseif c:type() == 'namespace_import' then
-              local id = c:named_child(0)
-              if id then
-                f.imports[text_of(id, src)] = { spec = spec, name = '*' }
-              end
-            elseif c:type() == 'named_imports' then
-              for sp in c:iter_children() do
-                if sp:type() == 'import_specifier' then
-                  local n, a = sp:field('name')[1], sp:field('alias')[1]
-                  f.imports[text_of(a or n, src)] = { spec = spec, name = text_of(n, src) }
-                end
-              end
-            end
-          end
-        end
-      end
-    elseif ty == 'export_statement' then
-      local s = node:field('source')[1]
-      local decl = node:field('declaration')[1]
-      local is_default = false
-      for c in node:iter_children() do
-        if c:type() == 'default' then
-          is_default = true
-        end
-      end
-      if s then
-        local spec = text_of(s, src):sub(2, -2)
-        local clause
-        for c in node:iter_children() do
-          if c:type() == 'export_clause' then
-            clause = c
-          end
-        end
-        if clause then
-          for sp in clause:iter_children() do
-            if sp:type() == 'export_specifier' then
-              local n, a = sp:field('name')[1], sp:field('alias')[1]
-              f.reexports[#f.reexports + 1] = { spec = spec, as = text_of(a or n, src), name = text_of(n, src) }
-            end
-          end
-        else
-          f.reexports[#f.reexports + 1] = { spec = spec, star = true }
-        end
-      elseif decl and not is_default then
-        declare(decl, true)
-      elseif is_default then
-        -- `export default function App` and `export default App`: App, exported as default
-        local n = decl and decl:field('name')[1] or node:field('value')[1]
-        if decl then
-          declare(decl, false)
-        end
-        if n and (n:type() == 'identifier' or n:type() == 'type_identifier') then
-          f.local_exports[#f.local_exports + 1] = { name = text_of(n, src), as = 'default' }
-        end
-      else
-        for c in node:iter_children() do
-          if c:type() == 'export_clause' then
-            for sp in c:iter_children() do
-              if sp:type() == 'export_specifier' then
-                local n, a = sp:field('name')[1], sp:field('alias')[1]
-                f.local_exports[#f.local_exports + 1] = { name = text_of(n, src), as = text_of(a or n, src) }
-              end
-            end
-          end
-        end
-      end
-    else
-      declare(node, false)
-    end
-  end
-  for _, le in ipairs(f.local_exports) do
-    local top = f.top[le.name]
-    if top and not f.exports[le.as] then
-      local kind = top.kind
-      local name = le.name
-      local e = {
-        id = path .. ':' .. line_of(top.node) .. ':' .. name,
-        name = name,
-        kind = kind,
+  local names = {}
+  NAMED_BY[path] = names
+  for _, x in ipairs(F[path].exports) do
+    local id = path .. ':' .. x.line .. ':' .. x.name
+    if not EXPORTS[id] then
+      EXPORTS[id] = {
+        id = id,
+        name = x.name,
+        kind = x.kind,
         path = path,
-        line = line_of(top.node),
-        end_line = (select(1, top.decl:end_())) + 1,
-        members = members_of(top.decl, src),
+        line = x.line,
+        end_line = x.end_line,
+        members = x.members,
         uses = {},
         deps = {},
-        _decl = top.decl,
-        _range = { top.decl:range() },
+        _range = x.range,
       }
-      if not EXPORTS[e.id] then
-        EXPORTS[e.id] = e
-        LIST[#LIST + 1] = e
-      end
-      f.exports[le.as] = EXPORTS[e.id]
-    elseif f.imports[le.name] then
-      local im = f.imports[le.name]
-      f.reexports[#f.reexports + 1] = { spec = im.spec, as = le.as, name = im.name }
+      LIST[#LIST + 1] = EXPORTS[id]
     end
-  end
-  f.root = nil
-  for k, v in pairs(f.top) do
-    f.top[k] = { line = line_of(v.node), kind = v.kind, span = { v.span:range() }, end_line = (select(1, v.decl:end_())) + 1 }
-  end
-  for _, e in pairs(f.exports) do
-    e._decl = nil
-  end
-  if #LIST % 400 == 0 then
-    collectgarbage()
+    names[x.as] = EXPORTS[id]
   end
 end
-for _, e in ipairs(LIST) do
-  e._decl = nil
-end
-collectgarbage()
-timing.parse = ms(t)
 
 -- resolve (file, exported name) to an export, through barrels
 local memo = {}
@@ -587,7 +462,7 @@ local function find(path, name, depth)
   end
   memo[key] = false
   local f = F[path]
-  local hit = f and f.exports[name]
+  local hit = f and NAMED_BY[path][name]
   if not hit and f then
     for _, r in ipairs(f.reexports) do
       if r.star then
@@ -605,108 +480,9 @@ local function find(path, name, depth)
   return hit
 end
 
--- pass 2: uses and deps
-t = now()
-local Q = {}
-for _, lang in ipairs { 'typescript', 'tsx' } do
-  Q[lang] = vim.treesitter.query.parse(
-    lang,
-    [[
-    [(identifier) (type_identifier) (shorthand_property_identifier)] @id
-    (member_expression object: (identifier) @ns property: (property_identifier) @prop)
-    (nested_type_identifier module: (identifier) @ns name: (type_identifier) @prop)
-  ]]
-  )
-end
-local function excluded(node)
-  local p = node:parent()
-  while p do
-    local ty = p:type()
-    if ty == 'import_statement' or ty == 'export_clause' or (ty == 'export_statement' and p:field('source')[1]) then
-      return true
-    end
-    if ty == 'program' then
-      return false
-    end
-    p = p:parent()
-  end
-end
-local function role(node)
-  if node:type() == 'type_identifier' then
-    return 'type'
-  end
-  local p = node:parent()
-  if not p then
-    return 'read'
-  end
-  local pt = p:type()
-  if pt == 'member_expression' and p:field('property')[1] and p:field('property')[1]:id() == node:id() then
-    node = p
-    p = p:parent()
-    pt = p and p:type() or ''
-  elseif pt == 'nested_type_identifier' then
-    return 'type'
-  end
-  if
-    (pt == 'call_expression' and p:field('function')[1] and p:field('function')[1]:id() == node:id())
-    or pt == 'new_expression'
-    or pt == 'jsx_opening_element'
-    or pt == 'jsx_self_closing_element'
-  then
-    return 'call'
-  end
-  if pt == 'assignment_expression' and p:field('left')[1] and p:field('left')[1]:id() == node:id() then
-    return 'set'
-  end
-  if pt == 'member_expression' then
-    return 'read'
-  end
-  if pt == 'arguments' or pt == 'jsx_expression' then
-    return 'pass'
-  end
-  return 'read'
-end
-
 local CALLABLE = { ['function'] = true, component = true, class = true }
 local function is_test(path)
   return (path:find '%.test%.' or path:find '%.spec%.' or path:find '/__tests__/' or path:find '/tests/') ~= nil
-end
--- an identifier that declares a name, or sits in `typeof`, names no call
-local function declares(node)
-  local p = node:parent()
-  if not p then
-    return false
-  end
-  local pt = p:type()
-  if pt == 'jsx_closing_element' or pt == 'required_parameter' or pt == 'optional_parameter' then
-    return true
-  end
-  local nm = p:field('name')[1]
-  if nm and nm:id() == node:id() and pt ~= 'jsx_opening_element' and pt ~= 'jsx_self_closing_element' then
-    return true
-  end
-  while p do
-    pt = p:type()
-    if pt == 'type_query' then
-      return true
-    elseif pt:match '_statement$' or pt:match '_declaration$' or pt == 'program' then
-      return false
-    end
-    p = p:parent()
-  end
-  return false
-end
--- a test's call: `it`, `test`, `describe` and the like, `it.only`,
--- `test.each(rows)`
-local TESTS = { it = true, test = true, describe = true, bench = true, suite = true }
-local function test_callee(fn, src)
-  if fn and fn:type() == 'call_expression' then
-    fn = fn:field('function')[1]
-  end
-  while fn and fn:type() == 'member_expression' do
-    fn = fn:field('object')[1]
-  end
-  return fn and fn:type() == 'identifier' and text_of(fn, src) or nil
 end
 local NODES = {}
 -- a value's or type's id -> the set of ids of the declarations at a file's
@@ -716,19 +492,15 @@ local NAMED = { const = true, type = true, interface = true, enum = true }
 local LIBS = {} -- `library\nname` -> { library, name, uses }
 
 local nuses = 0
-local done = 0
-for path, f in pairs(F) do
-  f.root = vim.treesitter.get_string_parser(f.src, f.lang):parse()[1]:root()
+for _, path in ipairs(files) do
+  local f = F[path]
   local bound = {} -- local name -> export
   local ns = {} -- local namespace -> target path
-  local libs = {} -- local name -> { library, name }
+  local libs = {} -- local name -> library
   for localname, im in pairs(f.imports) do
     if im.spec then
       local target = resolve_spec(path, im.spec)
-      local lib = not target and library_of(im.spec)
-      if lib then
-        libs[localname] = { lib, im.name }
-      end
+      libs[localname] = not target and library_of(im.spec) or nil
       if target then
         if im.name == '*' then
           ns[localname] = target
@@ -739,186 +511,112 @@ for path, f in pairs(F) do
     end
   end
   local own = {} -- same-file top-level names -> the export, or where it is declared
-  for name, t in pairs(f.top) do
-    own[name] = f.exports[name] or { id = path .. ':' .. t.line .. ':' .. name, kind = t.kind, path = path }
+  for name, top in pairs(f.top) do
+    own[name] = NAMED_BY[path][name] or { id = path .. ':' .. top.line .. ':' .. name, kind = top.kind, path = path }
   end
   local at_row = {}
-  for name, t in pairs(f.top) do
-    for r = t.span[1], t.span[3] do
-      at_row[r] = own[name].id
+  for name, top in pairs(f.top) do
+    for r = top.span[1], top.span[3] do
+      at_row[r] = at_row[r] and at_row[r] < own[name].id and at_row[r] or own[name].id
     end
   end
 
-  -- what holds a use outside a function: the top-level declaration,
-  -- `export const list = query({ ... })` or `interface Props`, else the
-  -- title of the test it is in, `'counts each day'`
-  local function top_at(node, r)
-    for name, t in pairs(f.top) do
-      if t.span[1] <= r and r <= t.span[3] then
-        return name
-      end
-    end
-    local p = node:parent()
-    while p do
-      if p:type() == 'call_expression' and TESTS[test_callee(p:field('function')[1], f.src) or ''] then
-        local a = p:field('arguments')[1]
-        local title = a and a:named_child(0)
-        if title and (title:type() == 'string' or title:type() == 'template_string') then
-          return (text_of(title, f.src):gsub('%s+', ' '))
-        end
-      end
-      p = p:parent()
-    end
-  end
-
-  local q = Q[f.lang]
-  local ns_node
-  for cid, node in q:iter_captures(f.root, f.src) do
-    local cap = q.captures[cid]
-    local txt = text_of(node, f.src)
+  local hits = {}
+  for i, ref in ipairs(f.refs) do
+    local txt, r, c = ref[1], ref[2], ref[3]
     local hit
-    if cap == 'id' then
+    if ref[7] then
+      hit = ns[ref[7]] and find(ns[ref[7]], txt)
+    else
       hit = bound[txt] or own[txt]
-    elseif cap == 'ns' then
-      ns_node = ns[txt] and txt or nil
-    elseif cap == 'prop' and ns_node then
-      hit = find(ns[ns_node], txt)
-      ns_node = nil
     end
-    if hit and hit.path ~= path and not excluded(node) then
-      local r, c = node:start()
-      hit.uses[#hit.uses + 1] = { path = path, line = r + 1, col = c + 1, role = role(node) }
+    hits[i] = hit or false
+    if hit and hit.path ~= path then
+      hit.uses[#hit.uses + 1] = { path = path, line = r + 1, col = c + 1, role = ref[4] }
       nuses = nuses + 1
     end
-    if hit and NAMED[hit.kind] and not excluded(node) then
-      local by = at_row[(node:start())]
-      if by and by ~= hit.id then
-        USERS[hit.id] = USERS[hit.id] or {}
-        USERS[hit.id][by] = true
+    local by = hit and NAMED[hit.kind] and at_row[r]
+    if by and by ~= hit.id then
+      USERS[hit.id] = USERS[hit.id] or {}
+      USERS[hit.id][by] = true
+    end
+    local lib = ref[8] and libs[txt]
+    if lib then
+      local k = lib .. '\n' .. ref[8]
+      LIBS[k] = LIBS[k] or { library = lib, name = ref[8], uses = {} }
+      table.insert(LIBS[k].uses, { path = path, line = r + 1, col = c + 1, top = ref[9] })
+    end
+  end
+
+  -- the places named within a range, in order: each ref, and what it names
+  local function within(range, each)
+    local refs = f.refs
+    local lo, hi = 1, #refs + 1
+    while lo < hi do
+      local mid = math.floor((lo + hi) / 2)
+      local ref = refs[mid]
+      if ref[2] < range[1] or (ref[2] == range[1] and ref[3] < range[2]) then
+        lo = mid + 1
+      else
+        hi = mid
       end
     end
-    -- a library's name: as imported, or after a namespace or default
-    -- import's dot, else the local name a default or namespace has
-    local lb = cap == 'id' and libs[txt]
-    if lb and not excluded(node) then
-      local name, p = lb[2], node:parent()
-      if name == '*' or name == 'default' then
-        local prop = p
-          and (
-            (p:type() == 'member_expression' and p:field('object')[1] == node and p:field('property')[1])
-            or (p:type() == 'nested_type_identifier' and p:field('module')[1] == node and p:field('name')[1])
-          )
-        name = prop and text_of(prop, f.src) or txt
+    for i = lo, #refs do
+      local ref = refs[i]
+      if ref[2] > range[3] or (ref[2] == range[3] and ref[3] >= range[4]) then
+        return
       end
-      local k = lb[1] .. '\n' .. name
-      LIBS[k] = LIBS[k] or { library = lb[1], name = name, uses = {} }
-      local r, c = node:start()
-      table.insert(LIBS[k].uses, { path = path, line = r + 1, col = c + 1, top = top_at(node, r) })
+      each(ref, hits[i])
     end
   end
 
   -- deps: names inside each exported declaration, every place each is named
-  for _, e in pairs(f.exports) do
-    if e.path == path and not e._deps_done then
-      e._deps_done = true
-      local r = e._range
-      local decl = f.root:named_descendant_for_range(r[1], r[2], r[3], r[4])
-      for cid, node in q:iter_captures(decl, f.src, r[1], r[3] + 1) do
-        if q.captures[cid] == 'id' then
-          local txt = text_of(node, f.src)
-          if txt ~= e.name then
-            local target = bound[txt]
-            if target == nil and own[txt] ~= nil then
-              target = own[txt]
-            end
-            if target ~= nil then
-              local l, c = node:start()
-              e.deps[#e.deps + 1] = { name = txt, line = l + 1, col = c + 1, target = target and target.id or vim.NIL }
-            end
-          end
+  local told = {}
+  for _, x in ipairs(f.exports) do
+    local e = NAMED_BY[path][x.as]
+    if not told[e] then
+      told[e] = true
+      within(e._range, function(ref, hit)
+        if hit and not ref[7] and ref[1] ~= e.name then
+          e.deps[#e.deps + 1] = { name = ref[1], line = ref[2] + 1, col = ref[3] + 1, target = hit.id }
         end
-      end
+      end)
     end
   end
   -- calls: each callable named in a value position, in source order
-  local function calls_in(node, out)
-    local sr, _, er = node:range()
-    local at
-    for cid, n in q:iter_captures(node, f.src, sr, er + 1) do
-      local cap = q.captures[cid]
-      local hit
-      if cap == 'id' and n:type() ~= 'type_identifier' then
-        local txt = text_of(n, f.src)
-        hit = bound[txt] or own[txt]
-      elseif cap == 'ns' then
-        at = ns[text_of(n, f.src)]
-      elseif cap == 'prop' and at then
-        hit, at = find(at, text_of(n, f.src)), nil
+  local function calls_in(range, calls)
+    within(range, function(ref, hit)
+      if hit and CALLABLE[hit.kind] and not ref[5] and (ref[7] or not ref[6]) then
+        calls[#calls + 1] = { hit.id, ref[2] + 1, ref[3] + 1 }
       end
-      if hit and CALLABLE[hit.kind] and not declares(n) then
-        local l, c = n:start()
-        out[#out + 1] = { hit.id, l + 1, c + 1 }
-      end
-    end
-    return out
+    end)
+    return calls
   end
-  for name, t in pairs(f.top) do
-    local kind = CALLABLE[t.kind] and t.kind or t.kind == 'const' and 'value'
+  for name, top in pairs(f.top) do
+    local kind = CALLABLE[top.kind] and top.kind or top.kind == 'const' and 'value'
     if kind then
-      local s = t.span
-      local id = path .. ':' .. t.line .. ':' .. name
+      local id = path .. ':' .. top.line .. ':' .. name
       NODES[#NODES + 1] = {
         id = id,
         name = name,
         kind = kind,
         path = path,
-        line = t.line,
-        end_line = t.end_line,
+        line = top.line,
+        end_line = top.end_line,
         exported = EXPORTS[id] ~= nil,
-        calls = calls_in(f.root:named_descendant_for_range(s[1], s[2], s[3], s[4]), {}),
+        calls = calls_in(top.span, {}),
       }
     end
   end
-  -- the file's top: what runs when it loads, outside every callable and
-  -- every value; a destructuring's calls are its own
   local calls = {}
-  local function owns(decl)
-    if decl:type() == 'lexical_declaration' or decl:type() == 'variable_declaration' then
-      for d in decl:iter_children() do
-        local n = d:type() == 'variable_declarator' and d:field('name')[1]
-        local v = n and n:type() ~= 'identifier' and d:field('value')[1]
-        if v then
-          calls_in(v, calls)
-        end
-      end
-    end
-  end
-  for node in f.root:iter_children() do
-    local ty = node:type()
-    if ty == 'export_statement' then
-      local decl, v = node:field('declaration')[1], node:field('value')[1]
-      if decl then
-        owns(decl)
-      elseif v and v:type() ~= 'identifier' then
-        calls_in(v, calls)
-      end
-    elseif ty == 'lexical_declaration' or ty == 'variable_declaration' then
-      owns(node)
-    elseif not (KIND[ty] or ty == 'import_statement' or ty == 'ambient_declaration' or ty == 'comment') then
-      calls_in(node, calls)
-    end
+  for _, range in ipairs(f.loads) do
+    calls_in(range, calls)
   end
   if #calls > 0 or is_test(path) then
-    local last = select(1, f.root:end_())
-    NODES[#NODES + 1] = { id = path .. ':0:', name = '', kind = 'module', path = path, line = 0, end_line = last + 1, exported = false, calls = calls }
-  end
-  f.root, f.src = nil, nil
-  done = done + 1
-  if done % 400 == 0 then
-    collectgarbage()
+    NODES[#NODES + 1] = { id = path .. ':0:', name = '', kind = 'module', path = path, line = 0, end_line = f.last, exported = false, calls = calls }
   end
 end
-timing.uses = ms(t)
+timing.link = ms(t)
 timing.total = ms(T0)
 
 local pkgs, seen = {}, {}
@@ -932,7 +630,7 @@ end
 table.sort(pkgs)
 local exports = {}
 for _, e in ipairs(LIST) do
-  e._decl, e._deps_done, e._range = nil, nil, nil
+  e._range = nil
   exports[#exports + 1] = e
 end
 table.sort(exports, function(a, b)
@@ -956,9 +654,8 @@ local fh = assert(io.open(out, 'w'))
 table.sort(NODES, function(a, b)
   return a.id < b.id
 end)
-fh:write(vim.json.encode {
+local json = vim.json.encode {
   source = 'treesitter',
-  version = 9,
   repo = repo,
   ms = timing,
   packages = pkgs,
@@ -967,7 +664,9 @@ fh:write(vim.json.encode {
   users = users,
   libs = libs,
   notes = { 'imports resolved by relative path and tsconfig paths only; a local that shadows an imported or top-level name still counts' },
-})
+}
+-- the version first: seam reads it from the start of the file, without the rest
+fh:write('{"version":9,' .. json:sub(2))
 fh:close()
 local used = 0
 for _, e in ipairs(exports) do

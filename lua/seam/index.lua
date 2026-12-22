@@ -56,9 +56,10 @@ function M.version(root)
   if not fh then
     return 0
   end
-  local s = fh:read '*a'
+  -- its first key; an older index has it anywhere in some megabytes
+  local v = (fh:read(64) or ''):match '^{"version":(%d+)' or (fh:read '*a'):match '"version":%s*(%d+)'
   fh:close()
-  return tonumber(s:match '"version":%s*(%d+)') or 1
+  return tonumber(v) or 1
 end
 
 --- The call graph from the JSON's nodes: what each calls as written, and who
@@ -105,6 +106,22 @@ function M.read(file, filter)
   local fh = assert(io.open(file, 'r'))
   local s = fh:read '*a'
   fh:close()
+  -- some megabytes of tables, all of them kept: nothing for the collector to find meanwhile
+  collectgarbage 'stop'
+  local ok, m = xpcall(M.made, debug.traceback, s, filter)
+  collectgarbage 'restart'
+  if not ok then
+    error(m, 0)
+  end
+  M.attach_types(m, vim.fs.dirname(file))
+  return m
+end
+
+--- The model of an index's JSON, `filter` applied, without its types.
+---@param s string
+---@param filter? seam.Filter
+---@return table
+function M.made(s, filter)
   local d = vim.json.decode(s, { luanil = { object = true, array = true } })
   local m = {
     version = d.version or 1,
@@ -167,22 +184,41 @@ function M.read(file, filter)
   if filter then
     filters.apply(filter, m)
   end
-  M.attach_types(m, vim.fs.dirname(file))
   return m
 end
 
+local TYPED = { sigs = true, flows = true, flowlist = true }
+
 --- Hang what the TypeScript server said of each callable on a model with a
---- call graph, from `types.json` in `dir`, when it is there.
+--- call graph, from `types.json` in `dir`, when it is there: read the first
+--- time the model is asked for its `sigs`, `flows` or `flowlist`, so the
+--- tree, which has no use for them, is on screen before they are.
 ---@param m table
 ---@param dir string
 function M.attach_types(m, dir)
   if not m.graph then
     return
   end
-  local hovers, news = types.read(dir .. '/types.json')
-  if hovers then
-    types.attach(m, hovers, news)
-  end
+  m.sigs, m.flows, m.flowlist = nil, nil, nil
+  setmetatable(m, {
+    __index = function(_, k)
+      if not TYPED[k] then
+        return nil
+      end
+      setmetatable(m, nil)
+      collectgarbage 'stop'
+      local hovers, news = types.read(dir .. '/types.json')
+      local ok, err = true, nil
+      if hovers then
+        ok, err = pcall(types.attach, m, hovers, news)
+      end
+      collectgarbage 'restart'
+      if not ok then
+        error(err, 0)
+      end
+      return rawget(m, k)
+    end,
+  })
 end
 
 --- Read the repo's indexes, each source's JSON, or only `only`; one that has
@@ -245,10 +281,18 @@ function M.model()
   return st.models[st.cur]
 end
 
+-- asked of every row of the tree each time it is drawn
+local tests = {}
+
 ---@param path string
 ---@return boolean
 function M.is_test(path)
-  return (path:find '%.test%.' or path:find '%.spec%.' or path:find '/__tests__/' or ('/' .. path):find '/tests?/') ~= nil
+  local t = tests[path]
+  if t == nil then
+    t = (path:find '%.test%.' or path:find '%.spec%.' or path:find '/__tests__/' or ('/' .. path):find '/tests?/') ~= nil
+    tests[path] = t
+  end
+  return t
 end
 
 --- The path and line of an id, 'path:line:name'.
@@ -343,10 +387,11 @@ function M.types(root, again, quiet)
   end
   if not again and vim.uv.fs_stat(out .. '/types.json') then
     refused[root] = nil
-    -- written while these models were loaded without it
+    -- written while these models were loaded without it; one not asked for its types yet
+    -- reads them when it is
     if st.root == root then
       for _, m in pairs(st.models) do
-        if not m.flows then
+        if not getmetatable(m) and not m.flows then
           M.attach_types(m, out)
         end
       end
@@ -392,12 +437,16 @@ end
 
 -- treesitter's index of `root` written to `to` in a headless Neovim of its own, then stamped
 -- with when it was started: a file written after that is newer than the index, whatever
--- the index read of it
-local function extract(root, to, cb)
+-- the index read of it. Beside it `scans`, what it read of each file, so the next one reads
+-- only the files written since; `fresh` reads them all
+local function extract(root, to, fresh, cb)
   local sec, usec = vim.uv.gettimeofday()
   local started = sec + usec / 1e6
-  local script = ROOT .. '/scripts/extract.lua'
-  vim.system({ vim.v.progpath, '--headless', '--clean', '-l', script, root, to }, { text = true }, function(res)
+  local script, scans = ROOT .. '/scripts/extract.lua', M.dir(root) .. '/scans'
+  if fresh then
+    os.remove(scans)
+  end
+  vim.system({ vim.v.progpath, '--headless', '--clean', '-l', script, root, to, scans }, { text = true }, function(res)
     vim.schedule(function()
       if res.code == 0 then
         vim.uv.fs_utime(to, started, started)
@@ -422,7 +471,7 @@ function M.index(root, done)
   local t = vim.uv.hrtime()
   vim.notify('seam: indexing ' .. vim.fn.fnamemodify(root, ':~') .. ' with treesitter…')
   local tmp = part(root, 'treesitter.json')
-  extract(root, tmp, function(res)
+  extract(root, tmp, true, function(res)
     if res.code ~= 0 then
       os.remove(tmp)
       vim.notify('seam: indexing failed\n' .. (res.stderr or ''), vim.log.levels.ERROR)
@@ -462,8 +511,9 @@ end
 --- its own, put in place once it is whole. Until then the index on disk and
 --- the models loaded are the ones there were. `done(true)` once it is in
 --- place, `done(false)` when treesitter would not, the index as it was.
+--- Only the files written since are read again, a fraction of a second.
 --- The TypeScript server is then asked for the types of the new index, as
---- when a repo is first indexed: they take ten times as long and nothing
+--- when a repo is first indexed: they take some seconds and nothing
 --- waits on them, the screens drawn again when they land. Until then a
 --- callable has the types the old index had for it, if it is where it was.
 --- Asked again while it runs, the one run answers both.
@@ -485,7 +535,7 @@ function M.refresh(root, done)
       f(ok)
     end
   end
-  extract(root, ti, function(res)
+  extract(root, ti, false, function(res)
     if res.code ~= 0 then
       os.remove(ti)
       vim.notify('seam: indexing failed, the index is as it was\n' .. (res.stderr or ''), vim.log.levels.ERROR)

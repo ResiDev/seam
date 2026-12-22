@@ -43,34 +43,85 @@ for _, n in ipairs(nodes) do
   end
 end
 
+-- A file is opened, everything in it asked at once, and closed once it is
+-- all answered. OPEN files are out at a time: the server is never idle for
+-- want of a question, and never holds more of the repo open than that.
+local OPEN = 8
 local sigs, asked, answered = {}, 0, 0
-for path, list in pairs(byfile) do
-  local buf = vim.fn.bufadd(repo .. '/' .. path)
-  vim.fn.bufload(buf)
-  vim.bo[buf].filetype = path:match '%.tsx$' and 'typescriptreact' or 'typescript'
-  vim.lsp.buf_attach_client(buf, id)
-  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+local out_now, left = 0, 0
+
+local function said(n, res)
+  local v = res and res.contents
+  local s = type(v) == 'table' and (v.value or v[1] and (v[1].value or v[1])) or v
+  if type(s) == 'string' and s ~= '' then
+    sigs[n.id] = vim.trim((s:match '```%w*\n(.-)\n```' or s))
+    answered = answered + 1
+  end
+end
+
+local function ask(path, list)
+  local uri = vim.uri_from_fname(repo .. '/' .. path)
+  local lines = vim.fn.readfile(repo .. '/' .. path)
+  client:notify('textDocument/didOpen', {
+    textDocument = {
+      uri = uri,
+      languageId = path:match '%.tsx$' and 'typescriptreact' or 'typescript',
+      version = 0,
+      text = table.concat(lines, '\n') .. '\n',
+    },
+  })
+  -- one more than the questions, so that a file with none is closed too
+  local waiting = 1
+  out_now = out_now + 1
+  local function done()
+    waiting = waiting - 1
+    if waiting == 0 then
+      client:notify('textDocument/didClose', { textDocument = { uri = uri } })
+      out_now, left = out_now - 1, left - 1
+    end
+  end
   for _, n in ipairs(list) do
     local pat = '%f[%w_$]' .. vim.pesc(n.name) .. '%f[^%w_$]'
     for l = n.line, math.min(n.line + 3, #lines) do
       local c = lines[l]:find(pat)
       if c then
-        asked = asked + 1
-        local res = client:request_sync('textDocument/hover', {
-          textDocument = { uri = vim.uri_from_bufnr(buf) },
-          position = { line = l - 1, character = c - 1 },
-        }, 20000, buf)
-        local v = res and res.result and res.result.contents
-        local s = type(v) == 'table' and (v.value or v[1] and (v[1].value or v[1])) or v
-        if type(s) == 'string' and s ~= '' then
-          sigs[n.id] = vim.trim((s:match '```%w*\n(.-)\n```' or s))
-          answered = answered + 1
+        asked, waiting = asked + 1, waiting + 1
+        local sent = client:request('textDocument/hover', {
+          textDocument = { uri = uri },
+          position = { line = l - 1, character = vim.str_utfindex(lines[l], client.offset_encoding, c - 1) },
+        }, function(_, res)
+          said(n, res)
+          done()
+        end)
+        if not sent then
+          done()
         end
         break
       end
     end
   end
-  vim.api.nvim_buf_delete(buf, { force = true })
+  done()
+end
+
+local paths = vim.tbl_keys(byfile)
+table.sort(paths)
+left = #paths
+for _, path in ipairs(paths) do
+  vim.wait(20000, function()
+    return out_now < OPEN
+  end, 1)
+  ask(path, byfile[path])
+end
+-- the first answers wait for the server to read the whole repo; after that one a minute late never comes
+repeat
+  local before = answered
+  vim.wait(60000, function()
+    return left == 0 or client:is_stopped()
+  end, 2)
+until left == 0 or client:is_stopped() or answered == before
+if left > 0 then
+  io.stderr:write(('types: the server stopped answering, %d of %d callables in\n'):format(answered, asked))
+  os.exit(1)
 end
 
 -- which calls of a class are `new`: the source just before the call says so

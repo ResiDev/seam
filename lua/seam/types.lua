@@ -26,14 +26,19 @@ local M = {}
 local OPEN = { ['('] = ')', ['['] = ']', ['{'] = '}', ['<'] = '>' }
 local CLOSE = { [')'] = true, [']'] = true, ['}'] = true, ['>'] = true }
 
---- Walk `s` from `i`, calling `at(j, c)` for each character outside brackets
---- and strings, until it returns true or a closing bracket of the level `i`
---- starts in. `=>` is an arrow, not a closing angle.
+--- Walk `s` from `i`, calling `at(j, c)` for each `,` `:` `;` and opening
+--- bracket outside brackets and strings, until it returns true or a closing
+--- bracket of the level `i` starts in. `=>` is an arrow, not a closing angle.
 ---@return integer|nil j where it stopped
 local function scan(s, i, at)
   local depth, n = 0, #s
   local j = i
-  while j <= n do
+  while true do
+    -- thousands of hovers are read as seam opens: straight to the next character that counts
+    j = s:find('["\'`()%[%]{}<>,:;]', j)
+    if not j then
+      return nil
+    end
     local c = s:sub(j, j)
     if c == '"' or c == "'" or c == '`' then
       local k = j + 1
