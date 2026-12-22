@@ -195,7 +195,7 @@ local function subject()
     if x and x.kind == 'type' then
       return { path = x.path, line = x.line, name = x.name }
     end
-    return x and x.kind == 'file' and { path = x.path, line = 1 } or nil
+    return x and (x.kind == 'file' or x.kind == 'other') and { path = x.path, line = 1 } or nil
   end
   if st.screen == 'review' then
     return require('seam.review.tabs').place()

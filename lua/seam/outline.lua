@@ -17,7 +17,7 @@ local function path_of(id)
 end
 
 ---@class seam.Outline
----@field order 'tree'|'used'|'calls'
+---@field order 'tree'|'used'|'calls'|'read' 'read' the reading list, whose rows are seam.reading's
 ---@field open table<string, boolean> a row's key -> opened (true) or closed (false); nil is its default
 ---@field only_changed boolean|nil `gc`: only the rows the range changed, their folders and files open until closed
 ---@field open_tree table<string, boolean>|nil while `gc` is on, the tree's own `open`, put back when it is off
@@ -494,6 +494,9 @@ end
 ---@return seam.ORow[]
 function M.rows(m, o)
   local out = {}
+  if o.order == 'read' then
+    return require('seam.reading').rows(m, o) or out
+  end
   if o.order ~= 'tree' then
     local fan = M.fan(m)
     for _, e in ipairs(flat(m, o)) do
@@ -717,7 +720,7 @@ function M.fold(m, o, rows, i, k)
     return nil
   end
   if k == '-' or k == '+' then
-    local layer = k == '-' and innermost(rows) or o.order == 'tree' and outermost(rows) or {}
+    local layer = k == '-' and innermost(rows) or o.order ~= 'used' and o.order ~= 'calls' and outermost(rows) or {}
     if #layer == 0 then
       return nil
     end

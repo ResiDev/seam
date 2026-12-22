@@ -9,6 +9,7 @@ local draw = require 'seam.draw'
 local index = require 'seam.index'
 local lit = require 'seam.review.lit'
 local outline = require 'seam.outline'
+local reading = require 'seam.reading'
 local rindex = require 'seam.review.index'
 local signs = require 'seam.signs'
 local theme = require 'seam.theme'
@@ -25,7 +26,7 @@ local COUNTS, WIDER = 5, 18
 -- and with the counts on a tree that has changes, room for the lines added
 -- and removed before them
 local STATS = 11
-local WORDS = { used = 'most used first', calls = 'built from most first' }
+local WORDS = { used = 'most used first', calls = 'built from most first', read = 'to read, most changed and used first' }
 local LIT = { f = '%#SeamShowF#', t = '%#SeamShowT#', v = '%#SeamShowV#' }
 
 --- The tree's width: wider with the counts, the sorted list's wider again.
@@ -62,7 +63,7 @@ function M.name(m, x)
     return ''
   elseif x.kind == 'fn' then
     return shape(m.graph.nodes[x.id])
-  elseif x.kind == 'file' then
+  elseif x.kind == 'file' or x.kind == 'other' then
     return x.path:match '[^/]+$'
   elseif x.kind == 'type' then
     return x.name
@@ -185,6 +186,14 @@ function M.titles(o)
   if not M.counted(o) then
     return bar
   end
+  if o.order == 'read' then
+    -- how much is read, the first part's title, and what of the range is not here
+    local n, all = reading.progress()
+    local hid = reading.hidden()
+    local said = ('%d of %d read'):format(n, all) .. (hid > 0 and (', %d hidden'):format(hid) or '')
+    local tb, tw = arrange.strip('tree', true)
+    return tb .. '%#SeamBold#   ' .. said .. '%#SeamLabel#' .. string.rep(' ', ends(o) - tw - 3 - #said - #'used by') .. 'used by'
+  end
   local USED_END, CALLS_END = ends(o)
   local function hl(which)
     return o.order == which and '%#SeamBold#' or '%#SeamLabel#'
@@ -208,7 +217,7 @@ local function tree_row(m, x)
   elseif x.kind == 'type' then
     return row { at = { path = x.path, line = x.line, name = x.name } }
   end
-  return row { kind = x.kind, path = x.path }
+  return row { kind = x.kind == 'other' and 'file' or x.kind, path = x.path }
 end
 
 --- The rows of the tree.
@@ -234,10 +243,20 @@ function M.rows(buf, m, o, rows)
     wa = math.max(wa, (x.add or 0) > 0 and #tostring(x.add) + 1 or 0)
     wd = math.max(wd, (x.del or 0) > 0 and #tostring(x.del) + 1 or 0)
   end
+  local read_list = o.order == 'read'
+  local TITLE = {}
+  for _, g in ipairs(reading.GROUPS) do
+    TITLE[g.key] = g.title
+  end
   for _, x in ipairs(rows) do
     local r = tree_row(m, x)
-    -- the range's sign in the left column
-    r:add(x.sign or ' ', x.sign and signs.HL[x.sign])
+    -- a part of the reading list, its title under the row before it
+    if read_list and x.group and out[#out] then
+      out[#out].virt_lines = { { { '' } }, { { '  ' .. TITLE[x.group], 'SeamSection' }, { '  ' .. x.in_group, 'SeamLabel' } } }
+    end
+    -- the range's sign in the left column, or a file ticked off
+    local ticked = x.sign and x.depth ~= nil and (x.kind == 'file' or x.kind == 'other' or x.file) and reading.is_read(x.path)
+    r:add(ticked and '✓' or x.sign or ' ', x.sign and signs.HL[x.sign])
     r:add ' '
     local ges = G and rindex.chunks(G, m, x)
     local glit = ges and lit.on(ges)
@@ -283,6 +302,14 @@ function M.rows(buf, m, o, rows)
     -- in the sorted list a declaration's file, dim after its name: what of
     -- it the name leaves, at least 12 columns of it
     local file = flat and x.depth == 0 and (x.kind == 'fn' or x.kind == 'type') and x.path:match '[^/]+$'
+    -- in the reading list a file's folder, its nearest end
+    if read_list and x.depth == 0 then
+      file = x.path:match '^(.*)/[^/]*$'
+      local most = math.max(12, room - api.nvim_strwidth(M.name(m, x)) - 4)
+      if file and api.nvim_strwidth(file) > most then
+        file = '…' .. vim.fn.strcharpart(file, vim.fn.strchars(file) - most + 1)
+      end
+    end
     if file then
       local w = math.min(#file + 2, math.max(12, room - api.nvim_strwidth(M.name(m, x))))
       room = room - w
@@ -340,6 +367,9 @@ function M.rows(buf, m, o, rows)
         r:to(CALLS_END - #tostring(x.calls)):add(tostring(x.calls), calls_hl)
       end
     end
+    if ticked then
+      r.h[#r.h + 1] = { 0, r.b, 'SeamDim', 335 }
+    end
     -- its open threads after the row; before the lines added and removed
     -- when it has those, which end at the tree's edge
     if cov and not stat then
@@ -361,7 +391,21 @@ function M.rows(buf, m, o, rows)
     end
     out[#out + 1] = r
   end
-  if #out == 0 then
+  if #out == 0 and read_list then
+    local wait = changes.waiting()
+    local C = changes.get()
+    local _, at, all = nil, 0, 0
+    if C then
+      _, at, all = reading.list(m, C)
+    end
+    out[1] = row():add(
+      wait and '  ' .. wait
+        or all > at and ('  putting %d changed files in order…'):format(all)
+        or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
+        or '  nothing changed from ' .. changes.range().from .. ' to the working tree',
+      'SeamLabel'
+    )
+  elseif #out == 0 then
     local wait = o.only_changed and changes.waiting()
     out[1] = row():add(
       wait and '  ' .. wait
@@ -444,6 +488,10 @@ function M.pane_head(buf, m, o, x, sv)
     elseif WORDS[o.order] and x.used then
       h:add(o.order == 'used' and ('   used by ' .. x.used) or ('   built from ' .. x.calls), 'SeamLabel')
     end
+  elseif x and x.kind == 'other' then
+    h:add(M.name(m, x), 'SeamBold'):add('   file in ', 'SeamLabel')
+    draw.path(h, x.path:match '^(.*/)' or '')
+    h:add(count and ('   ' .. count) or '', 'SeamLabel')
   elseif x and x.kind == 'file' then
     h:add(M.name(m, x), 'SeamBold')
     M.file_in(h, x.path)

@@ -19,6 +19,8 @@ local M = {}
 local row, plural = draw.row, draw.plural
 
 M.DISPLAYS = { 'changes only', 'whole file' }
+-- the most lines changed of a file not TypeScript, a lock file say, that are drawn
+M.LONG = 4000
 -- the file and the declaration a row stands for: nil for a file's own name
 local function subject(m, x)
   if x.kind == 'fn' then
@@ -105,7 +107,7 @@ function M.has(m, x, own)
   end
   local path, name = subject(m, x)
   if not name then
-    return C.files[path] ~= nil
+    return C.files[path] ~= nil or C.others[path] ~= nil
   end
   return changes.decl(C, path, name) ~= nil or (not own and x.kind == 'fn' and #M.types_changed(m, C, m.graph.nodes[x.id]) > 0)
 end
@@ -125,7 +127,7 @@ function M.count(m, x)
   end
   local path, name = subject(m, x)
   if not name then
-    local s = C.files[path]
+    local s = C.files[path] or (C.others[path] or {}).state
     return s == 'new' and 'new file' or s == 'gone' and 'file gone' or nil
   end
   local d = changes.decl(C, path, name)
@@ -460,6 +462,14 @@ function M.draw(out, x, m, display, ctx)
         folded = fo.folded,
       })
     end
+  end
+  local other = x.kind == 'other' and C.others[path]
+  if other and (other.binary or other.add + other.del > M.LONG) then
+    out[#out + 1] = row({ at = { path = path, line = 1 } }):add(
+      other.binary and ' not text, or too big to show: gf opens it' or (' %d lines changed, too many to show: gf opens it'):format(other.add + other.del),
+      'SeamLabel'
+    )
+    return
   end
   if not name then
     local start_idx = #out + 1
