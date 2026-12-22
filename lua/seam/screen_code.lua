@@ -340,8 +340,9 @@ local function moved()
   local x = n and name_row(m, e, n) or ref_row(m, rf)
   local node, l = fn_here(m, e)
   if x then
-    -- the function's own name, at its declaration
-    x.own = node ~= nil and x.kind == 'fn' and x.id == node.id or nil
+    -- the function's own name, or a type's, on lines of its own
+    local here = l and x.path == e.path
+    x.own = here and ((x.kind == 'fn' and node ~= nil and x.id == node.id) or (x.kind == 'type' and l >= x.line and l <= (x.end_line or x.line))) or nil
   else
     -- a line with no name on it: the function it sits in; outside every function, the
     -- type the code is while on its lines, else the file

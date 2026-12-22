@@ -132,8 +132,10 @@ view: `D` turns the diff on in Code and Types (What changed, below).
   the left is showing: its tabs are the Map and Types, the Map first, what
   it is built from and used by, in Code's place. A name in the code has its
   Code as before. `<Tab>` to Types stays chosen; the Map there is Code
-  chosen, so the next name shows its code. With the diff on and the
-  function changed, its Code is the changes alone, and stays.
+  chosen, so the next name shows its code. The diff on changes nothing
+  here: the left has the changes inline (its Code stayed at first, and a
+  review, which has the diff on, was the same code twice). A type on its
+  own lines is the same; one with no Map has Types.
 - **Where it's called is the Map's foot.** The cursor on a caller or a
   call in the Map shows the line that calls it, so "used by" and "called
   at" are one place.

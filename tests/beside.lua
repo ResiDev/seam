@@ -1,5 +1,5 @@
 -- The code screen's pane beside the code it is about: the Map in Code's place, so it never
--- shows what the left does; Code again on the next name, and with the diff on.
+-- shows what the left does, the diff on or off; Code again on the next name.
 --   nvim -l tests/beside.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
@@ -42,7 +42,7 @@ end
 
 eq(tabs(own), { 'Map', 'Types' }, 'the left shows its code: the Map in Code’s place')
 eq(tabs(other), { 'Code', 'Types', 'Map' }, 'a name in the code has its own')
-eq(tabs(typed), { 'Code', 'Types' }, 'a type nothing takes or gives has no Map: its Code stays')
+eq(tabs(typed), { 'Types' }, 'a type nothing takes or gives has no Map: Types alone')
 
 local sv = views.new()
 eq(shown(own, sv), 'Map', 'the first shown is the Map')
@@ -57,7 +57,7 @@ views.step(other, sv, -1)
 eq(shown(other, sv), 'Map', 'the Map chosen on a name')
 eq(shown(own, sv), 'Map', 'is the Map here too')
 
--- the diff on, and the function changed: what changed, which the left does not say alone
+-- the diff on, and the function changed: the left has its changes inline, so no Code here either
 changed.on = function()
   return true
 end
@@ -65,8 +65,9 @@ changed.has = function()
   return true
 end
 sv = views.new()
-eq(tabs(own), { 'Code', 'Types', 'Map' }, 'with the diff on its Code is what changed, and stays')
-eq(shown(own, sv), 'Code', 'and is shown')
+eq(tabs(own), { 'Map', 'Types' }, 'with the diff on too, the Map in Code’s place')
+eq(shown(own, sv), 'Map', 'and is shown')
+eq(shown(other, sv), 'Code', 'a name in the code has its changes')
 
 io.stdout:write(('beside: %d checks, %d failures\n'):format(checks, #failures))
 os.exit(#failures == 0 and 0 or 1)
