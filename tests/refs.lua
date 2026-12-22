@@ -72,8 +72,8 @@ for _, b in ipairs { 'here', 't3/here' } do
 end
 eq(
   places(),
-  { { { 'stacked' }, 1, { 'four' } }, { { 'main', 'old', 't3/a', 't3/b' }, 2, { 'three' } }, { {}, 4, { 'two', 'one' } } },
-  'branches left at one commit are one place, the main one named first; those at HEAD none'
+  { { { 'stacked' }, 1, { 'four' } }, { { 'main', 'old', 't3/a', 't3/b' }, 2, { 'four', 'three' } }, { {}, 4, { 'four', 'three', 'two', 'one' } } },
+  'branches left at one commit are one place, between equals the main one named first; those at HEAD none; all the commits since under each'
 )
 
 -- a branch gone its own way since is where it was left, not its last commit
@@ -82,8 +82,14 @@ local five = commit 'five'
 git('update-ref', 'refs/remotes/origin/main', five)
 git('update-ref', 'refs/remotes/origin/other', two)
 git('checkout', '-q', 'work')
-eq(places()[2], { { 'main', 'old', 't3/a', 't3/b', 'origin/other' }, 2, { 'three' } }, 'one with commits of its own; a remote’s not named twice')
-eq(refs.timeline(repo).places[2].from, two, 'and the range is from the commit it was left at')
+eq(
+  places()[1],
+  { { 'main', 'old', 't3/a', 't3/b', 'origin/other' }, 2, { 'four', 'three' } },
+  'the one last worked on first, though left longer ago; a remote’s not named twice'
+)
+eq(places()[2][1], { 'stacked' }, 'then the one worked on before it')
+eq(refs.timeline(repo).places[1].when, git('log', '-1', '--format=%cr', 'main'), 'dated by the last commit in the branch, not the one it was left at')
+eq(refs.timeline(repo).places[1].from, two, 'and the range is from the commit it was left at')
 
 -- the names
 local T = refs.timeline(repo)
@@ -95,15 +101,15 @@ local function named(id)
   end
 end
 eq(refs.list(T)[1].id, 'HEAD', 'HEAD first')
-eq(named 't3/b', { two, 't3/b', 'left 2 commits ago' }, 'every branch can be typed')
+eq(named 't3/b', { two, 't3/b', '2 commits since' }, 'every branch can be typed')
 eq(named 't3/here', { 'HEAD', nil, 'no commit since' }, 'one at HEAD too')
-eq(named(three), { two, 'the last 2 commits', T.commits[2].when }, 'a commit is picked with what it changed')
+eq(named(three), { two, 'the last 2 commits', '' }, 'a commit is picked with what it changed')
 eq(refs.known(repo, 'HEAD~2'), true, 'a ref typed that git knows')
 eq(refs.known(repo, 'nothing'), false, 'and one it does not')
 
 -- merged in: from where it was last left, only the commits here it has not
 git('merge', '-q', '--no-edit', '-m', 'merge main', 'main')
-local merged = refs.timeline(repo).places[3]
+local merged = refs.timeline(repo).places[1]
 eq(
   { merged.from, merged.names, merged.n },
   { five, { 'main' }, 3 },
@@ -117,14 +123,12 @@ local function kinds(open)
     return x.kind == 'head' and 'HEAD' or x.kind == 'place' and refs.place_name(x.place) or x.commit.subject
   end, since.rows(T, open))
 end
-eq(kinds {}, { 'HEAD', 'stacked', 'main', 'the first commit' }, 'closed: a row a place')
-eq(kinds { [two] = true }, { 'HEAD', 'stacked', 'main', 'three', 'the first commit' }, 'open: its commits under it')
+eq(kinds {}, { 'HEAD', 'main', 'stacked', 'the first commit' }, 'closed: a row a place')
+eq(kinds { [two] = true }, { 'HEAD', 'main', 'four', 'three', 'stacked', 'the first commit' }, 'open: the commits since under it')
 local rows = since.rows(T, { [two] = true })
-eq(
-  { since.held(rows, 1), since.held(rows, 2), since.held(rows, 3), since.held(rows, 4) },
-  { 1, 2, 4, 4 },
-  'a range holds the rows above, and an open place its commits'
-)
+eq({ since.left_out(rows, 2) }, {}, 'a place leaves none of its commits out')
+eq({ since.left_out(rows, 3) }, { 4, 4 }, 'a commit those before it, and no other place')
+eq({ since.left_out(rows, 4) }, {}, 'the last of them none')
 
 vim.fn.delete(repo, 'rf')
 io.stdout:write(('refs: %d checks, %d failures\n'):format(checks, #failures))

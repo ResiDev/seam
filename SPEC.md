@@ -507,7 +507,8 @@ seam in its worktree, and pick its start with `f`. Then:
   what changed since, at once. The range ends at the working tree, so a
   branch only says where it was left, its merge base with HEAD: the list has
   a row for each such commit, not for each branch, and opens to the commits
-  between. On synapse 59 refs are 8 rows. The rows a range holds are lit.
+  since. On synapse 59 refs are 8 rows. They go by the last commit made in
+  the branch, not by where it was left: the one worked on last is on top.
   `/` finds a branch, a tag or a commit by name.
 - **`]c` and `[c`** go to the next and previous change: in the tree, the
   next changed row; in the pane and on the code screen, the next change in
