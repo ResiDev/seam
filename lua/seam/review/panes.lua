@@ -380,6 +380,9 @@ function M.thread(th, keep_view)
     if e and s and e > s then
       tab:add('-' .. e, 'SeamPath')
     end
+    if rdoc.adrift(th) then
+      tab:add('   the code it was on has changed', 'SeamFilterHidden')
+    end
     local si = rdoc.section_of_thread(doc, th)
     local sec = si and doc.sections[si] or nil
     if sec then

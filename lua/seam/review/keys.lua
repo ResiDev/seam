@@ -437,7 +437,7 @@ function M.pane(buf)
   vim.keymap.set('n', 'r', function()
     local c, anchor, cur = inline.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
-      vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
+      inline.none 'no thread here to reply to (press c to start one)'
       return
     end
     inline.compose(st.rwin.pane, st.rbuf.pane, { force_new = false, thread = c, anchor = anchor, anchor_row = cur })
@@ -454,7 +454,7 @@ function M.pane(buf)
   vim.keymap.set('n', 'a', function()
     local c = inline.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
-      vim.notify('seam: put cursor on a thread or anchored line to accept', vim.log.levels.INFO)
+      inline.none 'put cursor on a thread or anchored line to accept'
       return
     end
     inline.resolve(c.id)
@@ -462,7 +462,7 @@ function M.pane(buf)
   vim.keymap.set('n', 't', function()
     local c = inline.target_at(st.rwin.pane, st.rbuf.pane)
     if not c then
-      vim.notify('seam: put cursor on a thread or anchored line to pick a label', vim.log.levels.INFO)
+      inline.none 'put cursor on a thread or anchored line to pick a label'
       return
     end
     inline.pick_label(c.id)
@@ -665,6 +665,9 @@ function M.status()
       table.insert(g2, 1, { ']n [n', 'note' })
     elseif b.marks_off then
       table.insert(g2, 1, { 'zn', 'notes' })
+    end
+    if st.threads_hidden then
+      table.insert(g2, 1, { 'zT', 'threads hidden' })
     end
     table.insert(g2, 1, { 's', 'explain' })
     if has_back then

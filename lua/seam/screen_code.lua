@@ -927,6 +927,10 @@ function M.status()
     elseif not said.on() and said.any(active.doc(), e.path) then
       table.insert(rg, 1, { 'zn', 'notes' })
     end
+    -- and its threads hidden with zT, when this file has one
+    if st.threads_hidden and require('seam.review.doc').in_file(active.doc(), e.path) then
+      table.insert(rg, 1, { 'zT', 'threads hidden' })
+    end
   elseif active.open_count() > 0 then
     table.insert(sg, 1, { 'gr', 'reviews' })
   end
@@ -1113,7 +1117,7 @@ local function code_keys(buf)
   vim.keymap.set('n', 'r', function()
     local c, anchor, cur = code_target()
     if not c then
-      vim.notify('seam: no thread here to reply to (press c to start one)', vim.log.levels.INFO)
+      inline.none 'no thread here to reply to (press c to start one)'
       return
     end
     inline.compose(st.cwin.code, st.cbuf.code, {
@@ -1180,7 +1184,7 @@ local function code_keys(buf)
   vim.keymap.set('n', 'a', function()
     local c = code_target()
     if not c then
-      vim.notify('seam: no thread on this line', vim.log.levels.INFO)
+      inline.none 'no thread on this line'
       return
     end
     inline.resolve(c.id)
@@ -1188,7 +1192,7 @@ local function code_keys(buf)
   vim.keymap.set('n', 't', function()
     local c = code_target()
     if not c then
-      vim.notify('seam: no thread on this line', vim.log.levels.INFO)
+      inline.none 'no thread on this line'
       return
     end
     inline.pick_label(c.id)

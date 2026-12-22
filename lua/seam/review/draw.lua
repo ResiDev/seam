@@ -626,6 +626,9 @@ function M.thread_rows(t, width, indent, state)
   elseif t.file then
     h:add(' ' .. loc, 'SeamPath')
   end
+  if rdoc.adrift(t) then
+    h:add('  the code it was on has changed', 'SeamFilterHidden')
+  end
   h:add(open and '   (J open · r reply · a accept)' or '   (accepted · J open · a reopen)', 'SeamDim')
   rows[#rows + 1] = h
 

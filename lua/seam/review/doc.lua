@@ -205,8 +205,37 @@ local function add_steps(grp)
   grp.chunks = vim.list_extend(out, grp.chunks)
 end
 
---- The lines of every step looked up in the files as they are now. `_anchored` counts the times,
---- so a pane drawn before the last of them is known to be old.
+-- where a thread's lines are now, the file keeping where they were: `{ s, e }`, or false when the
+-- code it was on is not there any more. None for a thread where it was written
+local now = setmetatable({}, { __mode = 'k' })
+
+-- a thread's lines looked up by what the first and the last of them read
+local function follow_thread(root, t)
+  now[t] = nil
+  local l = t.file and type(t.lines) == 'table' and t.lines or nil
+  local from, to = t.from, t.to or t.from
+  if not (l and tonumber(l[1]) and type(from) == 'string' and type(to) == 'string' and vim.trim(from) ~= '') then
+    return
+  end
+  local s = tonumber(l[1])
+  local e = tonumber(l[2]) or s
+  local ns, ne = where.follow(root, t.file, s, e, from, to)
+  if not ns then
+    now[t] = false
+  elseif ns ~= s or ne ~= e then
+    now[t] = { ns, ne }
+  end
+end
+
+--- Is the code a thread was started on gone, or changed past knowing? Its lines are then where it was.
+---@param t table
+---@return boolean
+function M.adrift(t)
+  return now[t] == false
+end
+
+--- The lines of every step and of every thread looked up in the files as they are now. `_anchored`
+--- counts the times, so a pane drawn before the last of them is known to be old.
 ---@param doc table
 function M.anchor(doc)
   local root = root_of(doc)
@@ -226,13 +255,21 @@ function M.anchor(doc)
       end
     end
   end
+  for _, t in ipairs(doc.threads or {}) do
+    follow_thread(root, t)
+  end
 end
 
---- Did a file the review's steps or shapes are in change on disk since they were looked up?
+--- Did a file the review's steps, shapes or threads are in change on disk since they were looked up?
 ---@param doc table
 ---@return boolean
 function M.moved(doc)
   local root = root_of(doc)
+  for _, t in ipairs(root and doc.threads or {}) do
+    if t.file and where.changed(root, t.file) then
+      return true
+    end
+  end
   for _, sec in ipairs(root and doc.sections or {}) do
     for _, d in ipairs(type(sec.data) == 'table' and sec.data or {}) do
       if type(d.file) == 'string' and where.changed(root, d.file) then
@@ -309,16 +346,17 @@ function M.whose_move(t)
   return 'you'
 end
 
---- Start/end line numbers of a thread (or nil, nil if unanchored/general).
+--- Start/end line numbers of a thread in the file as it is now (or nil, nil if unanchored/general).
 ---@param t table
 ---@return integer|nil, integer|nil
 function M.thread_range(t)
   if not t then
     return nil, nil
   end
-  if type(t.lines) == 'table' and t.lines[1] then
-    local s = tonumber(t.lines[1])
-    local e = tonumber(t.lines[2] or t.lines[1])
+  local lines = now[t] or t.lines
+  if type(lines) == 'table' and lines[1] then
+    local s = tonumber(lines[1])
+    local e = tonumber(lines[2] or lines[1])
     if s and e then
       if e < s then
         s, e = e, s
@@ -409,11 +447,10 @@ function M.load(path)
       add_files(grp)
     end
   end
-  M.anchor(data)
-
   for i, t in ipairs(data.threads) do
     normalize_thread(t, i)
   end
+  M.anchor(data)
   data._stamp = stamp(path)
   return data, nil
 end
@@ -1050,6 +1087,19 @@ function M.threads_for_file(doc, path, range)
   return by_line, ranges, unlined
 end
 
+--- Has the file a thread on a line of it?
+---@param doc table|nil
+---@param path string|nil
+---@return boolean
+function M.in_file(doc, path)
+  for _, t in ipairs(doc and path and doc.threads or {}) do
+    if t.file == path and M.thread_range(t) then
+      return true
+    end
+  end
+  return false
+end
+
 --- Threads covering `path:line` (exact line or range `[s, e]` containing `line`).
 function M.threads_at_line(doc, path, line)
   local out = {}
@@ -1250,6 +1300,11 @@ function M.add_thread(doc, anchor, text, opts)
     },
   }
   doc.threads[#doc.threads + 1] = t
+  local root = root_of(doc)
+  if root then
+    -- its file read now, so that it changing is seen
+    follow_thread(root, t)
+  end
   M.save(doc)
   return t
 end

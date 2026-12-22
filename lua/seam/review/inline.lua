@@ -67,6 +67,12 @@ local function message_buf_rows(buf, thread_id, msg_idx)
   return s, e
 end
 
+--- No thread to act on where the cursor is: `say`, or that they are hidden.
+---@param say string
+function M.none(say)
+  vim.notify('seam: ' .. (st.threads_hidden and 'the threads are hidden, zT shows them' or say), vim.log.levels.INFO)
+end
+
 -- Resolve thread + anchor at cursor in any seam code/pane buffer (`win`, `buf`).
 function M.target_at(win, buf, fallback_file)
   local b = st.review
@@ -94,7 +100,7 @@ function M.target_at(win, buf, fallback_file)
       return active_th,
         active_th.file and {
           file = active_th.file,
-          lines = active_th.lines,
+          lines = { rdoc.thread_range(active_th) },
           from = active_th.from,
           to = active_th.to,
           section = active_th.section,
@@ -110,7 +116,7 @@ function M.target_at(win, buf, fallback_file)
       return c,
         c.file and {
           file = c.file,
-          lines = c.lines,
+          lines = { rdoc.thread_range(c) },
           from = c.from,
           to = c.to,
           section = c.section,
@@ -123,7 +129,8 @@ function M.target_at(win, buf, fallback_file)
   local path = (meta.at and meta.at.path) or fallback_file
   local line = meta.lnum or (meta.at and meta.at.line)
   if path and line then
-    local existing = rdoc.threads_at_line(b.doc, path, line)
+    -- hidden, a thread on the line is not one a key can mean
+    local existing = st.threads_hidden and {} or rdoc.threads_at_line(b.doc, path, line)
     local open_c
     for _, c in ipairs(existing) do
       if (c.status or 'open') == 'open' then
@@ -321,7 +328,7 @@ local function own_message_at(win, buf)
     cid = b.thread_id
   end
   if not cid then
-    return nil, nil, 'move cursor onto a thread message'
+    return nil, nil, st.threads_hidden and 'the threads are hidden, zT shows them' or 'move cursor onto a thread message'
   end
   local c = rdoc.thread_by_id(b.doc, cid)
   if not c then
@@ -360,7 +367,7 @@ function M.edit_at(win, buf)
   end
   local sr, er = message_buf_rows(buf, c.id, mi)
   if not sr then
-    vim.notify('seam: could not locate message rows to edit', vim.log.levels.WARN)
+    vim.notify('seam: your last message in #' .. c.id .. ' is not shown here, J opens the thread', vim.log.levels.INFO)
     return
   end
   local meta = draw.meta(buf, sr)
@@ -387,6 +394,11 @@ function M.delete_at(win, buf)
   local c, mi, err = own_message_at(win, buf)
   if not c then
     vim.notify('seam: ' .. (err or 'cannot delete here'), vim.log.levels.INFO)
+    return
+  end
+  -- from the thread's heading it is your last message: gone only when it is there to be read
+  if not message_buf_rows(buf, c.id, mi) then
+    vim.notify('seam: your last message in #' .. c.id .. ' is not shown here, J opens the thread', vim.log.levels.INFO)
     return
   end
   local deleted, removed = rdoc.delete_message(st.review.doc, c.id, mi)
