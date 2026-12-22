@@ -272,13 +272,136 @@ function M.hunks(a, b)
   return vim.deepcopy(got)
 end
 
---- Lines `a` and `b` laid out (seam.diff.layout), the hunks between them.
+-- A hunk without the lines whose text is in both and only moved left or right: they are
+-- unchanged, and the hunk is what is left around them. Runs of nothing but brackets and blanks
+-- are in both by chance, so they stay part of it.
+---@param h seam.Hunk
+---@param a string[]
+---@param b string[]
+---@param out seam.Hunk[]
+local function split(h, a, b, out)
+  local function side(lines, s, n)
+    local t = {}
+    for i = s, s + n - 1 do
+      t[#t + 1] = vim.trim(lines[i] or '')
+    end
+    return t
+  end
+  local ta, tb = side(a, h.a, h.na), side(b, h.b, h.nb)
+  local idx = vim.text.diff(table.concat(ta, '\n') .. '\n', table.concat(tb, '\n') .. '\n', { result_type = 'indices', algorithm = 'histogram' })
+  ---@cast idx integer[][]
+  -- what is before the next run in both, from line `pa` of `ta` and `pb` of `tb`
+  local pa, pb, ka, kb = 1, 1, 1, 1
+  local function piece(na, nb)
+    if na + nb == 0 then
+      return
+    end
+    local p = { a = h.a + pa - 1, na = na, b = h.b + pb - 1, nb = nb, del = {}, add = {} }
+    for i = p.a, na > 0 and nb > 0 and p.a + na - 1 or 0 do
+      p.del[i] = h.del[i]
+    end
+    for i = p.b, na > 0 and nb > 0 and p.b + nb - 1 or 0 do
+      p.add[i] = h.add[i]
+    end
+    out[#out + 1] = p
+  end
+  local function kept(n)
+    if n > 0 and table.concat(ta, '\n', ka, ka + n - 1):find '%w' then
+      piece(ka - pa, kb - pb)
+      pa, pb = ka + n, kb + n
+    end
+  end
+  for _, x in ipairs(idx) do
+    -- a side with no lines says the one before
+    local sa = x[2] > 0 and x[1] or x[1] + 1
+    kept(sa - ka)
+    kb = kb + (sa - ka) + x[4]
+    ka = sa + x[2]
+  end
+  kept(#ta - ka + 1)
+  piece(#ta - pa + 1, #tb - pb + 1)
+end
+
+--- The hunks between `a` and `b` where the text changed: lines that only moved left or right are
+--- in none, unless that is all that changed.
+---@param a string[]
+---@param b string[]
+---@return seam.Hunk[]
+function M.text_hunks(a, b)
+  local all, out = M.hunks(a, b), {}
+  for _, h in ipairs(all) do
+    if h.na > 0 and h.nb > 0 then
+      split(h, a, b, out)
+    else
+      out[#out + 1] = h
+    end
+  end
+  return #out > 0 and out or all
+end
+
+-- the bytes before a comment's words on its line: its blanks and what opens it, `/**`, ` * `, `//`, `--`, `# `
+local function comment_opens(text)
+  for _, mark in ipairs { '/%*+', '%*+/?', '//+', '%-%-+', '#+' } do
+    local _, e = text:find('^%s*' .. mark .. '%f[%s%z]')
+    if e then
+      return e
+    end
+  end
+  return 0
+end
+
+--- The changed bytes of a line as they are lit: whole names, no blanks at either end, no bracket
+--- or comma alone, nor what opens a comment, those with only blanks between them as one. None where that is most of the
+--- line: it is then a line of its own rather than one with something changed on it.
+---@param text string
+---@param spans integer[][]|nil
+---@return integer[][]
+function M.tidy(text, spans)
+  local out = {}
+  local function word(i)
+    return text:sub(i, i):find '[%w_$]' ~= nil
+  end
+  local sorted, opens = vim.list_slice(spans or {}), comment_opens(text)
+  table.sort(sorted, function(x, y)
+    return x[1] < y[1]
+  end)
+  for _, sp in ipairs(sorted) do
+    local s, e = math.max(sp[1], opens) + 1, math.min(sp[2], #text)
+    while s <= e and text:sub(s, s):find '%s' do
+      s = s + 1
+    end
+    while e >= s and text:sub(e, e):find '%s' do
+      e = e - 1
+    end
+    if s <= e and not text:sub(s, e):find '^[%s%[%](){},;]+$' then
+      while s > 1 and word(s) and word(s - 1) do
+        s = s - 1
+      end
+      while e < #text and word(e) and word(e + 1) do
+        e = e + 1
+      end
+      local last = out[#out]
+      if last and not text:sub(last[2] + 1, s - 1):find '%S' then
+        last[2] = math.max(last[2], e)
+      else
+        out[#out + 1] = { s - 1, e }
+      end
+    end
+  end
+  local lit = 0
+  for _, sp in ipairs(out) do
+    lit = lit + #text:sub(sp[1] + 1, sp[2]):gsub('%s', '')
+  end
+  return lit * 3 <= #text:gsub('%s', '') * 2 and out or {}
+end
+
+--- Lines `a` and `b` laid out (seam.diff.layout), the hunks of text between them.
 ---@param a string[]
 ---@param b string[]
 ---@param opts? { fold?: boolean, context?: integer }
 ---@return seam.DiffItem[], seam.Hunk[]
 function M.items(a, b, opts)
-  local h = M.hunks(a, b)
+  local h = M.text_hunks(a, b)
   return M.layout(h, #b, opts), h
 end
 

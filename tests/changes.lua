@@ -192,6 +192,46 @@ eq(changes.key(C, 'other.ts', 'to'), nil, 'a file gone has nothing at to')
 local sa, sb = diff.words('const x = foo(a, b);', 'const x = bar(b);')
 eq({ sa, sb }, { { { 10, 13 }, { 14, 16 } }, { { 10, 13 } } }, 'the words that changed on a line')
 
+-- the words lit: whole names, no blanks at the ends, no bracket or comma alone, none on a line mostly new
+local function told(text, spans)
+  return vim.tbl_map(function(s)
+    return text:sub(s[1] + 1, s[2])
+  end, diff.tidy(text, spans))
+end
+eq(told('      at: { x: box.left },', { { 0, 9 } }), { 'at:' }, 'no indentation lit')
+eq(told('  createOpenChat, useIt, more, names', { { 8, 12 }, { 16, 17 } }), { 'createOpenChat' }, 'a name whole, a comma alone not')
+eq(told('import { a, type B } from "./somewhere/else"', { { 12, 16 }, { 17, 18 } }), { 'type B' }, 'two with a blank between, one')
+eq(told('  flush,', { { 2, 7 } }), {}, 'most of a line: the line, no word of it')
+eq(told(' *  keys, and more of it', { { 1, 8 } }), { 'keys' }, 'what opens a comment not lit')
+eq(told(' * the same words', { { 0, 3 } }), {}, 'nor alone')
+eq(told('  const area = w * h + rest;', { { 17, 18 } }), { '*' }, 'the same sign between two names is')
+eq(told('  if (!open && other) return;', { { 6, 7 } }), { '!' }, 'a sign that changes what it says')
+
+-- code that only moved left or right is unchanged, what changed around it is not
+do
+  local was = { 'on(', '  el,', '  () => {', '    first();', '    if (x) {', '      second();', '    }', '  }', ');', 'end' }
+  local now = { 'on(el, () => {', '  first();', '  added();', '  if (x) {', '    second();', '  }', '});', 'end' }
+  local got = vim.tbl_map(function(it)
+    return it.kind .. ' ' .. vim.trim(it.kind == 'del' and was[it.a] or now[it.b])
+  end, (diff.items(was, now)))
+  eq(got, {
+    'del on(',
+    'del el,',
+    'del () => {',
+    'add on(el, () => {',
+    'same first();',
+    'add added();',
+    'same if (x) {',
+    'same second();',
+    'del }',
+    'same }',
+    'del );',
+    'add });',
+    'same end',
+  }, 'lines moved left are not of the change')
+  eq(#diff.items({ '  a();' }, { 'a();' }), 2, 'unless that is all there is of it')
+end
+
 -- the hunks: a line changed, lines added, a line removed
 local A = { 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l' }
 local B = { 'a', 'B', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm' }

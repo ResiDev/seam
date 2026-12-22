@@ -138,8 +138,8 @@ local function captures(P, r0, r1)
 end
 
 -- Copy the captures of source line `lnum` (1-based) from byte `from` onto
--- buffer row `row` at byte column `dst`.
-local function paint(buf, row, path, lnum, from, dst, len)
+-- buffer row `row` at byte column `dst`, its comments as `comment` when given.
+local function paint(buf, row, path, lnum, from, dst, len, comment)
   local P = M.file(path)
   if type(from) == 'string' then
     -- a name: where its line names it, looked for only once it is in view
@@ -157,7 +157,8 @@ local function paint(buf, row, path, lnum, from, dst, len)
   for _, c in ipairs(list) do
     local a, b = math.max(c[1], from), math.min(c[2], from + len)
     if b > a then
-      pcall(api.nvim_buf_set_extmark, buf, M.ns, row, dst + a - from, { end_col = dst + b - from, hl_group = c[3], priority = c[4] })
+      local hl = comment and c[3]:find '^@comment' and comment or c[3]
+      pcall(api.nvim_buf_set_extmark, buf, M.ns, row, dst + a - from, { end_col = dst + b - from, hl_group = hl, priority = c[4] })
     end
   end
 end
@@ -182,6 +183,15 @@ function M.add(r, path, lnum, trim, maxw)
   r.code[#r.code + 1] = { path, lnum, from, r.b, #text }
   r:add(text)
   return r
+end
+
+--- The comments in the source lines on row `r` drawn as `hl`, whatever the colour scheme has them as.
+---@param r table a draw row
+---@param hl string
+function M.comments_as(r, hl)
+  for _, c in ipairs(r.code or {}) do
+    c[6] = hl
+  end
 end
 
 --- Add `name` to row `r` coloured as its declaration on line `lnum` of `path`
@@ -278,7 +288,7 @@ function M.paint_win(win)
     if C.rows[r0] and not C.painted[r0] then
       C.painted[r0] = true
       for _, c in ipairs(C.rows[r0]) do
-        paint(buf, r0, c[1], c[2], c[3], c[4], c[5])
+        paint(buf, r0, c[1], c[2], c[3], c[4], c[5], c[6])
       end
     end
   end

@@ -1,9 +1,9 @@
 -- The diff, on D for the session: the Code view of a function's or a
 -- type's lines alone, a file whole, a folder's changed files one after
--- another, as the range changed them: added lines on green, and where
--- lines were removed how many, at a line's end, so the code reads as it is;
--- or, D again, the removed lines where they were, unnumbered on red, the
--- words that changed on a line lit stronger. The added lines are to read, so
+-- another, as the range changed them: added lines on green, the words
+-- that changed on a line lit stronger, and where lines were removed how many, at a line's end, so the code reads as it is;
+-- or, D again, the removed lines where they were, unnumbered on red.
+-- A line that only moved left or right is unchanged. The added lines are to read, so
 -- all of the code is there; the removed ones are to check, so every run of
 -- unchanged lines is folded three lines from a change. For the Types view, a
 -- type's own lines and a function's line as it was.
@@ -216,34 +216,9 @@ end
 
 ---------------------------------------------------------------- the lines
 
--- True when `spans` cover all non-whitespace bytes of `text` (a wholly added/replaced line,
--- where painting word-diff bg over the entire text just adds visual glare & jagged wrap edges).
-local function whole_line(text, spans)
-  if not (text and spans and #spans > 0) then
-    return false
-  end
-  local first_nb = text:find '%S'
-  if not first_nb then
-    return true
-  end
-  local last_nb = #text - #(text:match '%s*$' or '')
-  local covered = 0
-  for _, s in ipairs(spans) do
-    local lo = math.max(s[1], first_nb - 1)
-    local hi = math.min(s[2], last_nb)
-    if hi > lo then
-      covered = covered + (hi - lo)
-    end
-  end
-  return covered >= (last_nb - first_nb + 1)
-end
-
 -- the bytes of `spans` on row `r`, its line starting at byte `start`, lit with `hl`
 local function lit(r, start, spans, hl, text)
-  if whole_line(text, spans) then
-    return
-  end
-  for _, s in ipairs(spans or {}) do
+  for _, s in ipairs(diff.tidy(text, spans)) do
     r.h[#r.h + 1] = { start + s[1], start + s[2], hl, 200 }
   end
 end
@@ -267,18 +242,20 @@ function M.del_row(text, spans, indent, at, change)
   return r
 end
 
---- An added line's row on green, its number in the added colour, its code starting at byte
---- `start`. With the removed lines shown the words that changed on it are lit stronger; without
---- them there is no line beside it to compare those with.
+--- An added line's row, its number in the added colour, on green unless `all_new`, the words that
+--- changed on it lit stronger, its code starting at byte `start`. A comment is lighter on the green:
+--- the grey most colour schemes give it is made for the editor's own background.
 ---@param r table
 ---@param start integer
 ---@param spans integer[][]|nil
-function M.add_lit(r, start, spans)
-  r.bg = 'SeamDiffAdd'
+---@param all_new boolean every line shown is added
+function M.add_lit(r, start, spans, all_new)
   r.h[#r.h + 1] = { 0, start, 'SeamDiffAddNr', 150 }
-  if M.removed() then
-    lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
+  if not all_new then
+    r.bg = 'SeamDiffAdd'
+    code.comments_as(r, 'SeamDiffAddComment')
   end
+  lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))
 end
 
 --- Rows of laid-out lines: an added or unchanged line numbered, as code;
@@ -316,8 +293,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
       local start = r.b
       code.add(r, kb, l)
       if it.kind == 'add' then
-        M.add_lit(r, start, it.spans)
-        r.bg = not all_new and r.bg or nil
+        M.add_lit(r, start, it.spans, all_new)
       end
       out[#out + 1] = r
     end

@@ -23,7 +23,7 @@ function M.marks(path)
   if not got then
     local by, starts = {}, {}
     local B = changes.lines(path)
-    for _, h in ipairs(diff.hunks(changes.lines(changes.key(C, path, 'from')), B)) do
+    for _, h in ipairs(diff.text_hunks(changes.lines(changes.key(C, path, 'from')), B)) do
       starts[#starts + 1] = math.min(h.b, math.max(1, #B))
       for l = h.b, h.b + h.nb - 1 do
         by[l] = h.na == 0 and 'add' or 'change'
@@ -185,8 +185,7 @@ function M.inline(out, first, d, path, s, e, own)
       dels(l, l == s and s > 1)
     end
     if l and d.add[l] then
-      changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil)
-      r.bg = not all_new and r.bg or nil
+      changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil, all_new)
       r.meta.change = (d.start[l] and not (all and d.del[l] and #d.del[l] > 0)) or nil
     end
     local n = l and not all and gone(l, l == s and s > 1) or 0

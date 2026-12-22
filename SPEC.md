@@ -544,9 +544,9 @@ seam in its worktree, and pick its start with `f`. Then:
   Off when seam opens; then, a press each, the added lines, the removed
   ones with them, off again (2026-12-22: removed code between the lines
   stops the reading, and most reading is of what is there now). In the added
-  lines a line's end says how many were removed there, `−4`, no words are
-  lit, there being nothing beside them to compare, and a file all new is on
-  no green. It holds for the whole session, for both sides at once: the code screen's left, its code and its types, and the pane's
+  lines a line's end says how many were removed there, `−4`, the
+  words that changed on a line are lit as they are beside the removed ones,
+  and a file all new is on no green. It holds for the whole session, for both sides at once: the code screen's left, its code and its types, and the pane's
   Code and Types, beside the tree too. The status line starts `added
   lines` or `added and removed lines` while it is. It diffs the filter's range. A row or file the range left
   alone shows as it is.
@@ -554,7 +554,11 @@ seam in its worktree, and pick its start with `f`. Then:
   codediff.nvim's `compute_diff`, which works on any lines. Without
   codediff, Vim's own `vim.text.diff` and seam's drawing in the same shape.
   Removed lines show where they were, unnumbered on red; added on green;
-  the words that changed in each lit stronger.
+  the words that changed in each lit stronger: whole names, no blanks, no
+  bracket or comma alone, not what opens a comment, and none on a line that
+  is mostly new. Code that only moved left or right is not a change, unless
+  that is all the change there is. The `+` and `-` counted on the tree are
+  git's own and still have it.
 - **What is folded goes with `D`,** not with a key of its own (2026-12-22; it
   was two displays on `o`, changes only and whole file). The added lines are
   to read, so all of the code is there and the pane opens on the first
