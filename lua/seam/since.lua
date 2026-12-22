@@ -1,7 +1,7 @@
 -- Choosing where the range of changes starts, `gC` on the tree and `f` in the
--- filter: a float with a row a place other branches were left at, opening to the
--- commits since the place above it. What is above the cursor, and its row, is what
--- the range holds, and the rest is dim. `/` types one by name instead.
+-- filter: a float with a row a place other branches were left at, the last worked
+-- on first, opening to the commits made here since. With the cursor on one of those,
+-- the ones before it, which the range does not hold, are dim. `/` types one by name.
 local api = vim.api
 local draw = require 'seam.draw'
 local picker = require 'seam.picker'
@@ -35,18 +35,21 @@ function M.rows(T, open)
   return out
 end
 
---- The rows a range picked at row `at` holds: those above it, and with a place open its commits too.
+--- The commits a range picked at row `at` leaves out: those under the same place, further down.
 ---@param rows seam.SinceRow[]
 ---@param at integer
----@return integer last
-function M.held(rows, at)
-  local x = rows[at]
-  if x and x.kind == 'place' then
-    while rows[at + 1] and rows[at + 1].kind == 'commit' do
-      at = at + 1
-    end
+---@return integer|nil first, integer|nil last
+function M.left_out(rows, at)
+  if not rows[at] or rows[at].kind ~= 'commit' then
+    return nil
   end
-  return at
+  local last = at
+  while rows[last + 1] and rows[last + 1].kind == 'commit' do
+    last = last + 1
+  end
+  if last > at then
+    return at + 1, last
+  end
 end
 
 ---@class seam.SinceFloat
@@ -58,6 +61,7 @@ end
 ---@field asking integer
 ---@field untracked string[]|nil
 ---@field typing boolean|nil
+---@field soon boolean|nil a repaint is on its way
 local P -- the open float
 
 local function changes()
@@ -111,6 +115,20 @@ end
 
 local paint
 
+-- the counts that land together, drawn once
+local function paint_soon()
+  local p = P
+  if not p.soon then
+    p.soon = true
+    vim.defer_fn(function()
+      p.soon = nil
+      if P == p then
+        paint()
+      end
+    end, 40)
+  end
+end
+
 -- the files changed since `from`, the ones the tree can hold, asked for the rows in view
 local function count()
   if not (P and P.untracked) then
@@ -143,7 +161,7 @@ local function count()
             end
             p.files[from] = n
           end
-          paint()
+          paint_soon()
           count()
         end)
       )
@@ -151,15 +169,15 @@ local function count()
   end
 end
 
--- what the range at the cursor does not hold, dim: one mark, so a long list moves as a short one
+-- the commits the range at the cursor leaves out, dim: one mark, so a long list moves as a short one
 local function dim()
   if not (P and api.nvim_win_is_valid(P.win)) then
     return
   end
   api.nvim_buf_clear_namespace(P.buf, ns, 0, -1)
-  local held = M.held(P.rows, api.nvim_win_get_cursor(P.win)[1])
-  if held < #P.rows then
-    api.nvim_buf_set_extmark(P.buf, ns, held, 0, { end_row = #P.rows, end_col = 0, strict = false, hl_group = 'SeamLabel', priority = 400 })
+  local first, last = M.left_out(P.rows, api.nvim_win_get_cursor(P.win)[1])
+  if first then
+    api.nvim_buf_set_extmark(P.buf, ns, first - 1, 0, { end_row = last, end_col = 0, strict = false, hl_group = 'SeamDim', priority = 400 })
   end
 end
 
@@ -241,13 +259,11 @@ local function shut()
   end
 end
 
-local function all(way)
+local function shut_all()
   local x = current()
-  for _, p in ipairs(P.T.places) do
-    P.open[p.from] = way or nil
-  end
+  P.open = {}
   relist(function(y)
-    return y.place == x.place and (y.commit == x.commit or not way)
+    return y.place == x.place
   end)
 end
 
@@ -329,7 +345,7 @@ function M.open(root, range, done, closed)
     border = 'rounded',
     title = { { ' changes since ', 'SeamLabel' } },
     title_pos = 'left',
-    footer = { { ' <CR> show them   l h open and close   + - all   / type one   q back ', 'SeamLabel' } },
+    footer = { { ' <CR> show them   l h open and close   - close all   / type one   q back ', 'SeamLabel' } },
     footer_pos = 'left',
     zindex = ZINDEX,
   })
@@ -337,26 +353,28 @@ function M.open(root, range, done, closed)
   wo.cursorline, wo.wrap, wo.number, wo.relativenumber, wo.signcolumn = true, false, false, false, 'no'
   wo.winhighlight = 'NormalFloat:Normal,FloatBorder:SeamLabel,FloatTitle:SeamLabel,FloatFooter:SeamLabel,WinBar:SeamLabel,WinBarNC:SeamLabel'
   wo.statusline = "%!v:lua.require'seam.screen'.status()"
-  local cn, cf = columns()
-  wo.winbar = '%#SeamLabel#' .. (' '):rep(cn - 7) .. 'commits' .. (' '):rep(cf - cn - 5) .. 'files'
+  local cn, cf, cw = columns()
+  wo.winbar = '%#SeamLabel#' .. (' '):rep(cn - 7) .. 'commits' .. (' '):rep(cf - cn - 5) .. 'files' .. (' '):rep(cw - cf) .. 'last commit'
 
-  -- the commits of the nearest place are there to see when they fit
-  local near = T.places[1]
-  if near and #T.places + 1 + #near.commits <= room() - 1 then
-    P.open[near.from] = true
+  -- one place alone: its commits are what there is to choose
+  if #T.places == 1 then
+    P.open[T.places[1].from] = true
   end
   local function is_shown(x)
     return x.range.from == range.from
   end
-  -- the range shown starts at a commit: its place open
+  -- the range shown starts at a commit: open the place with the fewest that has it
   if not vim.iter(M.rows(T, {})):any(is_shown) then
+    local best
     for _, pl in ipairs(T.places) do
-      if vim.iter(pl.commits):any(function(c)
+      if (not best or pl.n < best.n) and vim.iter(pl.commits):any(function(c)
         return c.from == range.from
       end) then
-        P.open[pl.from] = true
-        break
+        best = pl
       end
+    end
+    if best then
+      P.open[best.from] = true
     end
   end
   relist(is_shown)
@@ -371,12 +389,7 @@ function M.open(root, range, done, closed)
   map('<Right>', open)
   map('h', shut)
   map('<Left>', shut)
-  map('+', function()
-    all(true)
-  end)
-  map('-', function()
-    all(false)
-  end)
+  map('-', shut_all)
   map('/', type_one)
   for _, k in ipairs { 'q', '<Esc>', 'gC' } do
     map(k, M.close)

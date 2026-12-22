@@ -215,13 +215,13 @@ A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`pa
 
 ### Where the range starts
 
-`gC` on the tree, `f` in the filter. The first row is what is not committed yet. Then a row for each commit where other branches were left, the nearest first, with their names, the main branch's first: branches left at one commit are one row, and those with no commit here since are in no row. Each row says how many commits were made since, how many files changed, and when it was. A row opens to its commits, those since the row above it. The range holds the rows above the cursor and the cursor's own; the others are dim, so a commit picked is shown with what it changed. A branch is compared from where it was left, not from its last commit.
+`gC` on the tree, `f` in the filter. The first row is what is not committed yet. Then a row for each commit where other branches were left, with their names: branches left at one commit are one row, and those with no commit here since are in no row. A row's date is the last commit made in its branch, the first one named, and the rows and the names go by it, the last worked on first. Each row says how many commits were made here since it was left and how many files changed, and opens to those commits. On a commit, the range is that commit and those above it under the same row; those it leaves out are dim. A branch is compared from where it was left, not from its last commit.
 
 | Key | Does |
 |---|---|
 | `j` `k` | the next or previous row, and Vim's own motions |
 | `l` `h` | open the row to its commits; close it, from a commit too |
-| `+` `-` | open or close every row |
+| `-` | close every row |
 | `<CR>` | the range starts here |
 | `/` | type one: every branch, tag and commit by name, or any ref git knows (`HEAD~3`, a hash), taken as it is |
 | `q` `<Esc>` `gC` | back, nothing changed |

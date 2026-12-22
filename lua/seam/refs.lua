@@ -1,8 +1,8 @@
 -- Where a range of changes can start, git's say. The range always ends at the
 -- working tree, so what a branch adds to the choice is the commit where the one
 -- checked out left it: branches left at the same commit are one place, and one
--- left at HEAD is none. The first-parent commits lie between the places, the
--- newest first, so each row further down the list is a longer range.
+-- left at HEAD is none. The places come in the order their branches were last
+-- worked on, each with the first-parent commits made here since, the newest first.
 local picker = require 'seam.picker'
 local draw = require 'seam.draw'
 local api = vim.api
@@ -45,29 +45,33 @@ end
 
 ---@class seam.Place
 ---@field from string the commit the branches were left at
----@field names string[] those branches, the main one first
----@field when string
+---@field names string[] those branches, the last worked on first
+---@field when string the last commit of the first of them
 ---@field n integer how many commits since
----@field commits seam.Commit[] those the place before this one does not hold
+---@field commits seam.Commit[] those commits
 
 ---@class seam.RefBranch
 ---@field name string
 ---@field main boolean
 ---@field remote boolean
 ---@field at string its tip
----@field when integer its last commit
+---@field at_time integer its last commit
+---@field when string the same, as `3 days ago`
 ---@field from string|nil where it was left; nil when that was not asked
 
 ---@class seam.Timeline
 ---@field commits seam.Commit[]
----@field places seam.Place[] the nearest first
----@field branches seam.RefBranch[]
+---@field places seam.Place[] the last worked on first
+---@field branches seam.RefBranch[] the same
 ---@field tags { name: string, at: string }[]
 ---@field head string
 
--- the branches in the order a place names them: the main one, those here before a
--- remote's, a plain name before a `kind/name`, the last worked on first
-local function by_name(a, b)
+-- the last worked on first; between equals the main one, those here before a remote's,
+-- and a plain name before a `kind/name`
+local function by_work(a, b)
+  if a.at_time ~= b.at_time then
+    return a.at_time > b.at_time
+  end
   for _, f in ipairs {
     function(x)
       return x.main and 0 or 1
@@ -83,9 +87,6 @@ local function by_name(a, b)
       return f(a) < f(b)
     end
   end
-  if a.when ~= b.when then
-    return a.when > b.when
-  end
   return a.name < b.name
 end
 
@@ -97,21 +98,21 @@ local function refs(root)
   local out = git(root, {
     'for-each-ref',
     '--sort=-committerdate',
-    '--format=%(refname)%09%(objectname)%09%(*objectname)%09%(committerdate:unix)%09%(symref)',
+    '--format=%(refname)%09%(objectname)%09%(*objectname)%09%(committerdate:unix)%09%(committerdate:relative)%09%(symref)',
     'refs/heads',
     'refs/remotes',
     'refs/tags',
   })
   local locals = {}
   for line in out:gmatch '[^\n]+' do
-    local full, at, peeled, when, symref = line:match '^(.-)\t(.-)\t(.-)\t(.-)\t(.*)$'
+    local full, at, peeled, time, when, symref = line:match '^(.-)\t(.-)\t(.-)\t(.-)\t(.-)\t(.*)$'
     if full and full:match '^refs/tags/' then
       tags[#tags + 1] = { name = full:sub(11), at = peeled ~= '' and peeled or at }
     elseif full and symref == '' and full ~= current then
       local remote = full:match '^refs/remotes/' ~= nil
       local name = full:gsub('^refs/%a+/', '')
       locals[name] = locals[name] or not remote
-      branches[#branches + 1] = { name = name, remote = remote, at = at, when = tonumber(when) or 0 }
+      branches[#branches + 1] = { name = name, remote = remote, at = at, at_time = tonumber(time) or 0, when = when }
     end
   end
   if main == '' or not (locals[main] or git(root, { 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/' .. main }) ~= '') then
@@ -120,7 +121,7 @@ local function refs(root)
   for _, b in ipairs(branches) do
     b.main = b.name == main or (b.remote and b.name == 'origin/' .. main)
   end
-  table.sort(branches, by_name)
+  table.sort(branches, by_work)
   return branches, tags
 end
 
@@ -165,7 +166,7 @@ function M.timeline(root)
     if b.from and b.from ~= head then
       local p = at[b.from]
       if not p then
-        p = { from = b.from, names = {}, commits = {} }
+        p = { from = b.from, names = {}, when = b.when, commits = {} }
         at[b.from], places[#places + 1] = p, p
       end
       -- a remote's branch is not named again beside the one here
@@ -174,39 +175,18 @@ function M.timeline(root)
       end
     end
   end
-  if #places > 0 then
-    -- a branch merged in was left at a commit that is none of these: git counts for every place
-    local counts, args = {}, { 'log', '--no-walk=unsorted', '--format=%H%x09%cr' }
-    for i, p in ipairs(places) do
-      counts[i] = start(root, { 'rev-list', '--first-parent', '--count', p.from .. '..HEAD' })
-      args[#args + 1] = p.from
-    end
-    for line in git(root, args):gmatch '[^\n]+' do
-      local hash, when = line:match '^(.-)\t(.*)$'
-      if at[hash] then
-        at[hash].when = when
-      end
-    end
-    for i, p in ipairs(places) do
-      p.n, p.i = tonumber(said(counts[i])) or 0, i
-    end
-    table.sort(places, function(a, b)
-      if a.n ~= b.n then
-        return a.n < b.n
-      end
-      return a.i < b.i
-    end)
+  -- a branch merged in was left at a commit that is none of these: git counts for every place
+  local counts, most = {}, 0
+  for i, p in ipairs(places) do
+    counts[i] = start(root, { 'rev-list', '--first-parent', '--count', p.from .. '..HEAD' })
   end
-  local last = places[#places]
-  if #commits < COMMITS and (not last or last.n < #commits) then
-    places[#places + 1] = { from = EMPTY, names = {}, commits = {}, n = #commits, when = commits[#commits].when }
+  for i, p in ipairs(places) do
+    p.n = tonumber(said(counts[i])) or 0
+    p.commits = vim.list_slice(commits, 1, p.n)
+    most = math.max(most, p.n)
   end
-  local i = 1
-  for _, p in ipairs(places) do
-    while commits[i] and i <= p.n do
-      p.commits[#p.commits + 1] = commits[i]
-      i = i + 1
-    end
+  if #commits < COMMITS and most < #commits then
+    places[#places + 1] = { from = EMPTY, names = {}, commits = commits, n = #commits, when = '' }
   end
   return { commits = commits, places = places, branches = branches, tags = tags, head = head }
 end
@@ -227,6 +207,7 @@ end
 ---@class seam.Ref: seam.Pick
 ---@field range seam.Range what picking it shows
 ---@field what string where it is
+---@field when string|nil its last commit, or when it was made
 ---@field note string its subject
 
 --- Every branch, tag and commit by name, for typing one.
@@ -249,7 +230,8 @@ function M.list(T)
         name = b.name,
         used_by = 0,
         range = b.from == T.head and { from = 'HEAD' } or { from = b.from, name = b.name },
-        what = n == 0 and 'no commit since' or 'left ' .. draw.plural(n, 'commit') .. ' ago',
+        what = n == 0 and 'no commit since' or draw.plural(n, 'commit') .. ' since',
+        when = b.when,
         note = '',
       }
     end
@@ -261,7 +243,7 @@ function M.list(T)
       name = t.name,
       used_by = 0,
       range = { from = t.at, name = t.name },
-      what = n and ('tag, %s ago'):format(draw.plural(n, 'commit')) or 'tag',
+      what = n and ('tag, %s since'):format(draw.plural(n, 'commit')) or 'tag',
       note = '',
     }
   end
@@ -271,7 +253,8 @@ function M.list(T)
       name = c.hash:sub(1, 9) .. ' ' .. c.subject,
       used_by = 0,
       range = { from = c.from, name = M.last(c.n) },
-      what = c.when,
+      what = '',
+      when = c.when,
       note = c.subject,
       commit = true,
     }
@@ -279,14 +262,16 @@ function M.list(T)
   return out
 end
 
--- a ref's row: its name, where it is, its subject
+-- a ref's row: its name, where it is, when
 local function ref_row(p, W)
   local r = draw.row():add '  '
   if p.commit then
     r:add(p.id:sub(1, 9), 'SeamLabel'):add '  '
-    return r:add(draw.trunc(p.note, W - 34), 'SeamText'):to(W - 20):add(draw.trunc(p.what, 19), 'SeamLabel')
+    r:add(draw.trunc(p.note, W - 35), 'SeamText')
+  else
+    r:add(draw.trunc(p.name, W - 52), 'SeamRange'):to(W - 48):add(draw.trunc(p.what, 25), 'SeamLabel')
   end
-  return r:add(draw.trunc(p.name, W - 34), 'SeamRange'):to(W - 28):add(draw.trunc(p.what, 27), 'SeamLabel')
+  return r:to(W - 21):add(draw.trunc(p.when or '', 20), 'SeamLabel')
 end
 
 --- One typed: a branch, a tag or a commit of the list, or any ref git knows, taken as it is.
