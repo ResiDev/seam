@@ -103,7 +103,13 @@ expect(rdoc.sync(doc) == false, "seam's own write is not taken for someone else'
 
 doc = fresh()
 vim.fn.writefile({ '{ "title": "A review", "threads": [ half of an answer' }, path)
+local notify, told = vim.notify, nil
+vim.notify = function(text)
+  told = text
+end
 rdoc.reply_thread(doc, 1, 'ok')
+vim.notify = notify
+expect(told and told:find('r.json.unread', 1, true), 'you are told where a file that cannot be read went', told)
 eq(said(), { '1: you why?', '1: you ok' }, 'a reply over a file that cannot be read is saved')
 eq(vim.fn.readfile(path .. '.unread'), { '{ "title": "A review", "threads": [ half of an answer' }, "and the agent's words are kept beside it")
 
