@@ -243,7 +243,7 @@ The cursor stays on the same thing across them. From the tree or the code to Cha
 |---|---|
 | `1` `2` `3` | that tab, from the list and from the pane; `2` from a section's list, a thread or prose read full-screen is Changes again |
 | `gh` | on the list and in a thread: the tree, as `1`. In the pane it is not seam's, left to your own keys |
-| `L` `H` | on the Changes list, and in its pane: the next or previous section's row, from inside a section `H` its own head first (`}` `{` go group by group); on the Threads list the next or previous thread by its number, `#1` `#2` `#3`, wherever the list has it; round the ends. The tabs are `1` `2` `3` |
+| `L` `H` | on the Changes list, and in its pane: the next or previous row of the kind the cursor is on, whatever section it is in: from a section's title the next section's, from a group's title the next group's, from a file or a step the next one, over the titles between (`}` `{` stop at every title); on the Threads list the next or previous thread by its number, `#1` `#2` `#3`, wherever the list has it; round the ends. The tabs are `1` `2` `3` |
 | `gb` | back to where the last jump left from, the pane scrolled as it was: `3`, `g`, a thread opened full-screen from Changes. With none, said |
 | `gr` | the reviews |
 | `gf` `gd` | that place in your own code, as anywhere |

@@ -495,8 +495,8 @@ local function by_number(a, b)
   return tostring(a.id) < tostring(b.id)
 end
 
---- `L` `H`: the next or previous thread or section, for the level the review is at; on a
---- tab's list, the tab beside it.
+--- `L` `H`: the next or previous of what the cursor is on: on the Changes list the next section,
+--- group or member; on the Threads list, or in one, the next thread; in a section, the next one.
 ---@param d integer
 function M.step_section(d)
   local b = st.review
@@ -580,30 +580,30 @@ function M.step_section(d)
     return
   end
   if b.level == 'overview' then
-    -- the list's next or previous section, round the ends
-    local rows, starts, last = b.rows or {}, {}, nil
-    for i = 1, api.nvim_buf_line_count(st.rbuf.left) do
-      local it = rows[i]
-      local k = it and it.kind == 'section' and it.key or nil
-      if k and k ~= last then
-        starts[#starts + 1] = i
-      end
-      last = it and k or last
+    -- the next or previous row of the kind the cursor is on, round the ends: from a section's
+    -- title to the next one's, from a group's to the next group's, from a file to the next file
+    local rows, n = b.rows or {}, api.nvim_buf_line_count(st.rbuf.left)
+    local cur = api.nvim_win_get_cursor(st.rwin.left)[1]
+    local on
+    for i = cur, 1, -1 do
+      on = on or rows[i]
     end
-    if #starts == 0 then
+    for i = cur + 1, n do
+      on = on or rows[i]
+    end
+    if not on then
       return
     end
-    -- from inside a section, `H` is its own head first
-    local cur, pick = api.nvim_win_get_cursor(st.rwin.left)[1], nil
-    for _, i in ipairs(starts) do
-      if d > 0 and i > cur then
-        pick = i
-        break
-      elseif d < 0 and i < cur then
-        pick = i
+    local heads, at, last = {}, 1, nil
+    for i = 1, n do
+      local it = rows[i]
+      if it and it.kind == on.kind and it.key ~= last then
+        heads[#heads + 1] = i
+        at = it.key == on.key and #heads or at
       end
+      last = it and it.key or last
     end
-    api.nvim_win_set_cursor(st.rwin.left, { pick or starts[d > 0 and 1 or #starts], 0 })
+    api.nvim_win_set_cursor(st.rwin.left, { heads[(at - 1 + d) % #heads + 1], 0 })
     screen.update_pane(false)
     return
   end

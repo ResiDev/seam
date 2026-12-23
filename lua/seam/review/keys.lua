@@ -494,7 +494,7 @@ function M.all_keys()
           { '<Tab> / D', "a step's Explain, its Diff, Types, Map · only its code or its whole file" },
           { '} {', 'next / previous group or section' },
           { '3', 'switch to Threads tab' },
-          { 'L H', 'next / previous section, round the ends' },
+          { 'L H', 'next / previous of what the row is: a section, a group, a file or step; round the ends' },
           { 'za', 'fold the section the row is in to one line, or open it' },
           { 'gr', 'the reviews: choose or clear the active one' },
           { 's', "a group's explanation: on its own row hidden or shown again, on a file or chunk shown or hidden" },
