@@ -89,7 +89,8 @@ function M.update_pane(keep_view)
   end
   local item = M.item()
   if not item then
-    if b.level == 'overview' and b.tab == 'threads' then
+    if b.level == 'overview' and b.tab == 'threads' and not next(b.rows) then
+      b.shown_key = nil
       panes.head()
       panes.thread(nil, keep_view)
     end

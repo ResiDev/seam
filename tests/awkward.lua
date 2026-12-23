@@ -190,6 +190,13 @@ check('the terminal another size', function()
   press('gp', '<Esc>', 'gr', 'x')
 end)
 
+check('the row under the last thread', function()
+  press('gr', '<CR>', '3', 'G')
+  local screen = table.concat(c:screen(), '\n')
+  expect(not screen:find 'No threads match', 'there are threads', screen)
+  press('gr', 'x')
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')
