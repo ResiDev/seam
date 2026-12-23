@@ -715,7 +715,7 @@ function M.all_keys()
     {
       'The pane',
       {
-        { '<Tab>', 'the next tab: Code, Types, Map' },
+        { '<Tab>', 'the next tab: Code, Outline, Types, Map, Tests, those the row has' },
         {
           'D',
           'the diff: only what changed; the whole file with that lit; or off. What is new is on green, and −4 is how many old lines went there; for the session',
@@ -730,10 +730,10 @@ function M.all_keys()
         { 's', 'order: by folder, or every name most used, or built from most, first; with gc, by folder or the most changed first' },
         { '#', 'used by and built from on the tree, or off' },
         { 'C', 'with a review chosen: each row its Changes cover ends with the sections that do, §1·3, or off' },
-        { 'f t v', 'what a file lists: its functions, types, values, each on or off' },
+        { 'f t v', 'what a file lists, here and in the pane: functions, types, constants, each on or off; with f alone the Outline is every signature' },
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
-        { 'gc', 'the changes to read, their added lines in the pane: most changed and used first, only comments last; and back' },
+        { 'gc', 'the changes to read, only what changed of each in the pane; and back' },
         { 'x', 'the changed file is read, on to the next that is not; again, not read' },
         { ']c [c', 'the next and previous change' },
       },
