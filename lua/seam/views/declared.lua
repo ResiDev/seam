@@ -273,19 +273,24 @@ local function file(out, C, path, here, sh)
 end
 
 --- The first row: which kinds are drawn, by the keys that say so, and what `D` narrows it to. On the
---- code screen those keys are Vim's own, so they are not offered there.
+--- code screen those keys are Vim's own, so they are not offered there: a kind left out on the tree
+--- is said in words.
 ---@param out table[]
 ---@param x seam.ORow
 ---@param said string|nil
 function M.bar(out, x, said)
+  local sh = kinds(x)
   if st.screen == 'code' then
+    if sh.e or not (sh.f and sh.t and sh.v) then
+      local on = (sh.f or sh.t or sh.v) and 'only ' .. outline.kinds_said(sh) or 'nothing'
+      said = on .. ', as chosen on the tree' .. (said and '   ' .. said or '')
+    end
     if said then
       out[#out + 1] = row():add(' ' .. said, 'SeamLabel')
       out[#out + 1] = row()
     end
     return
   end
-  local sh = kinds(x)
   local r = row():add ' '
   for i, k in ipairs(outline.SHOWS) do
     r:add(i == 1 and '' or k.key == 'e' and '     ' or '   ')
