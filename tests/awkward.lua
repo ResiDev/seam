@@ -162,6 +162,14 @@ check('the cursor in the pane beside the code when types land', function()
   on 'store.ts'
   press('J', '<C-w>l', '3j')
   stays 'the cursor'
+  -- and the other way about, the pane scrolled from the code
+  press('<Esc>', '<M-j>')
+  stays 'the pane'
+  on 'find('
+  has(press 'gu', 'uses of find()', 'the walk')
+  press('<C-w>l', 'gg')
+  stays 'the cursor in the uses'
+  press('<Esc>', 'K')
   press('<Esc>', 'K')
 end)
 

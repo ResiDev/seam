@@ -123,8 +123,9 @@ local timer, pending
 --- The pane for `x` once the cursor has rested `M.DELAY` ms, the screen
 --- painted after.
 ---@param x seam.ORow|nil
-function M.follow(x)
-  pending = { x = x }
+---@param keep? boolean its scroll stays
+function M.follow(x, keep)
+  pending = { x = x, keep = keep }
   if M.DELAY <= 0 then
     return M.flush()
   end
@@ -143,7 +144,7 @@ function M.flush()
   if timer then
     timer:stop()
   end
-  M.show(p.x)
+  M.show(p.x, p.keep)
   require('seam.screen').paint()
   vim.cmd 'redrawstatus'
 end
@@ -247,7 +248,7 @@ local function rediff(change)
     vim.notify('seam: diff on, ' .. why, vim.log.levels.INFO)
   end
   if st.screen == 'code' then
-    require('seam.screen_code').redraw()
+    require('seam.screen_code').redraw(true)
   else
     M.show(M.subject())
     read_at(at)
