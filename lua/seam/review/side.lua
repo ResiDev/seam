@@ -165,6 +165,17 @@ function M.again()
   end
 end
 
+--- The index was made again: the function the pane is on said by its id in the new one
+--- (index.same), its file when it has none.
+---@param same fun(id: string): string|nil
+function M.carry(same)
+  local x = subject
+  if x and x.kind == 'fn' then
+    local id = same(x.id)
+    subject = id and { kind = 'fn', id = id, path = x.path, key = 'f:' .. x.path .. '\n' .. id } or { kind = 'file', path = x.path, key = 'f:' .. x.path }
+  end
+end
+
 --- What the pane shows, for seam.pane.
 ---@return seam.ORow|nil
 function M.subject()

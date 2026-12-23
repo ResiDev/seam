@@ -207,6 +207,20 @@ check('the terminal another size', function()
   press('gp', '<Esc>', 'gr', 'x')
 end)
 
+check('in the pane beside a thread when its file is edited above', function()
+  local file = dir .. '/src/store.ts'
+  local was = table.concat(vim.fn.readfile(file), '\n')
+  press('gr', '<CR>', '3', '<CR>', 'gp', '<C-w>l')
+  has(table.concat(c:screen(), '\n'), '│ save() function in src/store.ts:8', 'the function the thread is in')
+  repo.write(dir, 'src/store.ts', { '// one more line', was })
+  c:lua "require('seam.screen').ask_changes()"
+  c:settle()
+  has(press 'j', '│ save() function in src/store.ts:9', 'and still, a line further down')
+  repo.write(dir, 'src/store.ts', { was })
+  c:lua "require('seam.screen').ask_changes()"
+  press('<Esc>', 'gp', '<Esc>', 'gr', 'x')
+end)
+
 check('the row under the last thread', function()
   press('gr', '<CR>', '3', 'G')
   local screen = table.concat(c:screen(), '\n')

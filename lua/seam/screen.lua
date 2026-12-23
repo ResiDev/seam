@@ -335,6 +335,7 @@ function M.ask_changes()
               require('seam.outline').carry(st.outline, same, was)
             end
             require('seam.screen_code').carry(same)
+            require('seam.review.side').carry(same)
           end
         end, debug.traceback)
       end
