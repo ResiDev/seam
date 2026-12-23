@@ -175,6 +175,20 @@ function M.titles(o)
     -- `e` apart: it narrows the others
     key(k.key, (i == 1 or k.key == 'e') and '  ' or ' ', o.shows[k.key], LIT[k.key])
   end
+  if o.order == 'read' then
+    -- how much is read, and what of the range is not here
+    local n, all = reading.progress()
+    local hid = reading.hidden()
+    local said = (changes.get() and ('%d of %d read'):format(n, all) or 'to read') .. (hid > 0 and (', %d hidden'):format(hid) or '')
+    return bar
+      .. '%#SeamBold#   '
+      .. said
+      .. '%#SeamLabel#'
+      .. string.rep(' ', ends(o) - w - 3 - #said - #'used by')
+      .. 'used by'
+      .. string.rep(' ', 12 - #'tests')
+      .. 'tests'
+  end
   key('s', '  ', WORDS[o.order] ~= nil)
   key('#', ' ', M.counted(o))
   -- with a review chosen, `C`: the sections that cover each row, on or off
@@ -183,21 +197,6 @@ function M.titles(o)
   end
   if not M.counted(o) then
     return bar
-  end
-  if o.order == 'read' then
-    -- how much is read, the first part's title, and what of the range is not here
-    local n, all = reading.progress()
-    local hid = reading.hidden()
-    local said = (changes.get() and ('%d of %d read'):format(n, all) or 'to read') .. (hid > 0 and (', %d hidden'):format(hid) or '')
-    local tb, tw = arrange.strip('tree', true)
-    return tb
-      .. '%#SeamBold#   '
-      .. said
-      .. '%#SeamLabel#'
-      .. string.rep(' ', ends(o) - tw - 3 - #said - #'used by')
-      .. 'used by'
-      .. string.rep(' ', 12 - #'tests')
-      .. 'tests'
   end
   local USED_END, CALLS_END = ends(o)
   local function hl(which)

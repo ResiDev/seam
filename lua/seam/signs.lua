@@ -111,9 +111,6 @@ local function block_end(rows, i)
   return j
 end
 
--- a declaration's kind -> what lists it (seam.outline.SHOWS)
-local GONE_KEY = { fn = 'f', class = 'f', type = 't', value = 'v' }
-
 -- the declarations gone from an open file, each after the one before it at
 -- `from`, of the kinds the files list
 local function gone_fns(m, rows, i, C, put, shows)
@@ -135,7 +132,7 @@ local function gone_fns(m, rows, i, C, put, shows)
     local c = f.by[d.name]
     if at[d.name] then
       after = at[d.name]
-    elseif c.state == 'gone' and shows[GONE_KEY[d.kind]] then
+    elseif c.state == 'gone' and shows[outline.DECL_KEY[d.kind]] then
       put(after, {
         key = x.key .. '\n-' .. d.name,
         kind = 'gone',

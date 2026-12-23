@@ -195,6 +195,19 @@ return function(t)
     fail 'zM left a file of the changes shown'
   end
   key 'zR'
+  -- the changed functions alone: the file where one did is there, the status line and the bar saying so
+  key 't'
+  key 'v'
+  if not vim.tbl_contains((listed()), path) or not tree_screen.status():find('functions', 1, true) then
+    fail('with functions alone: ' .. tree_screen.status())
+  end
+  key 'f'
+  if vim.tbl_contains((listed()), path) or not tree_screen.status():find(' without)', 1, true) then
+    fail('with no kind listed the changed file is still there: ' .. tree_screen.status())
+  end
+  key 'f'
+  key 't'
+  key 'v'
   key 's'
   local flat, none = listed()
   if none ~= 0 or not st.outline.flat then

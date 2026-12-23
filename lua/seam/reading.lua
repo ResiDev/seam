@@ -2,10 +2,12 @@
 -- code, then tests, the files that are not TypeScript, those a tool writes,
 -- and those where only comments or blank lines changed. A part's files are in
 -- their folders, as in the tree, or on `s` one after another, the most
--- changed and used first. Nothing git names is left out but what the filter
--- hides, and that is counted. `x` ticks a file off as read: kept on disk by
--- what the file was and is, so a tick holds from one session to the next and
--- is gone once either end changes.
+-- changed and used first. `f` `t` `v` `e` of the tree's bar say what a file
+-- opens to; fewer than all of it, the files of code with none of those
+-- changed are left out, and counted. Nothing else git names is left out but
+-- what the filter hides, and that is counted too. `x` ticks a file off as
+-- read: kept on disk by what the file was and is, so a tick holds from one
+-- session to the next and is gone once either end changes.
 local bare = require 'seam.bare'
 local changes = require 'seam.changes'
 local graph = require 'seam.graph'
@@ -329,6 +331,23 @@ local function test_row(c, over, depth, named)
   }
 end
 
+--- The declarations of the file that changed, those of the kinds `o` lists.
+---@param C seam.Changes
+---@param o seam.Outline
+---@param path string
+---@return seam.DeclChange[]
+function M.decls(C, o, path)
+  local sh = o.shows or { f = true, t = true, v = true }
+  return vim.tbl_filter(function(d)
+    if not (d.state and sh[outline.DECL_KEY[d.kind]]) then
+      return false
+    end
+    local at = d.to or d.from
+    local lines = sh.e and changes.lines(changes.key(C, path, d.to and 'to' or 'from'))
+    return not lines or (lines[at.line] or ''):find '^export' ~= nil
+  end, (changes.file(C, path) or { list = {} }).list)
+end
+
 -- a changed file's rows opened: its declarations that changed, in its
 -- order, one opened to the tests that changed with it; a test file's tests
 -- that did, those to look at first on top; `depth` theirs
@@ -347,12 +366,10 @@ local function decl_rows(m, C, o, path, depth)
       out[#out + 1] = test_row(c, 'f:' .. path, depth)
     end
   end
-  for _, d in ipairs((changes.file(C, path) or { list = {} }).list) do
+  for _, d in ipairs(M.decls(C, o, path)) do
     local n, t = fns[d.name], types[d.name]
     local r
-    if not d.state then
-      r = nil
-    elseif d.state == 'gone' then
+    if d.state == 'gone' then
       r = { key = 'f:' .. path .. '\n-' .. d.name, kind = 'gone', path = path, name = d.name, decl = d.from }
     elseif n then
       r = { key = 'f:' .. path .. '\n' .. n.id, kind = 'fn', path = path, id = n.id }
@@ -377,12 +394,13 @@ local function decl_rows(m, C, o, path, depth)
 end
 
 --- Has the file rows to open to: the tests changed in a test file, one gone
---- with it too, or the declarations changed in another.
+--- with it too, or the declarations new or changed in another.
 ---@param C seam.Changes
+---@param o seam.Outline
 ---@param e seam.Reading
 ---@return boolean
-function M.opens(C, e)
-  return (index.is_test(e.path) and #tested.changed_in(C, e.path) > 0) or (e.state == 'changed' and changes.count(C, e.path) > 0)
+function M.opens(C, o, e)
+  return (index.is_test(e.path) and #tested.changed_in(C, e.path) > 0) or (e.state ~= 'gone' and #M.decls(C, o, e.path) > 0)
 end
 
 -- the row of a changed file, and those it is open to
@@ -399,10 +417,11 @@ local function file_row(out, m, C, o, e, depth)
     sign = SIGN[e.state],
     add = e.add,
     del = e.del,
-    used = not other and e.group ~= 'tests' and e.used or nil,
+    -- of a file gone nothing is left to count
+    used = not other and not gone and e.group ~= 'tests' and e.used or nil,
     tests = e.tests or nil,
     seen = false,
-    can_open = not other and e.group ~= 'comments' and M.opens(C, e),
+    can_open = not other and e.group ~= 'comments' and M.opens(C, o, e),
   }
   r.open = r.can_open and o.open[key] == true
   out[#out + 1] = r
@@ -469,10 +488,19 @@ function M.rows(m, o, done)
     return nil, at, n
   end
   local out = {}
+  local narrow = o.shows and outline.shows_word(o) ~= nil
+  o.without = nil
   for _, g in ipairs(M.GROUPS) do
     local part = vim.tbl_filter(function(e)
       return e.group == g.key
     end, list)
+    if narrow and g.key == 'code' then
+      local all = #part
+      part = vim.tbl_filter(function(e)
+        return #M.decls(C, o, e.path) > 0
+      end, part)
+      o.without = all - #part
+    end
     local first = #out + 1
     if o.flat then
       for _, e in ipairs(part) do
@@ -496,7 +524,7 @@ end
 ---@return string[]
 function M.keys(m, o)
   local out = {}
-  for _, x in ipairs(M.rows(m, { order = 'read', flat = o.flat, open = {} }) or {}) do
+  for _, x in ipairs(M.rows(m, { order = 'read', flat = o.flat, shows = o.shows, open = {} }) or {}) do
     if x.can_open then
       out[#out + 1] = x.key
     end
@@ -504,7 +532,8 @@ function M.keys(m, o)
   return out
 end
 
---- The cursor on the file `path`, the folders over it open; false when the list has it not.
+--- The cursor on the file `path`, the folders over it open, every kind listed when those that are
+--- leave it out; false when the list has it not.
 ---@param o seam.Outline
 ---@param path string
 ---@return boolean
@@ -514,6 +543,9 @@ function M.reveal(o, path)
     if e.path == path then
       for dir in vim.fs.parents(path) do
         o.open[dir_key(e.group, dir)] = nil
+      end
+      if e.group == 'code' and #M.decls(C, o, path) == 0 then
+        o.shows = { f = true, t = true, v = true }
       end
       o.cursor = 'f:' .. path
       return true

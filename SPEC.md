@@ -508,7 +508,9 @@ seam in its worktree, and pick its start with `f`. Then:
   shows them one after another, the most changed first, and back, the choice
   kept for the session. The folders were first the tree's own with only what
   changed left in it, which had tests among the code and no file that is not
-  TypeScript. Since when
+  TypeScript. `f` `t` `v` `e` act here as on the tree, and leave out the
+  files of code with none of what is on, so that the types alone are a page to
+  read before the code; the other parts have no kinds and stay. Since when
   is `F` `f`: the range ends at the working tree, so a branch only says
   where it was left, its merge base with HEAD, and the list has a row for
   each such commit, not for each branch, opening to the commits since. They

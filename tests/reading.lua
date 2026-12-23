@@ -196,6 +196,28 @@ fo.open['d:src'] = false
 eq({ reading.reveal(fo, 'src/big.ts'), fo.open['d:src'], fo.cursor }, { true, nil, 'f:src/big.ts' }, 'a file gone to, its folder open')
 eq(reading.reveal(fo, 'src/same.ts'), false, 'one that did not change is not there to go to')
 
+-- f t v e: what a file opens to, and which files of code are there
+local function code_of(shows)
+  local f = { order = 'read', flat = true, open = { ['f:src/used.ts'] = true }, shows = shows }
+  local names = {}
+  for _, x in ipairs(reading.rows(m, f)) do
+    if x.group then
+      break
+    end
+    names[#names + 1] = x.name or x.id:match '%w+$'
+  end
+  return names, f
+end
+eq(#code_of { f = true, t = true, v = true }, 7, 'every kind: every file, and the function changed in the one open')
+local fns, narrowed = code_of { f = true }
+eq({ fns[1], fns[2], #fns + narrowed.without }, { 'used.ts', 'used', 7 }, 'functions alone: the files with one that changed, the others counted')
+local consts, cf = code_of { v = true }
+eq({ vim.tbl_contains(consts, 'used.ts'), vim.tbl_contains(consts, 'used') }, { false, false }, 'constants alone: not the file where a function changed')
+eq({ reading.reveal(cf, 'src/used.ts'), cf.shows }, { true, { f = true, t = true, v = true } }, 'gone to by name, every kind is listed again')
+eq(#vim.tbl_filter(function(x)
+  return x.group ~= nil
+end, reading.rows(m, { order = 'read', flat = true, open = {}, shows = { v = true } })) >= 4, true, 'the other parts as they were')
+
 -- ticks
 eq({ reading.is_read 'src/used.ts', reading.progress() }, { false, 0, 13 }, 'nothing read at first')
 reading.tick('src/used.ts', true)

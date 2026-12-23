@@ -23,8 +23,7 @@ local row, plural = draw.row, draw.plural
 -- a constant with more lines than this is a table of data: its first few say what it holds
 local LONG, FIRST = 14, 8
 
--- a declaration's kind -> its key on the tree's bar (seam.outline.SHOWS), and the order they are drawn in
-local KEY = { type = 't', value = 'v', fn = 'f', class = 'f' }
+-- the kinds, by their keys on the tree's bar (seam.outline.SHOWS), in the order they are drawn
 local ORDER = { 't', 'v', 'f' }
 local LIT = { f = 'SeamShowF', t = 'SeamShowT', v = 'SeamShowV' }
 
@@ -236,7 +235,7 @@ local function file(out, C, path, here)
   end
   local by, lines = { t = {}, v = {}, f = {} }, changes.lines(path)
   for _, d in ipairs(list) do
-    local k = KEY[d.kind]
+    local k = outline.DECL_KEY[d.kind]
     if sh[k] and not (sh.e and d.to and not (lines[d.to.line] or ''):find '^export') then
       local how = C and M.how(C, path, d)
       if not C or how == 'outside' or (how ~= 'gone' and changed.whole()) then
