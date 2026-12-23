@@ -419,7 +419,9 @@ function M.types(root, again, quiet)
         refused[root] = true
         os.remove(tmp)
         local why = vim.trim(res.stderr or ''):match '[^\n]*$' or ''
-        vim.notify('seam: no types, the screens go on without them. ' .. why, vim.log.levels.WARN)
+        local said = 'seam: no types, the screens go on without them. '
+        -- on one line: a longer one would stop the editor for <CR>, and `:checkhealth seam` says it all
+        vim.notify(said .. require('seam.draw').trunc(why, vim.o.columns - #said - 15), vim.log.levels.WARN)
         return
       end
       os.rename(tmp, out .. '/types.json')
