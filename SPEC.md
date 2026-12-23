@@ -555,8 +555,9 @@ seam in its worktree, and pick its start with `f`. Then:
   something is in their place or not. For a day those with nothing in their
   place were drawn, on red, there being no green to say that something changed;
   the red stopped the reading all the same (2026-12-23). The words that changed on a line are lit as they are beside the
-  removed ones, and a file all new is on no green; something new in a file
-  that was there is on green, however much of it is shown. It holds for the whole
+  removed ones, and all that is new is on green, a file all new
+  too: for a day it was on none, there being no old line to tell it from, and read
+  as the diff having gone off (2026-12-23). It holds for the whole
   session, for both sides at once: the code screen's left, its code and its
   types, and the pane's Code and Types, beside the tree too. The status line says which
   while it is. It diffs the filter's range. A row or file the range left
@@ -565,8 +566,9 @@ seam in its worktree, and pick its start with `f`. Then:
   One tab for a folder, a file, or a function's file: types, constants and
   functions as their own code, without the insides of functions. `D` narrows
   it to what changed as it does Code, and `f` `t` `v` `e` choose the kinds for
-  it and the tree at once, so there is one set of switches and no display to
-  step through. It took the place of a file's and folder's Types, whose lines
+  it, the tree and a file's or folder's Code at once, so there is one set of switches and no display to
+  step through. Code had every kind at first, and with the types alone on, a function
+  in it looked like a mistake (2026-12-23). It took the place of a file's and folder's Types, whose lines
   were cut at a column: a change past the cut was the same line twice. It was
   first Types' own `changed` display, there only on files and folders with
   changes, and could not be found. The tree lists all three kinds from the

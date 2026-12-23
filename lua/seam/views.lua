@@ -96,6 +96,11 @@ M.list = {
     end,
     draw = function(out, row, m, _, ctx)
       local x = as_type(row)
+      -- a file's or a folder's code, where the tree's keys leave some of it out: which they are, as
+      -- the Outline has it
+      if changed_view.narrowed(m, x) then
+        declared_view.bar(out)
+      end
       if diffed(x) then
         return changed_view.draw(out, x, m, ctx)
       end

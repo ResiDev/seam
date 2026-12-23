@@ -171,7 +171,6 @@ function M.inline(out, first, d, path, s, e, own)
     end
     return 0, #xs > 0
   end
-  local all_new = changed.file_new(path)
   for _, r in ipairs(rows) do
     local l = r.meta.lnum
     local gone, drawn = 0, false
@@ -179,7 +178,7 @@ function M.inline(out, first, d, path, s, e, own)
       gone, drawn = dels(l, l == s and s > 1)
     end
     if l and d.add[l] then
-      changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil, all_new)
+      changed.add_lit(r, r.meta.start, d.add[l] ~= true and d.add[l] or nil)
       r.meta.change = (d.start[l] and not drawn) or nil
     end
     if gone > 0 then

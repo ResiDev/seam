@@ -339,12 +339,7 @@ end
 function M.decls(C, o, path)
   local sh = o.shows or { f = true, t = true, v = true }
   return vim.tbl_filter(function(d)
-    if not (d.state and sh[outline.DECL_KEY[d.kind]]) then
-      return false
-    end
-    local at = d.to or d.from
-    local lines = sh.e and changes.lines(changes.key(C, path, d.to and 'to' or 'from'))
-    return not lines or (lines[at.line] or ''):find '^export' ~= nil
+    return d.state ~= nil and outline.takes(sh, d.kind, changes.lines(changes.key(C, path, d.to and 'to' or 'from'))[(d.to or d.from).line])
   end, (changes.file(C, path) or { list = {} }).list)
 end
 

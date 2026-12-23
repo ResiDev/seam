@@ -90,8 +90,9 @@ end
 ---@param set table<integer, true>
 ---@param lit table<integer, true>
 ---@param mark fun(r: table, start: integer, src: string, l: integer)
+---@param apart? boolean an empty row between runs, for whole declarations
 ---@return integer|nil
-function M.rows(out, path, set, lit, mark)
+function M.rows(out, path, set, lit, mark, apart)
   local lines = vim.tbl_keys(set)
   table.sort(lines)
   local gw = math.max(3, #tostring(lines[#lines] or 1))
@@ -99,7 +100,7 @@ function M.rows(out, path, set, lit, mark)
   local first, prev
   for _, l in ipairs(lines) do
     if prev and l > prev + 1 then
-      out[#out + 1] = draw.row():add(string.rep(' ', gw) .. '⋯', 'SeamLabel')
+      out[#out + 1] = draw.row():add(apart and '' or string.rep(' ', gw) .. '⋯', 'SeamLabel')
     end
     local cr = draw.row { kind = 'code', lnum = l }
     cr:add(string.format(' %' .. gw .. 'd  ', l), 'SeamGutter')
@@ -175,7 +176,8 @@ end
 ---@param e integer
 ---@param nodes table[] the functions whose calls are underlined
 ---@param diffed? boolean with the range's changes inline, when the diff is on
-function M.lines(out, m, path, s, e, nodes, diffed)
+---@param only? table<integer, true> of those lines the ones drawn, else all
+function M.lines(out, m, path, s, e, nodes, diffed, only)
   local first = #out + 1
   local refs = elsewhere(m, path, s, e, nodes)
   local hints = {}
@@ -185,7 +187,7 @@ function M.lines(out, m, path, s, e, nodes, diffed)
   end
   local set = {}
   for l = s, e do
-    set[l] = true
+    set[l] = not only or only[l]
   end
   -- the lines the range changed, their numbers in the signs' colours
   local cd = require 'seam.codediff'
@@ -208,13 +210,26 @@ function M.lines(out, m, path, s, e, nodes, diffed)
       cr.virt = cr.virt or {}
       cr.virt[#cr.virt + 1] = { start + h.col, h.text }
     end
-  end)
+  end, only ~= nil)
   if inline then
     -- a function's own lines at the range's start, removed before its first line or after its last
     local C = require('seam.changes').get()
     local d = #nodes == 1 and s > 1 and C and require('seam.changes').decl(C, path, nodes[1].name)
     cd.inline(out, first, inline, path, s, e, d and d.from)
   end
+end
+
+-- the lines of a file's declarations of the kinds `shows` has on, nil when it has none
+local function of_kinds(path, shows)
+  local set, lines = {}, code.file(path).lines
+  for _, d in ipairs(require('seam.changes').decls_of(path)) do
+    if outline.takes(shows, d.kind, lines[d.line]) then
+      for l = d.s, d.e do
+        set[l] = true
+      end
+    end
+  end
+  return next(set) and set or nil
 end
 
 ---@param out table[]
@@ -231,8 +246,14 @@ function M.draw(out, row, m, _, ctx)
   local st = require 'seam.state'
   local doc = st.review and st.review.doc
   local start_idx = #out + 1
+  local shows = row.kind == 'file' and require('seam.views.changed').kinds(path)
+  local only = shows and of_kinds(path, shows) or nil
+  if shows and not only then
+    out[#out + 1] = draw.row():add((' no %s at the top of this file'):format(outline.kinds_said(shows)), 'SeamLabel')
+    return
+  end
   -- with the diff on, the file's changes that reach these lines, inline
-  M.lines(out, m, path, s, e, nodes, require('seam.views.changed').on())
+  M.lines(out, m, path, s, e, nodes, require('seam.views.changed').on(), only)
   if doc then
     local said = require 'seam.review.said'
     local fo = require('seam.review.folds').opts()

@@ -236,7 +236,7 @@ local function file(out, C, path, here)
   local by, lines = { t = {}, v = {}, f = {} }, changes.lines(path)
   for _, d in ipairs(list) do
     local k = outline.DECL_KEY[d.kind]
-    if sh[k] and not (sh.e and d.to and not (lines[d.to.line] or ''):find '^export') then
+    if d.to and outline.takes(sh, d.kind, lines[d.to.line]) or not d.to and sh[k] then
       local how = C and M.how(C, path, d)
       if not C or how == 'outside' or (how ~= 'gone' and changed.whole()) then
         table.insert(by[k], { d, how or nil })
@@ -267,9 +267,11 @@ local function file(out, C, path, here)
   return res
 end
 
--- the first row: which kinds are drawn, by the keys that say so, and what `D` narrows it to. On the
--- code screen those keys are Vim's own, so they are not offered there
-local function bar(out, said)
+--- The first row: which kinds are drawn, by the keys that say so, and what `D` narrows it to. On the
+--- code screen those keys are Vim's own, so they are not offered there.
+---@param out table[]
+---@param said string|nil
+function M.bar(out, said)
   if st.screen == 'code' then
     if said then
       out[#out + 1] = row():add(' ' .. said, 'SeamLabel')
@@ -297,7 +299,7 @@ end
 
 local function one_file(out, C, path, here, width)
   local on = C and C.files[path] and C or nil
-  bar(out, on and only() or not on and C and 'nothing in this file changed' or nil)
+  M.bar(out, on and only() or not on and C and 'nothing in this file changed' or nil)
   local res = file(out, on, path, here)
   if res.shown == 0 then
     out[#out + 1] = row():add(on and ' no declaration changed on the outside' or ' none declared at the top of this file', 'SeamLabel')
@@ -325,7 +327,7 @@ local function folder(out, C, m, x, ctx)
     list = vim.tbl_filter(under, vim.tbl_keys(outline.files(m)))
     table.sort(list)
   end
-  bar(out, on and only() or not on and C and 'nothing in this folder changed' or nil)
+  M.bar(out, on and only() or not on and C and 'nothing in this folder changed' or nil)
   local at, quiet, gone = 0, {}, {}
   local rest = {
     word = 'file',

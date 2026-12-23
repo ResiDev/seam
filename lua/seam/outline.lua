@@ -86,6 +86,37 @@ function M.shows_word(o)
   return not (sh.f and sh.t and sh.v and not sh.e) and table.concat(on, ' · ') or nil
 end
 
+--- Is a declaration among those `shows` has on?
+---@param shows table<string, boolean>
+---@param kind string its kind (seam.changes)
+---@param line string|nil the line it starts on, as written
+---@return boolean
+function M.takes(shows, kind, line)
+  return shows[M.DECL_KEY[kind]] == true and (not shows.e or (line or ''):find '^export' ~= nil)
+end
+
+--- The kinds that are on, when they leave some of a file's code out of the pane's Code: not with
+--- none on, where the tree is files alone, nor on the code screen, whose `f` `t` `v` `e` are Vim's.
+---@return table<string, boolean>|nil
+function M.narrowed()
+  local st = require 'seam.state'
+  local sh = st.screen ~= 'code' and st.outline and st.outline.shows
+  return sh and (sh.f or sh.t or sh.v) and M.shows_word(st.outline) and sh or nil
+end
+
+--- What `shows` has on as said of code: `types`, `exported functions or constants`.
+---@param shows table<string, boolean>
+---@return string
+function M.kinds_said(shows)
+  local on = {}
+  for _, k in ipairs(M.SHOWS) do
+    if shows[k.key] and k.key ~= 'e' then
+      on[#on + 1] = k.word
+    end
+  end
+  return (shows.e and 'exported ' or '') .. table.concat(on, ' or ')
+end
+
 -- the names each file exports, path -> name -> true, once for a model
 local function exported(m)
   if not m.exported_by_path then

@@ -287,9 +287,65 @@ eq(
   'all of them, what changed only inside saying so, no line folded'
 )
 eq({ green(menu, 'MenuAt = '), green(menu, 'by: v.string()'), green(menu, 'LIMIT') }, { true, true, false }, 'what is new or changed on green, the rest not')
-eq(green({ kind = 'file', path = 'src/new.ts' }, 'fresh'), false, 'a file all new on none')
+eq(green({ kind = 'file', path = 'src/new.ts' }, 'fresh'), true, 'a file all new too')
 st.whole = nil
 eq(green(menu, 'function kept'), true, 'a new declaration on green too where only the changes are')
+
+-- Code of a file or a folder: the kinds that are on, as the Outline
+local function coded(x)
+  local rs = {}
+  views.list[1].draw(rs, x, m, 'code', { width = 100 })
+  return vim.tbl_map(function(l)
+    local text = l:text()
+    for _, w in ipairs(l.virt or {}) do
+      text = text .. ' |' .. vim.trim(w[2])
+    end
+    return (text:gsub('%s+$', ''))
+  end, rs)
+end
+local function has(rows_, text)
+  return vim.iter(rows_):any(function(l)
+    return l:find(text, 1, true) ~= nil
+  end)
+end
+local BAR = ' f functions   t types   v constants     e exports only'
+eq({ coded(menu)[1] ~= BAR, has(coded(menu), 'function inside') }, { true, true }, 'every kind on: the file as it is')
+shows.f, shows.v = false, false
+local types = {
+  BAR,
+  '',
+  "    1  export type MenuAt = { page: number; input: 'touch' | 'keys' };",
+  '',
+  '     ⋯ 2 lines unchanged',
+  '    4    title: string;',
+  '    5    labels: string[];',
+  '    6    open: boolean;',
+  '    7    /** Who asked for it. */ |−1',
+  '    8    by: string;',
+  '    9  };',
+  '',
+  ' gone  Input',
+}
+eq(coded(menu), types, 'types alone: those that changed, no function, one gone by name')
+eq(
+  coded(dir),
+  vim.list_extend(vim.list_extend({ BAR, '', ' src/menu.ts' }, vim.list_slice(types, 3)), { '', ' 2 files with no types changed' }),
+  'a folder: its files with such changes, the others counted'
+)
+eq(coded { kind = 'file', path = 'src/new.ts' }, { BAR, '', ' no types changed in this file' }, 'none of them changed')
+st.whole = true
+eq(coded({ kind = 'file', path = 'src/new.ts' })[3], ' no types at the top of this file', 'none at all')
+eq({ has(coded(menu), 'title: string;'), has(coded(menu), 'export function') }, { true, false }, 'the whole code: every type, still no function')
+st.whole, st.removed = nil, true
+eq({ has(coded(menu), 'export type Input'), has(coded(menu), ' gone  ') }, { true, false }, 'the old lines on: one gone as it was')
+st.diff, st.removed = nil, nil
+eq(
+  { has(coded(menu), 'type MenuAt'), has(coded(menu), 'title: string;'), has(coded(menu), 'export function') },
+  { true, true, false },
+  'the diff off: the types, no function'
+)
+eq(has(coded { kind = 'fn', id = 'src/menu.ts:19:inside', path = 'src/menu.ts' }, 'function inside'), true, 'a function chosen is its own code whatever is on')
+shows.f, shows.v, st.diff = true, true, true
 
 -- the old lines a declaration starts with are under what is said over it
 local old = { { meta = { removed = true } }, { meta = {}, over = { 'x' } } }
