@@ -1,8 +1,9 @@
 -- The Tests view. On a function, the tests that call it, by their titles,
 -- then those that reach it through other functions. On a file, the same
 -- for each function of it, those no test reaches first. On a test file,
--- its tests. With the diff on, the tests the range changed, and first the
--- changed code that no test reaches. A test is one line, its titles; opened
+-- its tests, and on a folder of the changes to read that has only test files
+-- those of each. With the diff on, the tests the range changed, and first the
+-- changed code that no test reaches. A test is its titles, whole; opened
 -- (seam.views.testkeys) its code is under it, its own diff when it changed.
 -- seam.tested says what reached means.
 local changed = require 'seam.views.changed'
@@ -13,6 +14,7 @@ local index = require 'seam.index'
 local signs = require 'seam.signs'
 local st = require 'seam.state'
 local tested = require 'seam.tested'
+local wrap_text = require('seam.review.draw').wrap_text
 local M = {}
 
 local row, plural, trunc = draw.row, draw.plural, draw.trunc
@@ -32,13 +34,21 @@ function M.note_hl(note)
   return M.NOTE_HL[note] or 'SeamSignChange'
 end
 
----@param row seam.ORow
+--- Is the row tests and nothing else: a test file, or a folder of the changes to read with only
+--- those? Then what there is to read of it first is what its tests say.
+---@param x seam.ORow
 ---@return boolean
-function M.has(row)
-  if row.kind == 'file' then
-    return true
+function M.only(x)
+  if x.kind == 'dir' then
+    return x.files ~= nil and #x.files > 0 and vim.iter(x.files):all(index.is_test)
   end
-  return row.kind == 'fn'
+  return (x.kind == 'file' or (x.kind == 'gone' and x.file ~= nil)) and index.is_test(x.path)
+end
+
+---@param x seam.ORow
+---@return boolean
+function M.has(x)
+  return x.kind == 'file' or x.kind == 'fn' or M.only(x)
 end
 
 local function on()
@@ -181,7 +191,17 @@ end
 ---@field indent integer|nil
 ---@field calls string|nil what it calls, said when it is open
 
--- a test: its sign, line, titles, and what else there is to say of it; open,
+-- `text` after what `r` has, on as many rows as it needs, each under the first; the last of them
+local function add_whole(out, r, text, hl, width)
+  local under, meta = r.w, { at = r.meta.at, test = r.meta.test }
+  for i, line in ipairs(wrap_text(text, width - under - 1)) do
+    r = i == 1 and r or row(vim.deepcopy(meta)):add(string.rep(' ', under))
+    out[#out + 1] = r:add(line, hl)
+  end
+  return r
+end
+
+-- a test: its sign, its titles, and what else there is to say of it; open,
 -- its lines under that
 ---@param o seam.TestShown
 local function test_rows(out, o, width)
@@ -195,17 +215,19 @@ local function test_rows(out, o, width)
   local r = row { at = at, test = key, head = true, open = open, change = (c and on() and not open) or nil }
   local s = c and SIGN[c.state]
   r:add(s or ' ', s and signs.HL[s]):add(string.rep(' ', o.indent or 1)):add(open and '▾ ' or '▸ ', 'SeamText')
-  r:add(now and ('%4d  '):format(t.line) or '      ', 'SeamGutter')
+  local under = r.w
+  r = add_whole(out, r, t.title, not now and 'SeamGone' or t.off and 'SeamLabel' or 'SeamText', width)
   local after, w = after_title(t, c, o.x), 0
   for _, a in ipairs(after) do
     w = w + vim.api.nvim_strwidth(a[1])
   end
-  local room = math.max(24, width - r.w - w - 1)
-  r:add(trunc(t.title, room), not now and 'SeamGone' or t.off and 'SeamLabel' or 'SeamText')
+  if w > 0 and r.w + w > width then
+    r = row({ at = at, test = key }):add(string.rep(' ', under - 2))
+    out[#out + 1] = r
+  end
   for _, a in ipairs(after) do
     r:add(a[1], a[2])
   end
-  out[#out + 1] = r
   if not open then
     return
   end
@@ -227,7 +249,7 @@ end
 -- the suites a test is in, over it when the one above is not in them
 local function suite_row(out, t, last, width)
   if t.suite ~= '' and t.suite ~= last then
-    out[#out + 1] = row():add('  ' .. trunc(t.suite, width - 3), 'SeamLabel')
+    add_whole(out, row():add '  ', t.suite, 'SeamLabel', width)
   end
   return t.suite
 end
@@ -527,7 +549,7 @@ local function draw_test_file(out, m, path, all, ctx)
         out[#out + 1] = row()
       end
       if suite ~= '' then
-        out[#out + 1] = row():add(' ' .. trunc(suite, ctx.width - 2), 'SeamSection')
+        add_whole(out, row():add ' ', suite, 'SeamSection', ctx.width)
       end
     end
     local names, seen = {}, {}
@@ -543,6 +565,54 @@ local function draw_test_file(out, m, path, all, ctx)
   end
 end
 
+---------------------------------------------------------------- a folder of test files
+
+local function draw_test_files(out, m, x, all, ctx)
+  local C = on()
+  if C and not all then
+    local ch, around = {}, {}
+    for _, path in ipairs(x.files) do
+      local got = tested.changed_in(C, path)
+      vim.list_extend(ch, got)
+      if #got == 0 then
+        around[#around + 1] = path
+      end
+    end
+    if #ch > 0 then
+      out[#out + 1] = row():add(' ' .. tally(ch), 'SeamBold')
+      change_rows(out, ch, ctx.width)
+    end
+    if #around > 0 then
+      if #out > 0 then
+        out[#out + 1] = row()
+      end
+      out[#out + 1] = row():add(' no test in them changed, what changed is around the tests', 'SeamLabel')
+      for _, path in ipairs(around) do
+        out[#out + 1] = file_row(path)
+      end
+    end
+    return
+  end
+  for _, path in ipairs(x.files) do
+    if #out > 0 then
+      out[#out + 1] = row()
+    end
+    out[#out + 1] = file_row(path)
+    draw_test_file(out, m, path, true, ctx)
+  end
+end
+
+--- A test's titles whole, over its lines: the suites it is in, then its own.
+---@param out table[]
+---@param c seam.TestChange
+---@param width integer
+function M.titles(out, c, width)
+  local t = c.to or c.from
+  suite_row(out, t, nil, width)
+  add_whole(out, row():add '  ', t.title, c.to and 'SeamBold' or 'SeamGone', width)
+  out[#out + 1] = row()
+end
+
 ---@param out table[]
 ---@param x seam.ORow
 ---@param m table
@@ -552,6 +622,8 @@ function M.draw(out, x, m, display, ctx)
   local all = display ~= 'changed'
   if x.kind == 'fn' then
     draw_fn(out, m, x.id, all, ctx)
+  elseif x.kind == 'dir' then
+    draw_test_files(out, m, x, all, ctx)
   elseif index.is_test(x.path) then
     draw_test_file(out, m, x.path, all, ctx)
   else

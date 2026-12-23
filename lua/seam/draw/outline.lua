@@ -267,7 +267,10 @@ function M.rows(buf, m, o, rows)
     local r = tree_row(m, x)
     -- a part of the reading list, its title under the row before it
     if read_list and x.group and out[#out] then
-      out[#out].virt_lines = { { { '' } }, { { '  ' .. TITLE[x.group], 'SeamSection' }, { '  ' .. x.in_group, 'SeamLabel' } } }
+      local over = out[#out].virt_lines or {}
+      over[#over + 1] = { { '' } }
+      over[#over + 1] = { { '  ' .. TITLE[x.group], 'SeamSection' }, { '  ' .. x.in_group, 'SeamLabel' } }
+      out[#out].virt_lines = over
     end
     -- the range's sign in the left column, or a file ticked off
     local ticked = x.sign
@@ -353,7 +356,16 @@ function M.rows(buf, m, o, rows)
       end
       r:add(trunc(M.name(m, x), room), 'SeamGone')
     elseif x.kind == 'test' then
-      r:add(trunc(x.name, room), x.line and 'SeamText' or 'SeamGone')
+      -- a test's title is what is read here, so it is whole, the rest of it under the row
+      local hl, under = x.line and 'SeamText' or 'SeamGone', string.rep(' ', r.w)
+      for i, line in ipairs(require('seam.review.draw').wrap_text(x.name, room)) do
+        if i == 1 then
+          r:add(line, hl)
+        else
+          r.virt_lines = r.virt_lines or {}
+          table.insert(r.virt_lines, { { under }, { line, hl } })
+        end
+      end
     elseif x.kind == 'type' then
       code.add_name(r, x.path, x.line, x.name, 'SeamType', room)
     else
@@ -536,7 +548,8 @@ function M.pane_head(buf, m, o, x, sv)
     end
     path_then(node.path, math.max(1, node.line), after)
   elseif x and x.kind == 'test' then
-    h:add(trunc(x.name, math.max(30, vim.o.columns - M.width(o) - #x.path - 40)), 'SeamBold'):add('   test in ', 'SeamLabel')
+    -- what it says is in the pane, whole
+    h:add('test in ', 'SeamLabel')
     draw.path(h, x.path, x.line)
     h:add(count and ('   ' .. count) or '', 'SeamLabel')
   elseif x and x.kind == 'other' then

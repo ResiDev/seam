@@ -616,7 +616,9 @@ function M.draw(out, x, m, ctx)
     return
   end
   if x.kind == 'test' then
-    return require('seam.views.tests').diff(out, C, x.change, not M.whole())
+    local tests = require 'seam.views.tests'
+    tests.titles(out, x.change, ctx and ctx.width or 80)
+    return tests.diff(out, C, x.change, not M.whole())
   end
   if x.kind == 'dir' then
     -- every changed file under it, each whole: nothing is left out or put behind a key. The

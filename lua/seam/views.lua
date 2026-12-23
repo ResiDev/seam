@@ -39,6 +39,7 @@ local M = {}
 
 ---@class seam.ViewState
 ---@field at string the tab chosen, Code or Types
+---@field tests_at string|nil the tab chosen on a row that is only tests, Tests until another is: what they say is read first there, whatever is read of the code
 ---@field aside string|nil the view aside shown, by name, until its key again or <Tab>
 ---@field display table<string, string> each view's display chosen
 
@@ -189,10 +190,14 @@ M.list = {
   {
     name = 'Tests',
     tab = true,
+    gone = true,
     displays = { 'all' },
     displays_of = tests_view.displays,
     has = tests_view.has,
     draw = tests_view.draw,
+    count = function(m, row)
+      return changed_view.on() and tests_view.only(row) and changed_view.count(m, row) or nil
+    end,
   },
   {
     -- there while a walk of uses is on the code screen, whatever the row
@@ -274,6 +279,11 @@ function M.displays(v, row)
   return row and v.displays_of and v.displays_of(row) or v.displays
 end
 
+-- does the row have a tab chosen of its own, a row that is only tests? Not over a buffer held
+local function tests_own(row, sv)
+  return row and not row.own and sv.at ~= held.NAME and tests_view.only(row)
+end
+
 --- The view shown for `row` and its display: the view aside when the row
 --- has it, else the tab chosen, else the first tab.
 ---@param row seam.ORow|nil
@@ -281,11 +291,12 @@ end
 ---@return seam.View|nil, string|nil
 function M.shown(row, sv)
   local list = M.of(row)
+  local at = tests_own(row, sv) and (sv.tests_at or 'Tests') or sv.at
   local v = sv.aside and find(list, sv.aside)
-    or find(list, sv.at)
+    or find(list, at)
     -- a file has no Types of its own but its Outline, a name in the code no Outline but its Types
-    or sv.at == 'Types' and find(list, 'Outline')
-    or sv.at == 'Outline' and find(list, 'Types')
+    or at == 'Types' and find(list, 'Outline')
+    or at == 'Outline' and find(list, 'Types')
     or list[1]
   if not v then
     return nil
@@ -326,7 +337,12 @@ function M.step(row, sv, d)
   end
   local to = tabs[(i - 1 + (d or 1)) % #tabs + 1].name
   -- the Map in Code's place is Code chosen: the next name the cursor is on shows its code
-  sv.at = to == 'Map' and row.own and not find(tabs, 'Code') and 'Code' or to
+  to = to == 'Map' and row.own and not find(tabs, 'Code') and 'Code' or to
+  if to ~= held.NAME and tests_own(row, sv) then
+    sv.tests_at = to
+  else
+    sv.at = to
+  end
   return true
 end
 

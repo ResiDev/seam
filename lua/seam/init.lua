@@ -258,7 +258,7 @@ function M.show(target, opts)
       if t.view == 'Map' then
         st.view.aside = 'Map'
       elseif t.view then
-        st.view.at, st.view.aside = t.view, nil
+        st.view.at, st.view.tests_at, st.view.aside = t.view, t.view, nil
       end
       -- a view named without a display opens on its first, not the last one used
       if t.view then

@@ -530,16 +530,20 @@ start with `f`. Then:
   the range's start and a hash of its text now, so a file changed since is
   to be read again; ticks go after 90 days. The list is worked out ahead while you are
   idle; asked for before that is done, a long range's in pieces of 12 ms, the bar saying how far it is.
-- **The Tests tab** (a trial, 2026-12-22) says what tests a function: the
+- **The Tests tab** (a trial, 2026-12-22, `design/mocks/tests-read.png`) says what tests a function: the
   tests by their titles that call it, or that call a helper of their own file
   that does; in one line, how many are only set up with it by a helper of
   another file; then those that reach it through other functions, under the
   function they call. On a file the same for each of its functions, the ones
-  no test reaches first; on a test file, its tests. A test is one
-  line, `▸`, its titles, until it is opened with the keys the tree has (`l` `h`
+  no test reaches first; on a test file, its tests; on a folder of the
+  tests in `gc`, those of each file. A test is `▸` and its titles, never cut:
+  what they say is what is read, so they go on under themselves, here and in
+  the list. It stays closed until it is opened with the keys the tree has (`l` `h`
   `-` `+`): its code is then under it, and in a test file what it calls. It is
   by name, off the index: that a test calls it, not that it checks it, and a
-  browser test that clicks through a page names nothing. The filter does not
+  browser test that clicks through a page names nothing. A row that is
+  only tests opens on this tab (2026-12-23), with a tab chosen of its own: code
+  is read as code, and tests by what they say first. The filter does not
   hide tests here. With the diff on it is the tests that changed, each with
   its lines counted and why to look at it, opened its own diff: gone, skipped, fewer checks than it
   had. A test is paired with what it was by its titles, else its body, in its

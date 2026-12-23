@@ -353,7 +353,7 @@ st.diff = nil
 local d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'all')
 eq(d[1], ' 2 tests call it, 3 more through other functions', 'of a function, how many call it')
 eq(
-  { has(d, '~ ▸   13  adds two'), has(d, 'by add()'), has(d, '1 test set up with it, by makeRow()'), has(d, 'total()   2 tests') },
+  { has(d, '~ ▸ adds two'), has(d, 'by add()'), has(d, '1 test set up with it, by makeRow()'), has(d, 'total()   2 tests') },
   { true, true, true, true },
   'each with its sign, how it gets there, and those through others by what they call'
 )
@@ -365,8 +365,8 @@ eq(d, {
   '',
   ' sum.test.ts  src',
   '  sum',
-  '~ ▸   13  adds two  -1  1 check, it had 2',
-  '~ ▸   16  adds one by a helper  +1  -1  skipped, it does not run',
+  '~ ▸ adds two  -1  1 check, it had 2',
+  '~ ▸ adds one by a helper  +1  -1  skipped, it does not run',
 }, 'with the diff on, those that changed, a line each, and why to look')
 local function test_of(row, display, title)
   local out = {}
@@ -381,26 +381,22 @@ local two = test_of({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed', 'a
 eq({ two.open, two.change, two.go.line }, { false, true, 13 }, 'closed, where ]c stops and J goes')
 view.kept().open[two.test] = true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
-eq({ has(d, '~ ▾   13  adds two'), has(d, 'expect(sum(2, 2)).toBe(4);') }, { true, false }, 'one opened, its diff under it, the line taken out counted')
+eq({ has(d, '~ ▾ adds two'), has(d, 'expect(sum(2, 2)).toBe(4);') }, { true, false }, 'one opened, its diff under it, the line taken out counted')
 st.removed = true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
 eq(
-  { has(d, '~ ▾   13  adds two'), has(d, 'expect(sum(2, 2)).toBe(4);'), has(d, "skip('adds one") },
+  { has(d, '~ ▾ adds two'), has(d, 'expect(sum(2, 2)).toBe(4);'), has(d, "skip('adds one") },
   { true, true, false },
   'with the removed lines too, that line; the other test still a line'
 )
 st.removed = nil
 view.kept().open, view.kept().all = { [two.test] = false }, true
 d = drawn({ kind = 'fn', id = id('src/sum.ts', 'sum') }, 'changed')
-eq({ has(d, '~ ▸   13  adds two'), has(d, "skip('adds one") }, { true, true }, 'all open but one closed by hand')
+eq({ has(d, '~ ▸ adds two'), has(d, "skip('adds one") }, { true, true }, 'all open but one closed by hand')
 st.diff = nil
 view.kept().open = {}
 d = drawn({ kind = 'file', path = T }, 'all')
-eq(
-  { has(d, '▾   13  adds two'), has(d, 'calls  sum()'), has(d, 'expect(sum(1, 2)).toBe(3);') },
-  { true, true, true },
-  'the diff off, its code, and what it calls'
-)
+eq({ has(d, '▾ adds two'), has(d, 'calls  sum()'), has(d, 'expect(sum(1, 2)).toBe(3);') }, { true, true, true }, 'the diff off, its code, and what it calls')
 view.kept().all = false
 eq(has(drawn({ kind = 'file', path = T }, 'all'), 'expect('), false, 'closed, only the titles')
 st.diff = true
@@ -408,6 +404,63 @@ d = drawn({ kind = 'file', path = 'convex/decks/queries.ts' }, 'changed')
 eq({ d[1], d[2] }, { ' changed, and no test reaches', '  other' }, 'of a file, first the code changed that no test reaches')
 d = drawn({ kind = 'file', path = T }, 'changed')
 eq(d[1], ' 2 tests gone, 3 changed, 2 new   8 tests in the file now', 'of a test file, what became of its tests')
+
+---------------------------------------------------------------- what tests say, read first
+
+local views = require 'seam.views'
+local reading = require 'seam.reading'
+local sv = views.new()
+local file, code = { kind = 'file', path = T }, { kind = 'file', path = 'src/sum.ts' }
+local function tab(row)
+  return views.shown(row, sv).name
+end
+eq({ tab(file), tab(code) }, { 'Tests', 'Code' }, 'a test file opens on what its tests say, a file of code on its code')
+views.step(file, sv, 1)
+eq({ tab(file) ~= 'Tests', tab(code) }, { true, 'Code' }, 'another tab chosen on it is for tests alone')
+sv = views.new()
+sv.at = 'Outline'
+eq({ tab(file), tab(code) }, { 'Tests', 'Outline' }, 'and one chosen on code for code alone')
+
+local o = { order = 'read', open = {} }
+local rows
+vim.wait(5000, function()
+  rows = reading.rows(m, o)
+  return rows ~= nil
+end, 10)
+local part, over
+for _, r in ipairs(rows) do
+  part = r.group or part
+  if part == 'tests' and r.kind == 'dir' then
+    over = over or r
+  end
+end
+eq(tab(over), 'Tests', 'a folder of the tests of the changes to read too')
+d = drawn(over, 'changed')
+eq(
+  { has(d, 'tests gone'), has(d, 'sum.test.ts  src'), has(d, '~ ▸ adds two'), has(d, 'expect(') },
+  { true, true, true, false },
+  'every test changed under it, by what it says'
+)
+
+-- a title is whole, however narrow it is read
+local long = 'keeps the card that the reader opened last where it was when the window is made narrow'
+local narrow = {}
+view.titles(narrow, { to = { suite = 'sum', title = long } }, 30)
+local text = vim.tbl_map(function(r)
+  return vim.trim(r:text())
+end, narrow)
+eq({ text[1], #text > 4, table.concat(text, ' ', 2) }, { 'sum', true, long .. ' ' }, 'its rows, one under the other')
+local buf = vim.api.nvim_create_buf(false, true)
+require('seam.draw.outline').rows(buf, m, { order = 'read', open = {}, shows = { f = true, t = true, v = true } }, {
+  { key = 'a', kind = 'test', path = T, name = long, line = 13, depth = 2, sign = '~', add = 1, del = 1, change = {} },
+})
+local got = { (vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]:match '^~%s+(.-)%s+%+1%s+%-1') }
+for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true, type = 'virt_lines' })) do
+  for _, l in ipairs(mark[4].virt_lines) do
+    got[#got + 1] = l[2][1]
+  end
+end
+eq({ #got > 1, table.concat(got, ' ') }, { true, long }, 'and in the list, the rest of it under its row')
 
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')
