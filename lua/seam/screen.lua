@@ -272,7 +272,7 @@ function M.types_landed()
     return compose.when_closed(M.types_landed)
   end
   if st.screen == 'tree' then
-    tree_screen.redraw(true)
+    tree_screen.again()
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   elseif st.screen == 'review' then
@@ -460,6 +460,7 @@ function M.open(root)
     group = aug,
     callback = function()
       if api.nvim_get_current_tabpage() == st.tab then
+        tree_screen.scrolled()
         paint()
         -- the cursor scrolled under the foot: it moves to the window's top
         require('seam.foot').update()

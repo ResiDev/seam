@@ -90,6 +90,13 @@ local function layout()
   api.nvim_set_current_win(tree)
 end
 
+--- The tree was scrolled, its cursor where it was: from there on when it is drawn again.
+function M.scrolled()
+  if st.screen == 'tree' and not st.drawing and valid() and st.outline then
+    st.outline.top = vim.fn.line('w0', st.owin.tree)
+  end
+end
+
 -- the cursor moved in the tree: the head and the pane follow the row
 local function moved()
   if st.screen ~= 'tree' or st.drawing or not (valid() and st.orows) then
@@ -198,6 +205,17 @@ function M.redraw(keep, at, still)
   end
   moved()
   S().paint()
+end
+
+--- Drawn again, what is known having changed and not what is asked for: where the pane was scrolled
+--- to is kept with the rest while the cursor's row is there.
+function M.again()
+  pane.flush()
+  local was = st.oshown
+  M.redraw(true, nil, true)
+  if st.oshown == was then
+    pane.redraw()
+  end
 end
 
 -- while the changes are read, `target`'s file among them: the list on it; a file that did not

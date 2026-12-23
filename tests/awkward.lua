@@ -133,6 +133,29 @@ check('the tabs with a review chosen', function()
   press 'x'
 end)
 
+check('the pane scrolled when types land', function()
+  press('gg', '<M-j>')
+  stays 'the pane'
+end)
+
+check('the tree scrolled when types land', function()
+  c:resize(150, 16)
+  on 'long.ts'
+  press('+', '<C-e>', '<C-e>')
+  stays 'the tree'
+  press '-'
+  c:resize(150, 40)
+end)
+
+check('the code scrolled when types land', function()
+  on 'store.ts'
+  c:resize(150, 16)
+  press('J', '12j', '9<C-e>')
+  stays 'the code'
+  press 'K'
+  c:resize(150, 40)
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')

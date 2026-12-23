@@ -99,8 +99,7 @@ function M.refresh()
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   elseif st.screen == 'tree' then
-    require('seam.screen_tree').redraw(true)
-    require('seam.pane').redraw()
+    require('seam.screen_tree').again()
   end
   -- the note beside the code: on what the cursor rests on now, or gone
   require('seam.review.beside').recheck()

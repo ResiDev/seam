@@ -645,9 +645,10 @@ function M.redraw()
     return
   end
   local e = top()
-  local keep_lnum, keep_col
+  local keep_lnum, keep_col, down
   if valid() then
     local cur = api.nvim_win_get_cursor(st.cwin.code)
+    down = cur[1] - vim.fn.line('w0', st.cwin.code)
     local meta = draw.meta(st.cbuf.code, cur[1])
     if meta.kind == 'code' and meta.lnum then
       keep_lnum, keep_col = meta.lnum + (e.shift or 0), cur[2]
@@ -662,7 +663,10 @@ function M.redraw()
     local r = M.row_of(keep_lnum)
     if r then
       local line = api.nvim_buf_get_lines(st.cbuf.code, r - 1, r, false)[1] or ''
-      api.nvim_win_set_cursor(st.cwin.code, { r, math.min(keep_col or 0, math.max(0, #line - 1)) })
+      local first = math.max(1, r - down)
+      api.nvim_win_call(st.cwin.code, function()
+        vim.fn.winrestview { topline = first, topfill = code.fill(0, first), lnum = r, col = math.min(keep_col or 0, math.max(0, #line - 1)) }
+      end)
       moved()
     end
   end
