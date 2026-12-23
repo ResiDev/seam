@@ -211,11 +211,11 @@ check('in the pane beside a thread when its file is edited above', function()
   local file = dir .. '/src/store.ts'
   local was = table.concat(vim.fn.readfile(file), '\n')
   press('gr', '<CR>', '3', '<CR>', 'gp', '<C-w>l')
-  has(table.concat(c:screen(), '\n'), '│ save() function in src/store.ts:8', 'the function the thread is in')
+  has(table.concat(c:screen(), '\n'), '/store.ts:8 used by', 'the function the thread is in')
   repo.write(dir, 'src/store.ts', { '// one more line', was })
   c:lua "require('seam.screen').ask_changes()"
   c:settle()
-  has(press 'j', '│ save() function in src/store.ts:9', 'and still, a line further down')
+  has(press 'j', '/store.ts:9 used by', 'and still, a line further down')
   repo.write(dir, 'src/store.ts', { was })
   c:lua "require('seam.screen').ask_changes()"
   press('<Esc>', 'gp', '<Esc>', 'gr', 'x')
@@ -305,6 +305,23 @@ check('seam opened again, a changed file removed since', function()
   press('t', 'v')
   repo.write(dir, 'src/store.ts', { was })
   press 'R'
+end)
+
+check('a commit made while seam is open', function()
+  local own = dir .. '-commit'
+  vim.fn.mkdir(own, 'p')
+  repo.git(own, 'init', '-q')
+  repo.write(own, 'a.ts', { 'export const a = 1', 'export const b = 1' })
+  repo.git(own, 'add', '.')
+  repo.git(own, 'commit', '-qm', 'one')
+  repo.write(own, 'a.ts', { 'export const a = 2', 'export const b = 1' })
+  repo.git(own, 'add', '.')
+  repo.write(own, 'a.ts', { 'export const a = 2', 'export const b = 2' })
+  c:open(own)
+  has(press 'gc', 'a.ts +2 -2', 'both lines before it')
+  repo.git(own, 'commit', '-qm', 'two')
+  has(press 'R', 'a.ts +1 -1', 'after it only what is not in it')
+  vim.fn.delete(own, 'rf')
 end)
 
 check('a folder of a repository', function()

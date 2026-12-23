@@ -130,6 +130,7 @@ do
     range = { from = 'x' },
     files = { ['src/problems.ts'] = 'changed', ['src/new.ts'] = 'new', ['src/sub/gone.ts'] = 'gone', ['lib/other.ts'] = 'gone' },
     others = {},
+    blobs = {},
     list = { 'lib/other.ts', 'src/new.ts', 'src/problems.ts', 'src/sub/gone.ts' },
     old = { ['src/problems.ts'] = lines(BEFORE), ['src/sub/gone.ts'] = { 'a', 'b' }, ['lib/other.ts'] = { 'x' } },
     decls = {},
@@ -164,11 +165,12 @@ local C = {
   range = { from = 'HEAD' },
   files = { ['user.ts'] = 'changed', ['other.ts'] = 'gone' },
   others = {},
+  blobs = { ['user.ts'] = 'b10b' },
   old = { ['user.ts'] = { 'x' } },
   new = {},
   decls = {},
 }
-eq(changes.key(C, 'user.ts', 'from'), 'git:HEAD:user.ts', 'a version at from read by its own key')
+eq(changes.key(C, 'user.ts', 'from'), 'git:b10b:user.ts', 'a version at from read by its own key')
 eq(changes.key(C, 'user.ts', 'to'), 'user.ts', 'the working tree is the file')
 eq(changes.key(C, 'other.ts', 'to'), nil, 'a file gone has nothing at to')
 
@@ -300,6 +302,7 @@ st.changes = {
   key = 'HEAD',
   files = { ['problems.ts'] = 'changed' },
   others = {},
+  blobs = {},
   list = { 'problems.ts' },
   old = { ['problems.ts'] = lines(BEFORE) },
   decls = {},

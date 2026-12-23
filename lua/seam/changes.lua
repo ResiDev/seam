@@ -312,7 +312,8 @@ function M.key(C, path, side)
   if not lines then
     return nil
   end
-  local k = 'git:' .. C.range.from .. ':' .. path
+  -- by git's name for the text, not the range's: a commit made while seam is open moves HEAD and branches
+  local k = 'git:' .. (C.blobs[path] or C.range.from) .. ':' .. path
   if not code.has(k) then
     code.virtual(k, path, lines)
   end
