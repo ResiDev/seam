@@ -274,6 +274,9 @@ function M.fill(buf, lnum)
   return 0
 end
 
+-- lines out of view that cost less to read than another run of the query does
+local GAP = 20
+
 -- the line first in each window when it was last painted
 local tops = {}
 
@@ -307,22 +310,28 @@ function M.paint_win(win)
       C.bare[r0] = nil
     end
   end
-  -- warm each file's range in one query run
-  local ranges = {}
+  -- each file's lines in view, read in as few runs of the query as have no long gap in them: a diff
+  -- folded has lines from both ends of its file side by side
+  local wanted = {}
   for r0 = math.max(top - 1 - h, 0), bot - 1 + h do
     if C.rows[r0] and not C.painted[r0] then
       for _, c in ipairs(C.rows[r0]) do
-        local R = ranges[c[1]]
-        if not R then
-          ranges[c[1]] = { c[2], c[2] }
-        else
-          R[1], R[2] = math.min(R[1], c[2]), math.max(R[2], c[2])
-        end
+        local W = wanted[c[1]] or {}
+        wanted[c[1]] = W
+        W[#W + 1] = c[2] - 1
       end
     end
   end
-  for path, R in pairs(ranges) do
-    captures(M.file(path), R[1] - 1, R[2] - 1)
+  for path, W in pairs(wanted) do
+    local P = M.file(path)
+    table.sort(W)
+    local s = 1
+    for i = 1, #W do
+      if not W[i + 1] or W[i + 1] - W[i] > GAP then
+        captures(P, W[s], W[i])
+        s = i + 1
+      end
+    end
   end
   for r0 = math.max(top - 1 - h, 0), bot - 1 + h do
     if C.rows[r0] and not C.painted[r0] then
