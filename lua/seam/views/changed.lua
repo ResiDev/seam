@@ -351,11 +351,11 @@ function M.decl_items(C, path, name, fold)
 end
 
 --- The kinds the code of the file `path` is narrowed to by the tree's `f` `t` `v` `e`, nil when it is
---- shown whole: a test file's code is its tests, and one not TypeScript has none of the kinds.
+--- shown whole, as one not TypeScript is, which has none of the kinds.
 ---@param path string
 ---@return table<string, boolean>|nil
 function M.kinds(path)
-  return not index.is_test(path) and changes.is_ts(path) and outline.narrowed() or nil
+  return changes.is_ts(path) and outline.narrowed() or nil
 end
 
 --- Is the code of row `x`, a file's or a folder's, narrowed to the kinds that are on?

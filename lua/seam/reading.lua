@@ -343,6 +343,12 @@ function M.decls(C, o, path)
   end, (changes.file(C, path) or { list = {} }).list)
 end
 
+-- Do `f` `t` `v` `e` leave any kind out? Then the list is of those kinds alone, in every part: a
+-- test is of none of them.
+local function narrowed(o)
+  return o.shows ~= nil and outline.shows_word(o) ~= nil
+end
+
 -- a changed file's rows opened: its declarations that changed, in its
 -- order, one opened to the tests that changed with it; a test file's tests
 -- that did, those to look at first on top; `depth` theirs
@@ -356,7 +362,7 @@ local function decl_rows(m, C, o, path, depth)
   for _, t in ipairs(require('seam.written').types(path) or {}) do
     types[t.name] = t
   end
-  if index.is_test(path) then
+  if index.is_test(path) and not narrowed(o) then
     for _, c in ipairs(tested.changed_in(C, path)) do
       out[#out + 1] = test_row(c, 'f:' .. path, depth)
     end
@@ -395,7 +401,7 @@ end
 ---@param e seam.Reading
 ---@return boolean
 function M.opens(C, o, e)
-  return (index.is_test(e.path) and #tested.changed_in(C, e.path) > 0) or (e.state ~= 'gone' and #M.decls(C, o, e.path) > 0)
+  return (index.is_test(e.path) and not narrowed(o) and #tested.changed_in(C, e.path) > 0) or (e.state ~= 'gone' and #M.decls(C, o, e.path) > 0)
 end
 
 -- the row of a changed file, and those it is open to
@@ -483,18 +489,17 @@ function M.rows(m, o, done)
     return nil, at, n
   end
   local out = {}
-  local narrow = o.shows and outline.shows_word(o) ~= nil
-  o.without = nil
+  local narrow, without = narrowed(o), 0
   for _, g in ipairs(M.GROUPS) do
     local part = vim.tbl_filter(function(e)
       return e.group == g.key
     end, list)
-    if narrow and g.key == 'code' then
+    if narrow then
       local all = #part
       part = vim.tbl_filter(function(e)
         return #M.decls(C, o, e.path) > 0
       end, part)
-      o.without = all - #part
+      without = without + all - #part
     end
     local first = #out + 1
     if o.flat then
@@ -509,6 +514,7 @@ function M.rows(m, o, done)
       out[first].in_group = #part
     end
   end
+  o.without = narrow and without or nil
   return out
 end
 
@@ -539,7 +545,7 @@ function M.reveal(o, path)
       for dir in vim.fs.parents(path) do
         o.open[dir_key(e.group, dir)] = nil
       end
-      if e.group == 'code' and #M.decls(C, o, path) == 0 then
+      if narrowed(o) and #M.decls(C, o, path) == 0 then
         o.shows = { f = true, t = true, v = true }
       end
       o.cursor = 'f:' .. path

@@ -434,6 +434,8 @@ function M.rows(buf, m, o, rows)
       wait and '  ' .. wait
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
+        or outline.shows_word(o) == 'nothing' and '  no kind is on: f functions, t types, v constants'
+        or (o.without or 0) > 0 and '  no ' .. outline.kinds_said(o.shows) .. ' changed'
         or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )

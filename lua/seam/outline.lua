@@ -23,7 +23,7 @@ end
 ---@field before table|nil while the changes are read (`gc`): the tree, the diff and the pane's tab as they were, and `from`, the range's start it was drawn for
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
----@field without integer|nil with `order` 'read' and fewer than all kinds shown: the changed files of code left out, none of these in them having changed
+---@field without integer|nil with `order` 'read' and fewer than all kinds shown: the changed files left out, none of these in them having changed
 ---@field covered boolean|nil `C`: each row the chosen review's Changes cover ends with the sections that do, `§1·3`
 ---@field counts boolean|nil the tree's rows with their two counts, used by and calls (`#`); the sorted orders always have them
 
