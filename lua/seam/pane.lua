@@ -353,10 +353,7 @@ function M.diff_empty()
     return nil
   end
   if C.err then
-    if C.err:lower():find('not a git repository', 1, true) then
-      return 'no git repository here'
-    end
-    return 'git: ' .. (C.err ~= '' and C.err or 'no answer')
+    return ch.refused()
   end
   if #C.list == 0 then
     local r = ch.range()

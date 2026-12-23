@@ -106,6 +106,17 @@ check('a folder of a repository', function()
   has(table.concat(c:screen(), '\n'), 'review/', 'the files there are from the folder')
 end)
 
+check('nothing committed yet', function()
+  local none = dir .. '-none'
+  repo.make(none, 'none')
+  repo.git(none, 'add', 'src/store.ts')
+  c:open(none)
+  local screen = press 'gc'
+  has(screen, 'store.ts +28', 'a file added is new')
+  has(screen, 'gone.ts +5', 'and one git does not know')
+  vim.fn.delete(none, 'rf')
+end)
+
 c:close()
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))

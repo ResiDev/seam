@@ -438,6 +438,7 @@ function M.rows(buf, m, o, rows)
       wait and '  ' .. wait
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
+        or changes.refused() and '  ' .. changes.refused()
         or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )
