@@ -183,7 +183,7 @@ The code's head gives the cursor back to the code. In the pane, the pane's keys;
 
 ## The filter
 
-`F` opens it, on the tree, in the pane and on the code screen, and closes it (`design/mocks/filter-float.png`). It was the lens, on `gl`, which is now left to Vim and to your own keys. A float over the tree. Its first row is the range of changes, `changes  from HEAD  to the working tree`, ending at the files as they are unless commits were picked alone (below) or a review's section is of some, what the signs, `gc`, `]c` `[c` and the diff follow; it is kept while seam is open. Then one row a rule: a folder or file picked, or a pattern typed. In each of contracts, built from and used by, a rule shows `only` what it holds, `hide`s it, or leaves the column be (`·`). It is kept in `.seams/lens.json` at the root of the repository. Each column it hides something from says how many on a line it already has, `+3 hidden  L filter`; nothing hidden gets a row.
+`F` opens it, on the tree, in the pane and on the code screen, and closes it (`design/mocks/filter-float.png`). It was the lens, on `gl`, which is now left to Vim and to your own keys. A float over the tree. Its first row is the range of changes, `changes  from HEAD  to the working tree`, ending at the files as they are unless an end is picked or a review's section is of some commits, what the signs, `gc`, `]c` `[c` and the diff follow; it is kept while seam is open. Then one row a rule: a folder or file picked, or a pattern typed. In each of contracts, built from and used by, a rule shows `only` what it holds, `hide`s it, or leaves the column be (`·`). It is kept in `.seams/lens.json` at the root of the repository. Each column it hides something from says how many on a line it already has, `+3 hidden  L filter`; nothing hidden gets a row.
 
 | Key | Does |
 |---|---|
@@ -195,22 +195,23 @@ The code's head gives the cursor back to the code. In the pane, the pane's keys;
 | `a` | the picker: folders, or type a pattern and it lists what it matches as you type; `<CR>` on the pattern takes all it matches, on a folder or file just that; `<Tab>` picks several. A new rule does nothing until a column is turned |
 | `e` | edit this row's pattern; the panel lists what it matches as you type |
 | `d` | delete this row |
-| `f` | where the range starts, or the commits it is of, chosen from the list below |
-| `x` | the range back to starting at HEAD |
+| `f` `t` | where the range starts, where it ends, chosen from the list below; the other end stays |
+| `x` | the range back to HEAD and the working tree |
 | `q` `<Esc>` `F` | close |
 
 A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`packages/*/scripts/**`, or `**checklist**` for that text anywhere in it), a regex on the path between slashes (`/\.(test|spec)\./`), or any other text found in the path. All but a regex ignore case unless they have a capital.
 
-### Where the range starts
+### Where the range starts and ends
 
-`f` in the filter (`F`). The first row is what is not committed yet. Then a row for each commit where other branches were left, with their names: branches left at one commit are one row, and those with no commit here since are in no row. A row's date is the last commit made in its branch, the first one named, and the rows and the names go by it, the last worked on first. Each row says how many commits were made here since it was left and how many files changed, and opens to those commits. On a commit, the range is that commit and those above it under the same row; those it leaves out are dim. A branch is compared from where it was left, not from its last commit.
+`f` or `t` in the filter (`F`), one list for both ends, its title saying which is picked and what the other is. The first row is what is not committed yet, for the end the working tree. Then a row for each commit where other branches were left, with their names: branches left at one commit are one row, and those with no commit here since are in no row. A row's date is the last commit made in its branch, the first one named, and the rows and the names go by it, the last worked on first. Each row says how many commits were made here since it was left and how many files changed, and opens to those commits. On a commit, a range that starts there is that commit and those above it under the same row; those the range leaves out are dim. A branch is compared from where it was left, not from its last commit; for the end it is its last commit, checked out or not. Each row's counts are those of the range picking it would show. A branch picked for the end that does not come after the start is shown whole, from where it was left; a commit that does not, alone; a start that does not come before the end lets the end go, back to the working tree. Each is said.
 
 | Key | Does |
 |---|---|
 | `j` `k` | the next or previous row, and Vim's own motions |
 | `l` `h` | open the row to its commits; close it, from a commit too |
 | `-` | close every row |
-| `<CR>` | the range starts here |
+| `<CR>` | the range starts here, or ends here |
+| `f` `t` | the start or the end picked instead |
 | `V` `<CR>` | the commits selected, alone: the range ends at the newest of them, whatever came after and whatever is checked out |
 | `/` | type one: every branch, tag and commit by name, or any ref git knows (`HEAD~3`, a hash), taken as it is |
 | `q` `<Esc>` | back, nothing changed |

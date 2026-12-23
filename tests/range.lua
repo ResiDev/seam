@@ -170,6 +170,42 @@ expect(
   'a commit picked alone',
   c:lua "return vim.inspect(require('seam.state').range)"
 )
+
+-- each end picked alone, the other staying
+local function range()
+  return c:lua "local r = require('seam.state').range return r.from:sub(1, 7) .. (r.from:match '%^$' or '') .. ' ' .. (r.to or 'now'):sub(1, 7)"
+end
+local three = repo.git(dir, 'rev-parse', 'HEAD')
+local one = repo.git(dir, 'rev-parse', 'HEAD~2')
+local function to_commit(text)
+  if not press():find(text, 1, true) then
+    on 'left'
+    press 'l'
+  end
+  on(text)
+end
+s = press 't'
+has(s, 'up to', 'the list for the end')
+to_commit 'Clone it instead'
+press '<CR>'
+expect(range() == two:sub(1, 7) .. '^ ' .. three:sub(1, 7), 't: the end moves, the start stays', range())
+s = press 'f'
+has(s, 'from', 'the list for the start')
+to_commit 'Clone it instead'
+press '<CR>'
+expect(range() == two:sub(1, 7) .. ' ' .. three:sub(1, 7), 'f: the start moves, the end stays', range())
+press('f', 't')
+has(press(), 'up to', 't in the list: the other end')
+to_commit 'Keep a copy'
+s = press '<CR>'
+expect(range() == two:sub(1, 7) .. '^ ' .. two:sub(1, 7), 'an end before the start: that commit alone', range())
+press 't'
+on 'the working tree, as it is now'
+press '<CR>'
+expect(range() == two:sub(1, 7) .. '^ now', 'the end back at the working tree', range())
+press 'x'
+expect(range() == 'HEAD now', 'x: both back', range())
+expect(one ~= two, 'three commits')
 press '<Esc>'
 
 c:close()

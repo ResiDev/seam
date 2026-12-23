@@ -706,7 +706,7 @@ function M.all_keys()
     { '1 2 3', 'with a review chosen: the tabs of the left column, Tree, Changes, Threads' },
     { 'gr', 'the reviews: choose the active one' },
     { 'gb', 'with a review chosen: back to it as you left it' },
-    { 'F', 'the filter: what the tree shows; f there, since when changes are shown' },
+    { 'F', 'the filter: what the tree shows; f and t there, from where to where changes are shown' },
     { 'gf gd', 'that place in your own code' },
   }
   if #st.names > 1 then

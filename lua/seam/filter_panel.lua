@@ -13,7 +13,7 @@ local ns = api.nvim_create_namespace 'seam.filter'
 ---@field root fun(): string  -- the repo, for previewing its files
 ---@field changed fun()   -- the filter changed; filter and redraw behind the panel
 ---@field range fun(): seam.Range  -- the range of changes, on its first row
----@field set_range fun(r: seam.Range)  -- picked with f or x
+---@field set_range fun(r: seam.Range)  -- picked with f, t or x
 
 -- plain for only and the muted red of what the filter hides for hide: green
 -- and bright red would read as package hues
@@ -141,7 +141,7 @@ local function rows()
     or {
       'c b u  turn a column: only, hide, neither   ␣  all three together',
       'C B U  clear a column   X  clear all   a add   e edit   d delete   q close',
-      'on changes: f from   a branch or a commit, to the working tree;   x back to HEAD',
+      'changes: f from   t to   a branch or a commit;   x from HEAD to the working tree',
     }
   for _, k in ipairs(keys) do
     push(line().at(1, k, 'SeamFilterOff'))
@@ -470,7 +470,8 @@ local function pick()
   }
 end
 
--- `f`: where the range starts, chosen over the panel (seam.since); `x`: at HEAD again
+-- `f` and `t`: where the range starts and where it ends, chosen over the panel (seam.since); `x`: from
+-- HEAD to the working tree again
 local function range(which)
   if which == 'reset' then
     P.host.set_range { from = 'HEAD' }
@@ -487,7 +488,7 @@ local function range(which)
       place(at)
     end
   end
-  require('seam.since').open(P.host.root(), P.host.range(), function(r)
+  require('seam.since').open(P.host.root(), P.host.range(), which == 'to', function(r)
     P.host.set_range(r)
     back()
   end, back)
@@ -584,7 +585,7 @@ function M.open(host, at)
   end)
   map('X', clear)
   map('d', delete)
-  for k, which in pairs { f = 'from', x = 'reset' } do
+  for k, which in pairs { f = 'from', t = 'to', x = 'reset' } do
     map(k, function()
       range(which)
     end)

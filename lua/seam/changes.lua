@@ -16,7 +16,8 @@ M.env = nil
 ---@class seam.Range
 ---@field from string a ref
 ---@field to? string a commit the range ends at, whatever is checked out; the working tree with none
----@field name? string what the screens call that ref, when it was not picked by it
+---@field name? string what the screens call `from`, when it was not picked by it
+---@field to_name? string the same of `to`
 
 ---@class seam.Changes
 ---@field root string
@@ -68,7 +69,7 @@ end
 ---@param r seam.Range
 ---@return string
 function M.end_name(r)
-  return r.to and M.short(r.to) or 'now'
+  return r.to and (r.to_name or M.short(r.to)) or 'now'
 end
 
 local function key_of(r)

@@ -472,14 +472,15 @@ branch it had to be checked out. A file at such an end is a version of it
 where the disk has the same text, so that who uses what is still said. What
 changed is drawn from the two versions; the tree and the code screen are of
 the files on disk, and a line the range changed is marked there only while it
-still reads so. To see another branch, open seam in its worktree, and pick the
-start with `f`. Then:
+still reads so. Then:
 
 - **The range lives in the filter** (`F`), on its first row, above the
-  rules: `changes  from HEAD  to the working tree`. `f` works from any row
-  of the filter, the cursor where it is: it opens a picker of branches,
-  tags and recent commits, a ref typed narrows it, and its first entry is
-  the default, `HEAD`, so picking it resets; `x` resets too. The
+  rules: `changes  from HEAD  to the working tree`. `f` picks the start and
+  `t` the end from any row of the filter, the cursor where it is: one list
+  of the branches, tags and commits, either key in it going to the other
+  end. An end picked leaves the other as it is, unless they would be the
+  wrong way round. At first an end came only with `V` on commits, which
+  nothing on the filter said, and `f` let it go. `x` resets both. The
   head names the range when it isn't the default
   (`design/mocks/changed-range.png`).
 - **The tree carries git signs,** in the left column, as gitsigns draws
@@ -515,8 +516,9 @@ start with `f`. Then:
   and how to have the tests back was a thing to know (2026-12-23). The row says
   where they are and why, and opened, its files have all of their code: they
   were asked for as they are. Since when
-  is `F` `f`: the range ends at the working tree, so a branch only says
-  where it was left, its merge base with HEAD, and the list has a row for
+  is `F` `f`: to start from, a branch only says
+  where it was left, its merge base with HEAD, and to end at (`t`) it is its
+  last commit; the list has a row for
   each such commit, not for each branch, opening to the commits since. They
   go by the last commit made in the branch, the one worked on last on top.
   Its parts, in order: code, tests, not TypeScript, written by a tool (lock

@@ -126,9 +126,39 @@ end
 eq(kinds {}, { 'HEAD', 'main', 'stacked', 'the first commit' }, 'closed: a row a place')
 eq(kinds { [two] = true }, { 'HEAD', 'main', 'four', 'three', 'stacked', 'the first commit' }, 'open: the commits since under it')
 local rows = since.rows(T, { [two] = true })
-eq({ since.left_out(rows, 2) }, {}, 'a place leaves none of its commits out')
-eq({ since.left_out(rows, 3) }, { 4, 4 }, 'a commit those before it, and no other place')
-eq({ since.left_out(rows, 4) }, {}, 'the last of them none')
+local four, one = T.commits[1].hash, T.commits[4].hash
+eq(since.left_out(T, rows, 2, rows[2].range), {}, 'a place leaves none of its commits out')
+eq(since.left_out(T, rows, 3, rows[3].range), { 4 }, 'a commit those before it, and no other place')
+eq(since.left_out(T, rows, 4, rows[4].range), {}, 'the last of them none')
+eq(since.left_out(T, rows, 4, { from = two, to = three }), { 3 }, 'one that ends at a commit those after it')
+
+-- one end picked, the other as it was
+local function joined(now, x, ending)
+  local r, turned = since.joined(T, now, x, ending, function(a, b)
+    return refs.is_before(repo, a, b)
+  end)
+  return { r.from, r.to, r.name or false, turned }
+end
+eq(
+  joined({ from = 'HEAD' }, { range = {}, to = five, left = two }, true),
+  { two, five, false, 'branch' },
+  'a branch gone its own way: all of it since it was left'
+)
+eq(joined({ from = two, name = 'main' }, { range = {}, to = five, left = two }, true), { two, five, 'main' }, 'or from the start, when it comes after that')
+eq({ rows[2].to, rows[2].left }, { five, two }, 'a branch picked for the end ends at its own last commit')
+local from_main, to_three = { from = two, name = 'main' }, { from = two, name = 'main', to = three }
+eq(joined(from_main, rows[4], true), { two, three, 'main' }, 'an end after the start: the start stays')
+eq(joined({ from = two, name = 'the last 2 commits' }, rows[4], true), { two, three, false }, 'the last commits are the last no more')
+eq(joined({ from = 'HEAD' }, rows[4], true), { three .. '^', three, false, 'alone' }, 'an end at or before the start: that commit alone')
+eq(joined(to_three, rows[1], true), { two, nil, 'main' }, 'the end back at the working tree')
+eq(joined(to_three, rows[4], false), { two, three, false }, 'a start before the end: the end stays')
+eq(joined(to_three, rows[3], false), { three, nil, 'the last commit', 'open' }, 'one at or after it: the end is let go')
+eq(joined(to_three, rows[6], false), { refs.EMPTY, three, 'the first commit' }, 'from the first commit on')
+eq(joined({ from = 'HEAD' }, rows[6], true), { refs.EMPTY, one, false, 'alone' }, 'the first commit alone')
+eq(joined({ from = 'HEAD~2' }, rows[3], true), { 'HEAD~2', four, false }, 'a start typed: git is asked')
+eq(refs.is_before(repo, two, three), true, 'git: before')
+eq(refs.is_before(repo, three, three), false, 'git: not before itself')
+eq(refs.is_before(repo, four, three), false, 'git: nor after')
 
 vim.fn.delete(repo, 'rf')
 io.stdout:write(('refs: %d checks, %d failures\n'):format(checks, #failures))

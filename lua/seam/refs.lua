@@ -36,6 +36,16 @@ function M.known(root, ref)
   return git(root, { 'rev-parse', '--verify', '--quiet', '--end-of-options', ref .. '^{commit}' }) ~= ''
 end
 
+--- Is `a` a commit `b` comes after?
+---@param root string
+---@param a string
+---@param b string
+---@return boolean
+function M.is_before(root, a, b)
+  local from, to = git(root, { 'rev-parse', '--verify', '--quiet', a .. '^{commit}' }), git(root, { 'rev-parse', '--verify', '--quiet', b .. '^{commit}' })
+  return from ~= to and start(root, { 'merge-base', '--is-ancestor', a, b }):wait(3000).code == 0
+end
+
 ---@class seam.Commit
 ---@field hash string
 ---@field from string its parent: the range that starts with this commit
@@ -46,6 +56,7 @@ end
 ---@class seam.Place
 ---@field from string the commit the branches were left at
 ---@field names string[] those branches, the last worked on first
+---@field tip string|nil the last commit of the first of them
 ---@field when string the last commit of the first of them
 ---@field n integer how many commits since
 ---@field commits seam.Commit[] those commits
@@ -166,7 +177,7 @@ function M.timeline(root)
     if b.from and b.from ~= head then
       local p = at[b.from]
       if not p then
-        p = { from = b.from, names = {}, when = b.when, commits = {} }
+        p = { from = b.from, names = {}, tip = b.at, when = b.when, commits = {} }
         at[b.from], places[#places + 1] = p, p
       end
       -- a remote's branch is not named again beside the one here
@@ -205,7 +216,10 @@ function M.place_name(p)
 end
 
 ---@class seam.Ref: seam.Pick
----@field range seam.Range what picking it shows
+---@field range seam.Range the range that starts there
+---@field to string the commit a range that ends there ends at, a branch's its tip
+---@field to_name string|nil
+---@field left string|nil of a branch, where it was left
 ---@field what string where it is
 ---@field when string|nil its last commit, or when it was made
 ---@field note string its subject
@@ -221,7 +235,18 @@ function M.list(T)
   for _, p in ipairs(T.places) do
     n_at[p.from] = p.n
   end
-  local out = { { id = 'HEAD', name = 'HEAD', used_by = 0, range = { from = 'HEAD' }, what = 'the last commit', note = T.commits[1].subject } }
+  local out = {
+    {
+      id = 'HEAD',
+      name = 'HEAD',
+      used_by = 0,
+      range = { from = 'HEAD' },
+      to = T.head,
+      to_name = 'HEAD',
+      what = 'the last commit',
+      note = T.commits[1].subject,
+    },
+  }
   for _, b in ipairs(T.branches) do
     if b.from then
       local n = n_at[b.from] or 0
@@ -230,6 +255,9 @@ function M.list(T)
         name = b.name,
         used_by = 0,
         range = b.from == T.head and { from = 'HEAD' } or { from = b.from, name = b.name },
+        to = b.at,
+        to_name = b.name,
+        left = b.from,
         what = n == 0 and 'no commit since' or draw.plural(n, 'commit') .. ' since',
         when = b.when,
         note = '',
@@ -243,6 +271,8 @@ function M.list(T)
       name = t.name,
       used_by = 0,
       range = { from = t.at, name = t.name },
+      to = t.at,
+      to_name = t.name,
       what = n and ('tag, %s since'):format(draw.plural(n, 'commit')) or 'tag',
       note = '',
     }
@@ -253,6 +283,7 @@ function M.list(T)
       name = c.hash:sub(1, 9) .. ' ' .. c.subject,
       used_by = 0,
       range = { from = c.from, name = M.last(c.n) },
+      to = c.hash,
       what = '',
       when = c.when,
       note = c.subject,
@@ -278,11 +309,12 @@ end
 ---@param root string
 ---@param T seam.Timeline
 ---@param over integer the window it sits over
----@param done fun(r: seam.Range)
+---@param ending boolean is it where the range ends
+---@param done fun(x: { range: seam.Range, to: string, to_name?: string })
 ---@param closed fun()
-function M.type(root, T, over, done, closed)
+function M.type(root, T, over, ending, done, closed)
   picker.open {
-    title = 'changes since',
+    title = ending and 'changes up to' or 'changes from',
     noun = 'branches, tags and commits',
     keys = '<CR> pick it, or the ref typed   <Down> <Up> move   <Esc> back',
     over = over,
@@ -299,10 +331,11 @@ function M.type(root, T, over, done, closed)
       local q = vim.trim(query or '')
       -- a ref typed that git knows, unless what is picked is that ref
       if q ~= '' and not (p and p.id:sub(1, #q) == q) and M.known(root, q) then
-        return done { from = q }
+        -- the end is kept as the commit it is now, for a range is of what does not move
+        return done { range = { from = q }, to = git(root, { 'rev-parse', '--verify', q .. '^{commit}' }), to_name = q }
       end
       if p then
-        done(p.range)
+        done(p)
       end
     end,
     closed = closed,

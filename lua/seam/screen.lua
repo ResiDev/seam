@@ -96,9 +96,13 @@ function M.status()
     local left, right = picker.status()
     return '%#SeamMode# NORMAL %#SeamStatus# ' .. left:gsub('%%', '%%%%') .. '%=' .. right:gsub('%%', '%%%%') .. ' '
   elseif require('seam.since').focused() then
-    return require('seam.hints').status('changes since', { { { '<CR>', 'show them' }, 'l', 'h', { '/', 'type one' }, { 'q', 'back' } } }, 0)
+    return require('seam.hints').status(
+      'changes',
+      { { { 'f', 'from' }, { 't', 'to' }, { '<CR>', 'pick' }, 'l', 'h', { '/', 'type one' }, { 'q', 'back' } } },
+      0
+    )
   elseif filter_panel.focused() then
-    return require('seam.hints').status('filter', { { { 'j k', 'row' }, { 'f', 'from' }, { 'x', 'reset' }, { 'q', 'close' } } }, 0)
+    return require('seam.hints').status('filter', { { { 'j k', 'row' }, { 'f', 'from' }, { 't', 'to' }, { 'x', 'reset' }, { 'q', 'close' } } }, 0)
   elseif st.screen == 'code' then
     return require('seam.screen_code').status()
   elseif st.screen == 'review' then
