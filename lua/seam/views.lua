@@ -1,16 +1,14 @@
--- The pane's views: beside the tree every view is a tab; on the code screen
--- two, Code and Types, what is read most there, and the Map aside on its
--- key (on both screens); Uses while a walk of uses is on. Which rows each
--- has something for, the displays it can be shown in, how it draws, and
+-- The pane's views, each a tab; Uses while a walk of uses is on. Which rows
+-- each has something for, the displays it can be shown in, how it draws, and
 -- what is under its cursor, for the foot.
--- `st.view` holds the tab chosen, the view aside shown, and each view's
--- display. The diff (D) is no view: Code and Types draw what changed.
+-- `st.view` holds the tab chosen, the view shown over it until `<Tab>` (the
+-- Map of a type, the uses walked), and each view's display. The diff (D) is
+-- no view: Code and Types draw what changed.
 local changed_view = require 'seam.views.changed'
 local code_view = require 'seam.views.code'
 local declared_view = require 'seam.views.declared'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
-local st = require 'seam.state'
 local tests_view = require 'seam.views.tests'
 local map_view = require 'seam.views.map'
 local names_view = require 'seam.views.names'
@@ -19,8 +17,8 @@ local uses_view = require 'seam.views.uses'
 local M = {}
 
 ---@class seam.View
----@field name string its tab, or its name in the head when aside
----@field tab boolean|nil a tab on every screen; else a tab beside the tree only, aside on its key on the code screen
+---@field name string its tab
+---@field tab boolean|nil never shown aside, over the tab chosen
 ---@field displays string[] the ways it can be shown, the first by default
 ---@field displays_of fun(row: seam.ORow): string[]|nil the ways it can be shown for this row, when they depend on it
 ---@field has fun(row: seam.ORow): boolean
@@ -276,39 +274,19 @@ function M.displays(v, row)
   return row and v.displays_of and v.displays_of(row) or v.displays
 end
 
---- Is `v` a tab on the screen shown: every view beside the tree, Code and
---- Types on the code screen.
----@param v seam.View
----@return boolean
-function M.is_tab(v)
-  -- the Map a tab on the code screen too
-  return true
-end
-
 --- The view shown for `row` and its display: the view aside when the row
---- has it, else the tab chosen when it is a tab here, else the first tab,
---- else the first view aside the row has.
+--- has it, else the tab chosen, else the first tab.
 ---@param row seam.ORow|nil
 ---@param sv seam.ViewState
 ---@return seam.View|nil, string|nil
 function M.shown(row, sv)
   local list = M.of(row)
   local v = sv.aside and find(list, sv.aside)
-  if not v then
+    or find(list, sv.at)
     -- a file has no Types of its own but its Outline, a name in the code no Outline but its Types
-    local at = find(list, sv.at) or sv.at == 'Types' and find(list, 'Outline') or sv.at == 'Outline' and find(list, 'Types')
-    v = at and M.is_tab(at) and at or nil
-  end
-  -- the first tab
-  if not v then
-    for _, x in ipairs(list) do
-      if M.is_tab(x) then
-        v = x
-        break
-      end
-    end
-  end
-  v = v or list[1]
+    or sv.at == 'Types' and find(list, 'Outline')
+    or sv.at == 'Outline' and find(list, 'Types')
+    or list[1]
   if not v then
     return nil
   end
@@ -317,25 +295,15 @@ function M.shown(row, sv)
   return v, vim.tbl_contains(ds, d) and d or ds[1]
 end
 
---- The tabs `row` has on the screen shown.
+--- Does `<Tab>` act: has the row more than one tab?
 ---@param row seam.ORow|nil
----@return seam.View[]
-function M.tabs(row)
-  return vim.tbl_filter(M.is_tab, M.of(row))
-end
-
---- Does `<Tab>` act: a view aside shown, or more than one tab?
----@param row seam.ORow|nil
----@param sv seam.ViewState
 ---@return boolean
-function M.can_step(row, sv)
-  local v = M.shown(row, sv)
-  return v ~= nil and ((not M.is_tab(v) and #M.tabs(row) > 0) or #M.tabs(row) > 1)
+function M.can_step(row)
+  return #M.of(row) > 1
 end
 
---- `<Tab>`: from a view aside back to the tab chosen; on a tab,
---- the next one, or with `d` -1 the one before, round the ends. False when
---- nothing changed.
+--- `<Tab>`: the tab after the one shown, or with `d` -1 the one before,
+--- round the ends. False when nothing changed.
 ---@param row seam.ORow|nil
 ---@param sv seam.ViewState
 ---@param d? integer
@@ -346,10 +314,7 @@ function M.step(row, sv, d)
     return false
   end
   sv.aside = nil
-  if not M.is_tab(v) then
-    return M.shown(row, sv) ~= v
-  end
-  local tabs = M.tabs(row)
+  local tabs = M.of(row)
   if #tabs < 2 then
     return false
   end

@@ -348,7 +348,7 @@ return function(t)
       end
     end
     -- round the tabs back to Code
-    for _ = 3, #views.tabs(tree_screen.at()) do
+    for _ = 3, #views.of(tree_screen.at()) do
       key '<Tab>'
     end
   end

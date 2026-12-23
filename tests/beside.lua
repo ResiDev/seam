@@ -34,7 +34,7 @@ local typed = { kind = 'type', name = 'Row', path = 'src/a.ts', line = 9, key = 
 local function tabs(row)
   return vim.tbl_map(function(v)
     return v.name
-  end, views.tabs(row))
+  end, views.of(row))
 end
 local function shown(row, sv)
   return (views.shown(row, sv) or {}).name

@@ -558,13 +558,9 @@ function M.pane_head(buf, m, o, x, sv)
   elseif x then
     h:add(M.name(m, x), 'SeamBold'):add('   folder, ' .. draw.plural(outline.files_under(m, outline.full(x.item)), 'file'), 'SeamLabel')
   end
-  -- the tabs, the one shown lit; a view aside after them, lit, the tabs dim
+  -- the tabs, the one shown lit
   local t = row():add ' '
-  local tabs = views.tabs(x)
-  draw.tabs(t, vim.tbl_map(views.label, tabs), shown and views.is_tab(shown) and views.label(shown))
-  if shown and not views.is_tab(shown) then
-    t:add(#tabs > 0 and '      ' or ''):add(' ' .. views.label(shown) .. ' ', 'SeamTab')
-  end
+  draw.tabs(t, vim.tbl_map(views.label, views.of(x)), shown and views.label(shown))
   local ds = shown and views.displays(shown, x) or {}
   if shown and shown.list then
     t:add '   '

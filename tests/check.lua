@@ -189,7 +189,7 @@ local function check_tree()
   local shown, display = V.shown(x, st.view)
   local tabs_of = vim.tbl_map(function(v)
     return v.name
-  end, V.tabs(x))
+  end, V.of(x))
   local want_tabs = x and x.kind == 'gone' and 'Code' or x and ((x.kind ~= 'dir' and 'Code     ' or '') .. 'Types') or ''
   if x and x.kind == 'dir' and table.concat(tabs_of, ' ') == 'Code Types' then
     want_tabs = 'Code     Types'
@@ -215,9 +215,6 @@ local function check_tree()
     fail(('the row has the tabs %q, not %q'):format(table.concat(tabs_of, '     '), want_tabs))
   end
   local want = want_tabs
-  if shown and not V.is_tab(shown) then
-    want = want .. '        ' .. shown.name
-  end
   local ds = shown and V.displays(shown, x) or {}
   if shown and shown.list then
     want = want .. '    ' .. table.concat(ds, ' · ')
@@ -444,7 +441,7 @@ do
       fail '<Tab> did not show the Types view'
     end
     local V = require 'seam.views'
-    for _ = 2, #V.tabs(tree_screen.subject()) do
+    for _ = 2, #V.of(tree_screen.subject()) do
       key '<Tab>'
     end
     check_tree()
@@ -455,7 +452,7 @@ do
     -- beside the tree every view is a tab: <Tab> through them all comes round
     -- to Code
     where = 'tree <Tab> round'
-    local n = #V.tabs(tree_screen.subject())
+    local n = #V.of(tree_screen.subject())
     for _ = 1, n do
       key '<Tab>'
     end
@@ -919,7 +916,7 @@ do
       end
       -- <Tab> in the code flips the pane's tabs, or from a view aside back
       local V = require 'seam.views'
-      local was, can = (V.shown(screen_code.subject(), st.view) or {}).name, V.can_step(screen_code.subject(), st.view)
+      local was, can = (V.shown(screen_code.subject(), st.view) or {}).name, V.can_step(screen_code.subject())
       key '<Tab>'
       if can and (V.shown(screen_code.subject(), st.view) or {}).name == was then
         fail '<Tab> in the code did not step the pane'

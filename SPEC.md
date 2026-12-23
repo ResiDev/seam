@@ -115,16 +115,10 @@ view: `D` turns the diff on in Code and Types (What changed, below).
   fields. Used by on a changed function (who used it at the range's start)
   went too. Size added little the flow does not show.
 
-- **Beside the tree, every view a tab; on the code screen, two tabs and the
-  others aside** (decided 2026-11-01). Beside the tree the head has all the
-  tabs the row has, Code, Types and Map, the one shown
-  lit (`design/mocks/keys-tree-a.png`, its Changed tab now the diff on `D`);
-  `<Tab>` steps through them. On the code screen, where the code is read, the head has the two
-  tabs, Code and Types, the one shown lit (`design/mocks/tabs-aside.png`). An aside view shown
-  is named after them, lit, a gap between, and the two tabs both dim; its
-  display after it. A row with neither Code nor Types shows the
-  first aside view it has, named in the head; every row has one or the
-  other (a folder has Types, a row gone has Code), so this is a fallback.
+- **Every view a tab.** Beside the tree and on the code screen the head has
+  all the tabs the row has, the one shown lit
+  (`design/mocks/keys-tree-a.png`, its Changed tab now the diff on `D`);
+  `<Tab>` steps through them.
 - **The pane never says the left over again.** On the code screen, the
   cursor on no name, or on the function's own, the pane is about the code
   the left is showing: its tabs are the Map and Types, the Map first, what
@@ -1540,7 +1534,7 @@ lua/seam/
   code.lua          a code pane: copied lines, copied captures painted in view
   draw/init.lua     rows, putting them in a buffer, the pieces both screens share
   outline.lua       the tree as data: folders, files, functions, the calls under each, the orders, reveal
-  views.lua         the pane's views, a registry: the two tabs and the views aside, which rows each has, its displays, how it draws, what is under its cursor for the foot
+  views.lua         the pane's views, a registry: each a tab, which rows each has, its displays, how it draws, what is under its cursor for the foot
   views/code.lua    the Code view: a function, a file, a type's declaration, each call underlined where it lives
   views/types.lua   the Types view: a line a function, takes → name → gives; a type's; types opened in place
   views/held.lua    the view you came from (prototype): the buffer held, its name, shown itself in the pane's window and given back

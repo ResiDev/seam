@@ -333,7 +333,7 @@ end
 ---@return (string|string[])[]
 function M.view_hints(x)
   local out = {}
-  if views.can_step(x, st.view) then
+  if views.can_step(x) then
     out[#out + 1] = '<Tab>'
   end
   local v = views.shown(x, st.view)
