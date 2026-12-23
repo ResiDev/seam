@@ -167,11 +167,11 @@ local function member_row(doc, m, chunk, indent, w, base)
     r:add(trunc(name, room), why == 'deleted' and 'SeamGone' or why and 'SeamLabel' or 'SeamText')
     after = (chunk.file:match '^(.*/)' or ''):sub(#base + 1)
   end
-  -- what is after the name, as much of it as the row has room for, never less than 6 columns:
-  -- a folder's start is what tells two files of one name apart
+  -- what is after the name, as much of it as the row has room for, never less than 6 columns: a
+  -- folder too long gives up its start, which the files beside it most often share
   room = stop - r.w - 2
   if after ~= '' and room >= 6 then
-    r:add('  '):add(trunc(after, room), 'SeamGoalDir')
+    r:add('  '):add(not chunk.label and dir_tail(after, room) or trunc(after, room), 'SeamGoalDir')
   end
   add_stats(r, w, ca, cd, M.chunk_moves(doc, chunk))
   return r
