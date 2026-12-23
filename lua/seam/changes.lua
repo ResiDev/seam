@@ -292,11 +292,14 @@ function M.key(C, path, side)
   return k
 end
 
---- A version's lines: at `from` or at `to`, by its key; empty where it is not there.
+-- the lines of a file that is not there, the same table each time: seam.diff knows versions by theirs
+local NONE = {}
+
+--- A version's lines: at `from` or at `to`, by its key; empty where it is not there. For reading only.
 ---@param key string|nil
 ---@return string[]
 function M.lines(key)
-  return key and code.file(key).lines or {}
+  return key and code.file(key).lines or NONE
 end
 
 ---------------------------------------------------------------- declarations
@@ -389,6 +392,7 @@ end
 ---@class seam.FileDecls
 ---@field list seam.DeclChange[] in the order at `to`, then the gone in the order at `from`
 ---@field by table<string, seam.DeclChange>
+---@field changed? seam.DeclChange[] those of the list that are not the same (M.changed)
 ---@field before seam.Decl[] the declarations at `from`, in its order
 
 --- The declarations of two versions of a file compared by name: each new,
@@ -445,6 +449,23 @@ function M.file(C, path)
     C.decls[path] = f
   end
   return f
+end
+
+--- The declarations of `path` that changed, in the order of its list; none when the file did not. For reading only.
+---@param C seam.Changes
+---@param path string
+---@return seam.DeclChange[]
+function M.changed(C, path)
+  local f = M.file(C, path)
+  if not f then
+    return NONE
+  end
+  if not f.changed then
+    f.changed = vim.tbl_filter(function(d)
+      return d.state ~= nil
+    end, f.list)
+  end
+  return f.changed
 end
 
 --- How the declaration `name` of `path` changed, nil when it did not.

@@ -10,6 +10,7 @@
 -- session to the next and is gone once either end changes.
 local bare = require 'seam.bare'
 local changes = require 'seam.changes'
+local code = require 'seam.code'
 local graph = require 'seam.graph'
 local index = require 'seam.index'
 local outline = require 'seam.outline'
@@ -28,8 +29,11 @@ M.GROUPS = {
   { key = 'comments', title = 'Only comments or blank lines' },
 }
 
--- how long working out the order may hold the screen at a time, in ms
-M.BUDGET = 60
+-- how long working out the order may hold the screen at a time, in ms, and how long keys have between
+M.BUDGET, M.REST = 12, 1
+-- how long the key that opens a list waits for it, when no more than MANY files are still to be looked
+-- at and it is most often there by then
+M.MANY, M.WAIT = 60, 60
 
 ---------------------------------------------------------------- what a file's change is
 
@@ -189,36 +193,140 @@ function M.of_fn(m, C, id)
   return word(tested.say(m, C, n.path, id))
 end
 
+-- How each file is tested, the next of them for `ms` milliseconds; has every one been said?
+local function test_more(m, C, L, ms)
+  local t0 = vim.uv.hrtime()
+  while L.tested < #L.out and (vim.uv.hrtime() - t0) / 1e6 < ms do
+    L.tested = L.tested + 1
+    L.out[L.tested].tests = tests_of(m, C, L.out[L.tested])
+  end
+  return L.tested == #L.out
+end
+
 -- the list is there to read without it: how each file is tested, worked out
 -- after, a piece at a time, `done` called as the last is
 local function test_them(m, C, L, done)
-  if L.testing then
+  if L.testing or L.tested == #L.out then
     return
   end
   L.testing = true
-  local at, last = 0, vim.uv.hrtime()
+  local last = vim.uv.hrtime()
   local function on()
     if changes.get() ~= C or C.reading ~= L then
       return
     end
-    local t0 = vim.uv.hrtime()
-    if at == 0 then
-      tested.changed(C)
-    end
-    while at < #L.out and (vim.uv.hrtime() - t0) / 1e6 < M.BUDGET do
-      at = at + 1
-      L.out[at].tests = tests_of(m, C, L.out[at])
-    end
+    local all = test_more(m, C, L, M.BUDGET)
     -- those worked out so far shown now and then, not a redraw a piece
-    if done and (at == #L.out or (vim.uv.hrtime() - last) / 1e6 > 700) then
+    if done and (all or (vim.uv.hrtime() - last) / 1e6 > 700) then
       last = vim.uv.hrtime()
       done()
     end
-    if at < #L.out then
-      vim.defer_fn(on, 5)
+    if not all then
+      vim.defer_fn(on, M.REST)
     end
   end
-  vim.defer_fn(on, 5)
+  vim.defer_fn(on, M.REST)
+end
+
+-- the list as it is now: of the filter's leave, and how far it is worked out
+local function list_of(m, C)
+  local L = C.reading
+  if not (L and L.m == m and L.visible == m.visible) then
+    L = { m = m, visible = m.visible, out = {}, at = 0, step = 0, tested = 0 }
+    L.paths, L.hidden = paths(m, C)
+    C.reading = L
+  end
+  return L
+end
+
+-- the files in their order, once every one has been looked at
+local function put_in_order(C, L)
+  local rank = {}
+  for i, g in ipairs(M.GROUPS) do
+    rank[g.key] = i
+  end
+  -- a test file that lost something before those that only changed
+  local function lost(e)
+    return e.group == 'tests' and e.tests and e.tests.look and 0 or 1
+  end
+  for _, e in ipairs(L.out) do
+    if e.group == 'tests' then
+      e.tests = test_word(C, e.path)
+    end
+  end
+  table.sort(L.out, function(a, b)
+    if a.group ~= b.group then
+      return rank[a.group] < rank[b.group]
+    elseif lost(a) ~= lost(b) then
+      return lost(a) < lost(b)
+    end
+    local wa, wb = M.weight(a), M.weight(b)
+    if wa ~= wb then
+      return wa > wb
+    end
+    return a.path < b.path
+  end)
+end
+
+-- What is read of one changed file: what its entry is made of, then what the rows and the order ask of
+-- every file at once. A step runs whole, and one version of a file of thousands of lines is a tenth of a second
+local STEPS = {}
+for _, side in ipairs { 'from', 'to' } do
+  STEPS[#STEPS + 1] = function(C, p)
+    local k = changes.key(C, p, side)
+    if k then
+      code.tree(k)
+    end
+  end
+  STEPS[#STEPS + 1] = function(C, p)
+    bare.lines(changes.key(C, p, side))
+  end
+end
+vim.list_extend(STEPS, {
+  changes.changed,
+  function(C, p)
+    if index.is_test(p) then
+      tested.both(C, p)
+    end
+  end,
+})
+
+-- the next files of the list looked at, for `ms` milliseconds; is it whole?
+local function more(m, C, L, ms)
+  local t0 = vim.uv.hrtime()
+  while not L.whole and (vim.uv.hrtime() - t0) / 1e6 < ms do
+    local p = L.paths[L.at + 1]
+    if not L.used then
+      -- who uses what, of the whole repo, made once a model
+      outline.fan(m)
+      L.used = true
+    elseif not p then
+      put_in_order(C, L)
+      L.whole = true
+    elseif C.files[p] and L.step < #STEPS then
+      L.step = L.step + 1
+      STEPS[L.step](C, p)
+    else
+      L.at, L.step = L.at + 1, 0
+      L.out[L.at] = entry(m, C, p)
+    end
+  end
+  return L.whole
+end
+
+--- Some of the list worked out before it is asked for, then how its files are tested, `ms`
+--- milliseconds of it and what one file takes; false when there is none left.
+---@param m table
+---@param C seam.Changes
+---@param ms number
+---@return boolean
+function M.ahead(m, C, ms)
+  local L = list_of(m, C)
+  if not L.whole then
+    more(m, C, L, ms)
+    return true
+  end
+  return not test_more(m, C, L, ms)
 end
 
 --- The files changed, by part, the most changed and used first; nil with how many are worked
@@ -229,53 +337,12 @@ end
 ---@param done? fun()
 ---@return seam.Reading[]|nil, integer, integer
 function M.list(m, C, done)
-  local L = C.reading
-  if not (L and L.m == m and L.visible == m.visible) then
-    L = { m = m, visible = m.visible, out = {}, at = 0 }
-    L.paths, L.hidden = paths(m, C)
-    C.reading = L
+  local L = list_of(m, C)
+  -- a list there soon is waited for rather than said to be on its way
+  if not L.whole and not L.going and #L.paths - L.at <= M.MANY then
+    more(m, C, L, M.WAIT)
   end
   if L.whole then
-    return L.out, #L.paths, #L.paths
-  end
-  local function some()
-    local t0 = vim.uv.hrtime()
-    while L.at < #L.paths and (vim.uv.hrtime() - t0) / 1e6 < M.BUDGET do
-      L.at = L.at + 1
-      L.out[L.at] = entry(m, C, L.paths[L.at])
-    end
-    if L.at < #L.paths then
-      return false
-    end
-    local rank = {}
-    for i, g in ipairs(M.GROUPS) do
-      rank[g.key] = i
-    end
-    -- a test file that lost something before those that only changed
-    local function lost(e)
-      return e.group == 'tests' and e.tests and e.tests.look and 0 or 1
-    end
-    for _, e in ipairs(L.out) do
-      if e.group == 'tests' then
-        e.tests = test_word(C, e.path)
-      end
-    end
-    table.sort(L.out, function(a, b)
-      if a.group ~= b.group then
-        return rank[a.group] < rank[b.group]
-      elseif lost(a) ~= lost(b) then
-        return lost(a) < lost(b)
-      end
-      local wa, wb = M.weight(a), M.weight(b)
-      if wa ~= wb then
-        return wa > wb
-      end
-      return a.path < b.path
-    end)
-    L.whole = true
-    return true
-  end
-  if not L.going and some() then
     test_them(m, C, L, done)
     return L.out, #L.paths, #L.paths
   end
@@ -286,16 +353,16 @@ function M.list(m, C, done)
       if changes.get() ~= C or C.reading ~= L then
         return
       end
-      if some() then
+      if more(m, C, L, M.BUDGET) then
         test_them(m, C, L, done)
         if done then
           done()
         end
       else
-        vim.defer_fn(on, 5)
+        vim.defer_fn(on, M.REST)
       end
     end
-    vim.defer_fn(on, 5)
+    vim.defer_fn(on, M.REST)
   end
   return nil, L.at, #L.paths
 end
@@ -338,9 +405,14 @@ end
 ---@return seam.DeclChange[]
 function M.decls(C, o, path)
   local sh = o.shows or { f = true, t = true, v = true }
-  return vim.tbl_filter(function(d)
-    return d.state ~= nil and outline.takes(sh, d.kind, changes.lines(changes.key(C, path, d.to and 'to' or 'from'))[(d.to or d.from).line])
-  end, (changes.file(C, path) or { list = {} }).list)
+  local out = {}
+  for _, d in ipairs(changes.changed(C, path)) do
+    -- its line is only looked at for `e`
+    if outline.takes(sh, d.kind, sh.e and changes.lines(changes.key(C, path, d.to and 'to' or 'from'))[(d.to or d.from).line] or nil) then
+      out[#out + 1] = d
+    end
+  end
+  return out
 end
 
 -- Do `f` `t` `v` `e` leave any kind out? Then the files with a change of those kinds are listed, a
@@ -437,16 +509,29 @@ local function dir_key(group, path)
   return 'd:' .. (group == 'code' and '' or group .. ':') .. path
 end
 
--- a part's files in their folders, as the tree has them, a folder with the lines of those in it;
--- `under` how deep they start
-local function in_folders(out, m, C, o, part, group, under, whole)
+-- a part's files in their folders (seam.tree), the packages with no file here left out; the last of
+-- each group is kept, for the keys that change what is open in it and not what is there
+local function walked(m, C, part, group)
+  local L = C.reading
+  L.walked = L.walked or {}
+  local had = L.walked[group]
+  if had and vim.deep_equal(had.part, part) then
+    return had.items
+  end
   local entries = {}
   for _, e in ipairs(part) do
     entries[e.path] = e
   end
+  local items = tree.walk({ ispkg = m.ispkg, pkgsorted = {} }, entries)
+  L.walked[group] = { part = part, items = items }
+  return items
+end
+
+-- a part's files in their folders, as the tree has them, a folder with the lines of those in it;
+-- `under` how deep they start
+local function in_folders(out, m, C, o, part, group, under, whole)
   local over, shut = {}, nil
-  -- the packages with no file here are left out
-  for _, it in ipairs(tree.walk({ ispkg = m.ispkg, pkgsorted = {} }, entries)) do
+  for _, it in ipairs(walked(m, C, part, group)) do
     if shut and it.depth <= shut then
       shut = nil
     end

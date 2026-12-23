@@ -178,7 +178,8 @@ local TYPED = { sigs = true, flows = true, flowlist = true }
 --- Hang what the TypeScript server said of each callable on a model with a
 --- call graph, from `types.json` in `dir`, when it is there: read the first
 --- time the model is asked for its `sigs`, `flows` or `flowlist`, so the
---- tree, which has no use for them, is on screen before they are.
+--- tree, which has no use for them, is on screen before they are, or ahead
+--- of that while you are idle (M.types_ahead).
 ---@param m table
 ---@param dir string
 function M.attach_types(m, dir)
@@ -186,25 +187,53 @@ function M.attach_types(m, dir)
     return
   end
   m.sigs, m.flows, m.flowlist = nil, nil, nil
+  local pause
+  local co = coroutine.create(function()
+    local hovers, news = types.read(dir .. '/types.json')
+    if hovers then
+      types.attach(m, hovers, news, function()
+        if pause and pause() then
+          coroutine.yield()
+        end
+      end)
+    end
+  end)
+  -- on until it is whole, or `stop` says to leave the rest for later; is it whole?
+  local function run(stop)
+    pause = stop
+    collectgarbage 'stop'
+    local ok, err = coroutine.resume(co)
+    collectgarbage 'restart'
+    if ok and coroutine.status(co) ~= 'dead' then
+      return false
+    end
+    setmetatable(m, nil)
+    if not ok then
+      error(err, 0)
+    end
+    return true
+  end
   setmetatable(m, {
+    run = run,
     __index = function(_, k)
-      if not TYPED[k] then
-        return nil
+      if TYPED[k] then
+        run()
+        return rawget(m, k)
       end
-      setmetatable(m, nil)
-      collectgarbage 'stop'
-      local hovers, news = types.read(dir .. '/types.json')
-      local ok, err = true, nil
-      if hovers then
-        ok, err = pcall(types.attach, m, hovers, news)
-      end
-      collectgarbage 'restart'
-      if not ok then
-        error(err, 0)
-      end
-      return rawget(m, k)
     end,
   })
+end
+
+--- Some of the work of hanging its types on `m` done before it is asked for them, `ms`
+--- milliseconds of it and what one callable takes; false when there is none left.
+---@param m table
+---@param ms number
+---@return boolean
+function M.types_ahead(m, ms)
+  local untyped, t0 = getmetatable(m), vim.uv.hrtime()
+  return untyped ~= nil and not untyped.run(function()
+    return (vim.uv.hrtime() - t0) / 1e6 >= ms
+  end)
 end
 
 --- Read the repo's indexes, each source's JSON, or only `only`; one that has

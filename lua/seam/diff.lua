@@ -256,7 +256,8 @@ end
 local memo, memo_n = {}, 0
 
 --- The hunks between lines `a` and `b`, from codediff when it is there, else
---- Vim's own diff and a word pass; each pair of versions diffed once.
+--- Vim's own diff and a word pass; each pair of versions diffed once, so what
+--- is given is for reading only.
 ---@param a string[]
 ---@param b string[]
 ---@return seam.Hunk[]
@@ -270,7 +271,7 @@ function M.hunks(a, b)
     got = hunks(a, b)
     memo[k], memo_n = got, memo_n + 1
   end
-  return vim.deepcopy(got)
+  return got
 end
 
 -- A hunk without the lines whose text is in both and only moved left or right: they are
@@ -427,10 +428,13 @@ end
 ---@return integer[][]
 function M.tidy(text, spans)
   local out = {}
+  if not spans or #spans == 0 then
+    return out
+  end
   local function word(i)
     return text:sub(i, i):find '[%w_$]' ~= nil
   end
-  local sorted, opens = vim.list_slice(spans or {}), comment_opens(text)
+  local sorted, opens = vim.list_slice(spans), comment_opens(text)
   table.sort(sorted, function(x, y)
     return x[1] < y[1]
   end)
@@ -464,14 +468,41 @@ function M.tidy(text, spans)
   return lit * 3 <= #text:gsub('%s', '') * 2 and out or {}
 end
 
---- Lines `a` and `b` laid out (seam.diff.layout), the hunks of text between them.
+local parts = setmetatable({}, { __mode = 'k' })
+
+--- Lines `d.s` to `d.e` of `lines`, none without `d`; the same table each time while `lines` is, so
+--- a declaration's diff is known again as a file's is (M.items). For reading only.
+---@param lines string[]
+---@param d { s: integer, e: integer }|nil
+---@return string[]
+function M.part(lines, d)
+  local of = parts[lines] or {}
+  parts[lines] = of
+  local k = d and d.s .. ':' .. d.e or ''
+  of[k] = of[k] or d and vim.list_slice(lines, d.s, d.e) or {}
+  return of[k]
+end
+
+-- What two versions came to, `a` -> `b` -> how it was laid out -> items and hunks, by the tables that
+-- hold their lines: a file read again has another table, so nothing here can be of a text there was,
+-- and what is of a table goes when it does.
+local laid = setmetatable({}, { __mode = 'k' })
+
+--- Lines `a` and `b` laid out (seam.diff.layout), the hunks of text between them; both for reading
+--- only, worked out once for the two tables `a` and `b`.
 ---@param a string[]
 ---@param b string[]
 ---@param opts? { fold?: boolean, context?: integer }
 ---@return seam.DiffItem[], seam.Hunk[]
 function M.items(a, b, opts)
-  local h = M.text_hunks(a, b)
-  return M.layout(h, #b, opts), h
+  local by = laid[a] or setmetatable({}, { __mode = 'k' })
+  laid[a] = by
+  local got = by[b] or {}
+  by[b] = got
+  got.hunks = got.hunks or M.text_hunks(a, b)
+  local way = (opts and opts.fold and 'fold ' or 'all ') .. (opts and opts.context or '')
+  got[way] = got[way] or M.layout(got.hunks, #b, opts)
+  return got[way], got.hunks
 end
 
 return M

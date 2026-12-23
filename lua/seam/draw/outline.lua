@@ -365,7 +365,7 @@ function M.rows(buf, m, o, rows)
         local hl = not x.can_open and 'SeamDim' or x.item.ispkg and theme.hue(x.item.pkg).bar or 'SeamName'
         r:add(trunc(dir_name(x.item), room), hl)
       else
-        r:add(trunc(x.path:match '[^/]+$', room), 'SeamName')
+        r:add(trunc(x.name or x.item and x.item.name or x.path:match '[^/]+$', room), 'SeamName')
       end
     end
     local left = stop - r.w - 2

@@ -181,7 +181,8 @@ function M.names(t)
   local out, seen = {}, {}
   for pre, name, post in t:gmatch '()([%a_$][%w_$]*)()' do
     local before = t:sub(pre - 1, pre - 1)
-    local after = t:sub(post):match '^%s*(%??:?)'
+    -- from where it ends, no copy of what is left: a hover can be a hundred thousand characters of names
+    local after = t:match('^%s*(%??:?)', post)
     if before ~= '.' and after ~= ':' and after ~= '?:' and not seen[name] then
       seen[name] = true
       out[#out + 1] = name
@@ -199,14 +200,15 @@ M.KIND = TYPE_KIND
 ---@param m table a model, with `exports` and `graph`
 ---@param hovers table<string, string> node id -> hover
 ---@param news? table<string, string[]> class node id -> the callables that `new` it
-function M.attach(m, hovers, news)
-  m.sigs, m.flows, m.flowlist = {}, {}, {}
+---@param pause? fun() called after each hover read; nothing is hung on the model until all are
+function M.attach(m, hovers, news, pause)
+  local sigs, flows, flowlist = {}, {}, {}
   for _, e in ipairs(m.exports) do
     if TYPE_KIND[e.kind] then
-      local f = m.flows[e.name]
+      local f = flows[e.name]
       if not f then
         f = { name = e.name, decls = {}, takes = {}, gives = {}, n = 0 }
-        m.flows[e.name] = f
+        flows[e.name] = f
       end
       f.decls[#f.decls + 1] = e
     end
@@ -215,11 +217,11 @@ function M.attach(m, hovers, news)
   for id, text in pairs(hovers) do
     if m.graph and m.graph.nodes[id] then
       local sig = M.parse(text)
-      m.sigs[id] = sig
+      sigs[id] = sig
       local own = sig.generics or {}
       for _, p in ipairs(sig.params or {}) do
         for _, name in ipairs(M.names(p.type)) do
-          local f = not own[name] and m.flows[name]
+          local f = not own[name] and flows[name]
           if f then
             f.takes[#f.takes + 1] = { id = id, param = p.name }
             through[name] = through[name] or {}
@@ -228,7 +230,7 @@ function M.attach(m, hovers, news)
         end
       end
       for _, name in ipairs(M.names(sig.ret or sig.value or '')) do
-        local f = not own[name] and m.flows[name]
+        local f = not own[name] and flows[name]
         if f then
           f.gives[#f.gives + 1] = id
           through[name] = through[name] or {}
@@ -236,9 +238,12 @@ function M.attach(m, hovers, news)
         end
       end
     end
+    if pause then
+      pause()
+    end
   end
   -- a class is also made by whatever says `new Scene(…)`
-  for name, f in pairs(m.flows) do
+  for name, f in pairs(flows) do
     for _, e in ipairs(f.decls) do
       for _, from in ipairs(news and news[e.id] or {}) do
         if m.graph.nodes[from] and not vim.tbl_contains(f.gives, from) then
@@ -254,19 +259,20 @@ function M.attach(m, hovers, news)
   local function by_place(a, b)
     return a < b
   end
-  for name, f in pairs(m.flows) do
+  for name, f in pairs(flows) do
     f.n = vim.tbl_count(through[name] or {})
     table.sort(f.gives, by_place)
     table.sort(f.takes, function(a, b)
       return a.id < b.id or (a.id == b.id and a.param < b.param)
     end)
     if f.n > 0 then
-      m.flowlist[#m.flowlist + 1] = f
+      flowlist[#flowlist + 1] = f
     end
   end
-  table.sort(m.flowlist, function(a, b)
+  table.sort(flowlist, function(a, b)
     return a.n > b.n or (a.n == b.n and a.name < b.name)
   end)
+  m.sigs, m.flows, m.flowlist = sigs, flows, flowlist
 end
 
 --- The functions that take a type, each once, in the order of its `takes`:

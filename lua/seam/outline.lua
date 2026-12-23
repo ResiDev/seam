@@ -824,6 +824,7 @@ end
 ---@param i integer
 ---@param k 'l'|'h'|'s'|'#'|'f'|'t'|'v'|'e'
 ---@return 'redraw'|'move'|nil
+---@return seam.ORow[]|nil rows those to draw, when it has made them
 function M.key(m, o, rows, i, k)
   local row = rows[i]
   for _, kd in ipairs(M.SHOWS) do
@@ -835,7 +836,7 @@ function M.key(m, o, rows, i, k)
         j = M.parent(rows, j)
       end
       o.cursor = j and rows[j].key or row and moved_to(after, row) or o.cursor
-      return 'redraw'
+      return 'redraw', after
     end
   end
   if k == '#' then
