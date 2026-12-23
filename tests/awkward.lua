@@ -253,6 +253,18 @@ check('into the pane while it is hidden', function()
   press('gp', 'K')
 end)
 
+check('a file removed while seam is open', function()
+  os.remove(dir .. '/src/types.ts')
+  local screen = press('gg', 'R')
+  local n = 0
+  for line in vim.gsplit(screen, '\n') do
+    n = n + (line:find '^_.*%Wtypes%.ts' and 1 or 0)
+  end
+  expect(n == 1, 'it is there once, as gone', screen)
+  repo.git(dir, 'checkout', '--', 'src/types.ts')
+  press 'R'
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')
