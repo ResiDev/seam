@@ -123,7 +123,8 @@ out.said = text
 if text ~= '' then
   api.nvim_exec2('messages clear', {})
   for line in vim.gsplit(text, '\n') do
-    if line:find '^E%d+:' or line:find 'Error ' or line:find 'stack traceback' or line:find 'attempt to' then
+    -- (E211, a file you have open is gone: Vim's own to say)
+    if line:find '^E%d+:' and not line:find '^E211' or line:find 'Error ' or line:find 'stack traceback' or line:find 'attempt to' then
       wrong('messages: ' .. text)
       break
     end
@@ -157,9 +158,10 @@ if out.shown then
   end
   -- a list's rows end in counts, in columns: one wider than its window has lost them
   local list = st.screen == 'review' and wins.left or st.screen == 'tree' and wins.tree
+  out.list = st.screen == 'review' and list ~= nil
   if list and vim.o.columns >= 150 then
     for i, l in ipairs(api.nvim_buf_get_lines(api.nvim_win_get_buf(list), 0, -1, false)) do
-      if vim.fn.strdisplaywidth(l) > api.nvim_win_get_width(list) then
+      if api.nvim_strwidth(l) > api.nvim_win_get_width(list) then
         wrong(('row %d of the %s is wider than its window: %s'):format(i, st.screen, l))
         break
       end
@@ -218,13 +220,15 @@ function M.new(opts)
     { vim.v.progpath, '--clean', '--headless', '--listen', sock },
     { cwd = opts.cwd, env = vim.tbl_extend('force', env, opts.env or {}) }
   )
+  -- its socket is there a moment before it listens on it
   assert(
     vim.wait(5000, function()
-      return vim.uv.fs_stat(sock) ~= nil
+      local ok, ch = pcall(vim.fn.sockconnect, 'pipe', sock, { rpc = true })
+      self.ch = ok and ch or nil
+      return ok
     end, 1),
     'no child'
   )
-  self.ch = vim.fn.sockconnect('pipe', sock, { rpc = true })
   -- a screen: what is drawn on it is read and dropped
   self.ui = assert(vim.uv.new_pipe(false))
   self.ui:connect(sock, function()
@@ -320,7 +324,7 @@ end
 --- of the screen gone or with another's buffer or one that is not its, a buffer of yours changed.
 --- And `mode`, `keys` the buffer under the cursor maps in it, `float` is that a float, `shown` is
 --- it seam's tab, `said` the messages.
----@return { wrong: string[], mode: string, keys: string[], float: boolean, shown: boolean, said: string, columns: integer }
+---@return { wrong: string[], list: boolean|nil, mode: string, keys: string[], float: boolean, shown: boolean, said: string, columns: integer }
 function M:look()
   local look = self:lua(LOOK)
   -- seam's messages are to fit the 150 columns it asks for
