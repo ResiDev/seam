@@ -1,0 +1,71 @@
+-- What a person meets in a repository that is not tidy, on the screen they see it on: seam opened
+-- on one of awkward files (tests/lib/repo.lua) in a Neovim with a screen (tests/lib/child.lua).
+-- Each part starts from the tree, and nothing it does may leave an error.
+--   nvim --headless --clean -l tests/awkward.lua
+-- Exits 0 when nothing failed.
+local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
+local child = dofile(here .. '/lib/child.lua')
+local repo = dofile(here .. '/lib/repo.lua')
+
+local failed, checks = 0, 0
+local c, dir, part
+
+local function expect(ok, what, got)
+  checks = checks + 1
+  if not ok then
+    failed = failed + 1
+    io.stdout:write(('FAIL %s: %s%s\n'):format(part, what, got and ('\n' .. got) or ''))
+  end
+end
+
+-- keys pressed one after another, seam left to finish after each; what is on the screen then
+local function press(...)
+  for _, key in ipairs { ... } do
+    c:type(key)
+    c:settle()
+    local look = c:look()
+    expect(#look.wrong == 0, key .. ' went wrong', table.concat(look.wrong, '\n'))
+  end
+  return table.concat(c:screen(), '\n')
+end
+
+local function has(screen, text, what)
+  expect(screen:find(text, 1, true) ~= nil, what .. ': no ' .. text, screen)
+end
+
+local function on(text)
+  c:to(text)
+  c:settle()
+end
+
+local function check(what, fn)
+  part = what
+  local ok, err = pcall(fn)
+  expect(ok, 'stopped', tostring(err))
+  -- the tree again, whatever was left open
+  c:type '<Esc><Esc><Esc>'
+  c:settle()
+  c:lua "vim.cmd 'silent! fclose!' require('seam.screen').show()"
+  c:settle()
+  c:look()
+end
+
+dir = vim.fn.tempname()
+repo.make(dir)
+c = child.new { cwd = dir }
+part = 'opening'
+c:open(dir)
+press 'j'
+
+check('a submodule ticked off in the changes', function()
+  press 'gc'
+  on 'sub  '
+  has(press 'x', '1 of 20 read', 'it counts as read')
+  on 'sub  '
+  press('x', 'gc')
+end)
+
+c:close()
+vim.fn.delete(dir, 'rf')
+io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))
+vim.cmd(failed == 0 and 'qa!' or 'cquit 1')

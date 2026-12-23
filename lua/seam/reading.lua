@@ -640,7 +640,8 @@ local function mark(C, path)
     local now = 'gone'
     if (C.files[path] or (C.others[path] or {}).state) ~= 'gone' then
       local s = vim.uv.fs_stat(C.root .. '/' .. path)
-      local f = s and s.size < 2e6 and io.open(C.root .. '/' .. path, 'rb')
+      -- a submodule is a folder: opened as a file is, and then not read
+      local f = s and s.type == 'file' and s.size < 2e6 and io.open(C.root .. '/' .. path, 'rb')
       if f then
         now = vim.fn.sha256(f:read '*a')
         f:close()
