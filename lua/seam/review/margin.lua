@@ -30,10 +30,33 @@ local function rows_of(it, w, lead)
   return out
 end
 
+--- The column a row of code ends at, on the last of the rows of the screen it takes in a pane of
+--- `width` columns: a long one goes on under its own indent, two columns in, as seam.screen wraps
+--- it, broken where 'breakat' says.
+---@param text string
+---@param width integer
+---@return integer
+function M.ends(text, width)
+  local w = vim.api.nvim_strwidth
+  if w(text) <= width then
+    return w(text)
+  end
+  local under = #(text:match '^%s*%d+%s+' or '') + 2
+  local at = 0
+  for part in text:gmatch '[^ !@%*%-%+;:,%./%?]*[ !@%*%-%+;:,%./%?]*' do
+    local n = w(part)
+    if at + n > width and at > under then
+      at = under
+    end
+    at = at + n
+  end
+  return at
+end
+
 -- Where each note goes with the margin at `col`, `w` columns of text: on its line when that ends
--- before the margin; at the end of a longer line that has room for all of it; else a row or two
--- under it, pointing back up.
-local function lay(out, row_at, list, col, w, width)
+-- before the margin; at the end of a longer line that has room for all of it, where `ends` says it
+-- ends; else a row or two under it, pointing back up.
+local function lay(out, row_at, ends, list, col, w, width)
   local taken, placed = {}, {}
   local function free(i)
     local r = out[i]
@@ -53,8 +76,11 @@ local function lay(out, row_at, list, col, w, width)
       local at, lead, tw, where = nil, '◂ ', w, col
       if fits(line, #rdraw.wrap_text(words_of(it), w)) then
         at = line
-      elseif not taken[line] and out[line].w + GAP + vim.api.nvim_strwidth(words_of(it)) + 4 <= width then
-        at, tw, where = line, 500, out[line].w + GAP
+      elseif not taken[line] and ends[line] + GAP + vim.api.nvim_strwidth(words_of(it)) + 4 <= width then
+        at, tw, where = line, 500, math.max(ends[line] + GAP, out[line].w > width and col or 0)
+        if where + vim.api.nvim_strwidth(words_of(it)) + 4 > width then
+          where = ends[line] + GAP
+        end
       else
         for start = line + 1, line + SLIP do
           if fits(start, #rdraw.wrap_text(words_of(it), w)) then
@@ -85,19 +111,20 @@ function M.put(out, first, list, width)
   if #list == 0 then
     return
   end
-  local row_at, wide = {}, 0
+  local row_at, ends, wide = {}, {}, 0
   for i = first, #out do
     local m = out[i].meta
     if m.kind == 'code' and m.lnum then
       row_at[m.lnum] = row_at[m.lnum] or i
       wide = math.max(wide, out[i].w)
+      ends[i] = M.ends(table.concat(out[i].t), width)
     end
   end
   local best
   for _, w in ipairs(WIDTHS) do
     local col = math.min(width - w - 4, math.max(wide, 40) + GAP)
     if col >= 40 then
-      local placed = lay(out, row_at, list, col, w, width)
+      local placed = lay(out, row_at, ends, list, col, w, width)
       if not best or #placed > #best then
         best = placed
       end
@@ -111,7 +138,7 @@ function M.put(out, first, list, width)
       end
       local r = out[i]
       r.virt = r.virt or {}
-      table.insert(chunks, 1, { string.rep(' ', p.col - r.w) })
+      table.insert(chunks, 1, { string.rep(' ', p.col - (ends[i] or r.w)) })
       r.virt[#r.virt + 1] = { r.b, chunks }
     end
     p.it.margin = true

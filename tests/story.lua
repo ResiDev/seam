@@ -233,6 +233,25 @@ eq(put_there(rows[2]), { 103, '◂ short' }, 'at the end of a line that is too l
 rows, list = rows_of { 30, 100, 30 }, { note(2, 'words that are longer than the end') }
 margin.put(rows, 1, list, 120)
 expect(not rows[2].virt and put_there(rows[3])[2]:find('↖ words', 1, true) == 1, 'else under it, pointing up', put_there(rows[3]))
+-- a line that goes on to a second row of the screen: at the end of that one, not by the next line
+local long = ' 176     return list.of(something.long, and.another(thing), checkpoint.throughOrder, promptOrder)'
+rows = { draw.row({ kind = 'code', lnum = 1 }):add(long, 'SeamText'), draw.row({ kind = 'code', lnum = 2 }):add(' 177     x', 'SeamText') }
+margin.put(rows, 1, { note(1, 'the first'), note(2, 'the second') }, 80)
+local function said_by(r)
+  return r.virt and table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, r.virt[1][2])) or ''
+end
+expect(said_by(rows[1]):find('the first', 1, true) and said_by(rows[2]):find('the second', 1, true), 'each level with its own line')
+do
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { long })
+  vim.o.columns = 80
+  vim.api.nvim_win_set_buf(0, buf)
+  require('seam.screen').wrap(0)
+  vim.cmd 'redraw'
+  eq(margin.ends(long, 80), vim.fn.screenpos(0, 1, #long).col, 'where the screen ends it')
+end
 -- no room at all
 rows, list = rows_of { 100, 100, 100, 100 }, { note(1, 'words that are longer than the end') }
 margin.put(rows, 1, list, 110)
