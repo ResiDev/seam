@@ -206,6 +206,23 @@ check('the row under the last thread', function()
   press('gr', 'x')
 end)
 
+check('the last thread of the filter answered while it is read', function()
+  press('gr', '<CR>', '3', 'f', '<C-w>l', 'G', 'zt')
+  local file = dir .. '/.reviews/kept.json'
+  local kept = table.concat(vim.fn.readfile(file), '\n')
+  local r = vim.json.decode(kept)
+  for _, th in ipairs(r.threads) do
+    th.status = 'resolved'
+  end
+  repo.write(dir, '.reviews/kept.json', { vim.json.encode(r) })
+  c:lua "vim.api.nvim_exec_autocmds('FocusGained', {})"
+  c:settle()
+  local screen = table.concat(c:screen(), '\n')
+  expect(screen:find('│  No threads match the current filter', 1, true), 'what is said then is all in sight', screen)
+  repo.write(dir, '.reviews/kept.json', { kept })
+  press('<C-w>h', 'f', 'f', 'f', 'f', 'gr', 'x')
+end)
+
 check('into the pane while it is hidden', function()
   on 'store.ts'
   press('J', 'gp')
