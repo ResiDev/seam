@@ -181,7 +181,8 @@ function M.names(t)
   local out, seen = {}, {}
   for pre, name, post in t:gmatch '()([%a_$][%w_$]*)()' do
     local before = t:sub(pre - 1, pre - 1)
-    local after = t:sub(post):match '^%s*(%??:?)'
+    -- from where it ends, no copy of what is left: a hover can be a hundred thousand characters of names
+    local after = t:match('^%s*(%??:?)', post)
     if before ~= '.' and after ~= ':' and after ~= '?:' and not seen[name] then
       seen[name] = true
       out[#out + 1] = name
