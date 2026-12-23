@@ -122,8 +122,9 @@ local timer, pending
 --- The pane for `x` once the cursor has rested `M.DELAY` ms, the screen
 --- painted after.
 ---@param x seam.ORow|nil
-function M.follow(x)
-  pending = { x = x }
+---@param keep? boolean its scroll stays
+function M.follow(x, keep)
+  pending = { x = x, keep = keep }
   if M.DELAY <= 0 then
     return M.flush()
   end
@@ -142,7 +143,7 @@ function M.flush()
   if timer then
     timer:stop()
   end
-  M.show(p.x)
+  M.show(p.x, p.keep)
   require('seam.screen').paint()
   vim.cmd 'redrawstatus'
 end
@@ -255,7 +256,7 @@ local function rediff(change)
     vim.notify('seam: diff on, ' .. why, vim.log.levels.INFO)
   end
   if st.screen == 'code' then
-    require('seam.screen_code').redraw()
+    require('seam.screen_code').redraw(true)
   else
     M.show(M.subject())
     read_at(at)
@@ -361,10 +362,7 @@ function M.diff_empty()
     return nil
   end
   if C.err then
-    if C.err:lower():find('not a git repository', 1, true) then
-      return 'no git repository here'
-    end
-    return 'git: ' .. (C.err ~= '' and C.err or 'no answer')
+    return ch.refused()
   end
   if #C.list == 0 then
     local r = ch.range()
@@ -819,7 +817,12 @@ function M.autocmds(aug)
     api.nvim_create_autocmd('WinEnter', {
       group = aug,
       buffer = b,
+      nested = true,
       callback = function()
+        -- hidden by `gp`: nothing to do in it, and 'winwidth' would make it wider, over the code
+        if st.screen == 'code' and st.pane_off then
+          return require('seam.screen_code').to_code()
+        end
         M.flush()
         -- nothing to do in the head over a buffer held: <C-w>l goes on into it
         local w = M.wins()

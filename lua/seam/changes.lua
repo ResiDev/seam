@@ -79,6 +79,18 @@ function M.waiting()
   return asking.held or 'git is being asked'
 end
 
+--- Why git gave no answer for the range shown; nil when it gave one.
+---@return string|nil
+function M.refused()
+  local C = M.get()
+  if not (C and C.err) then
+    return nil
+  elseif C.err:lower():find('not a git repository', 1, true) then
+    return 'no git repository here'
+  end
+  return 'git: ' .. (C.err ~= '' and C.err or 'no answer')
+end
+
 --- Did anything change in the range shown?
 ---@return boolean
 function M.any()
@@ -194,7 +206,8 @@ function M.ask(root, done, gate)
     local specs, at = {}, {}
     for path, s in pairs(C.files) do
       if s ~= 'new' then
-        specs[#specs + 1] = r.from .. ':' .. path
+        -- `./`: seam can be on a folder of the repository, and its paths are from there
+        specs[#specs + 1] = r.from .. ':./' .. path
         at[#at + 1] = { C.old, path }
       end
     end
@@ -213,15 +226,41 @@ function M.ask(root, done, gate)
       finish()
     end)
   end
+  -- the files git does not hold are new, `args` those it is asked for; then the lines there were
+  local function new_ones(args)
+    git(root, vim.list_extend({ 'ls-files', '--others', '--exclude-standard', '-z' }, args), nil, function(u)
+      if asking ~= C then
+        return
+      end
+      for _, path in ipairs(vim.split(u.stdout or '', '\0', { plain = true, trimempty = true })) do
+        if M.is_ts(path) then
+          C.files[path] = 'new'
+        else
+          C.others[path] = untracked(root, path)
+        end
+      end
+      texts()
+    end)
+  end
   local STATE = { A = 'new', D = 'gone' }
   -- each file's state and blob, then each one's lines added and removed
-  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '-z', r.from, '--' }
+  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '--relative', '-z', r.from, '--' }
   git(root, args, nil, function(res)
     if asking ~= C then
       return
     end
     if res.code ~= 0 then
-      return finish(said(res))
+      if not M.is_default(r) then
+        return finish(said(res))
+      end
+      -- before the first commit there is no HEAD to compare with: every file is new, those added too
+      return git(root, { 'rev-parse', '-q', '--verify', 'HEAD' }, nil, function(head)
+        -- 1 where HEAD names no commit; anything else is what the diff failed on
+        if head.code ~= 1 then
+          return finish(said(res))
+        end
+        new_ones { '--cached' }
+      end)
     end
     local parts = vim.split(res.stdout or '', '\0', { plain = true })
     local i = 1
@@ -245,19 +284,7 @@ function M.ask(root, done, gate)
         i = i + 1
       end
     end
-    git(root, { 'ls-files', '--others', '--exclude-standard', '-z' }, nil, function(u)
-      if asking ~= C then
-        return
-      end
-      for _, path in ipairs(vim.split(u.stdout or '', '\0', { plain = true, trimempty = true })) do
-        if M.is_ts(path) then
-          C.files[path] = 'new'
-        else
-          C.others[path] = untracked(root, path)
-        end
-      end
-      texts()
-    end)
+    new_ones {}
   end)
 end
 

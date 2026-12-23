@@ -102,7 +102,7 @@ function M.why(G, m, x, room)
       return
     end
     if w > room then
-      s = vim.fn.strcharpart(s, 0, room - 1) .. '…'
+      s = require('seam.cut').first(s, room - 1) .. '…'
       w = room
     end
     room = room - w

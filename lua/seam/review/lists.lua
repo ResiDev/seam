@@ -389,8 +389,13 @@ function M.threads()
         local meta_r = row()
         meta_r:add '   '
         meta_r:add((rdraw.label(lbl)), lbl_hl)
-        meta_r:add(' ' .. rdoc.thread_loc(th, false), 'SeamPath')
         local nmsg = #(th.messages or {})
+        -- a long file name gives way to its lines and the messages counted
+        local loc, at = rdoc.thread_loc(th, false), ''
+        if loc:find ':[%d-]+$' then
+          loc, at = loc:match '^(.*)(:[%d-]+)$'
+        end
+        meta_r:add(' ' .. trunc(loc, M.W - meta_r.w - 1 - #at - api.nvim_strwidth(' · ' .. plural(nmsg, 'msg'))) .. at, 'SeamPath')
         local nch = 0
         for _, m in ipairs(th.messages or {}) do
           nch = nch + #(m.chunks or {})

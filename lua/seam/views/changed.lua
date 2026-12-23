@@ -391,9 +391,10 @@ local function kind_rows(out, C, path, shows)
         local rows = {}
         local items, ka, kb, a0, b0 = items_of(C, path, d)
         M.lines(rows, items, ka, kb, path, a0, b0)
-        -- those of one line each stand together, the longer ones and those with something over them apart
-        local long = #rows > 1 or rows[1].over ~= nil
-        if #out >= first and (tall or long) then
+        -- those of one line each stand together, the longer ones and those with something over them
+        -- apart; one has no lines once its file was removed after the changes were read
+        local long = #rows > 1 or rows[1] ~= nil and rows[1].over ~= nil
+        if rows[1] and #out >= first and (tall or long) then
           out[#out + 1] = row()
         end
         tall = long

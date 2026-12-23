@@ -403,25 +403,13 @@ function M.thread_title(t)
   return M.thread_loc(t, false)
 end
 
---- Load a review JSON file (supports clean `.reviews/*.json` schema and legacy `.batches.json`).
----@param path string
----@return table|nil, string|nil
 -- what the file was when seam last read or wrote it: different now, someone else wrote it
 local function stamp(path)
   local s = vim.uv.fs_stat(path)
   return s and ('%d.%d:%d'):format(s.mtime.sec, s.mtime.nsec, s.size) or nil
 end
 
-function M.load(path)
-  local ok, raw = pcall(vim.fn.readfile, path)
-  if not ok or not raw then
-    return nil, 'could not read ' .. path
-  end
-  local dok, data = pcall(vim.json.decode, table.concat(raw, '\n'))
-  if not dok or type(data) ~= 'table' then
-    return nil, 'invalid JSON in ' .. path
-  end
-  data._path = path
+local function normalize(data)
   data.status = data.status or 'open'
   if not data.diff and data.base then
     data.diff = { from = data.base }
@@ -451,6 +439,27 @@ function M.load(path)
     normalize_thread(t, i)
   end
   M.anchor(data)
+end
+
+--- Load a review JSON file (supports clean `.reviews/*.json` schema and legacy `.batches.json`).
+---@param path string
+---@return table|nil, string|nil
+function M.load(path)
+  local ok, raw = pcall(vim.fn.readfile, path)
+  if not ok or not raw then
+    return nil, 'could not read ' .. path
+  end
+  -- a `null` an agent wrote is a field left out
+  local dok, data = pcall(vim.json.decode, table.concat(raw, '\n'), { luanil = { object = true } })
+  if not dok or type(data) ~= 'table' then
+    return nil, 'invalid JSON in ' .. path
+  end
+  data._path = path
+  -- every screen counts the reviews there are: one not shaped as a review is not to stop them
+  local fine, why = pcall(normalize, data)
+  if not fine then
+    return nil, ('not shaped as a review: %s (%s)'):format(path, why)
+  end
   data._stamp = stamp(path)
   return data, nil
 end
@@ -661,6 +670,16 @@ function M.save(doc)
     end, sec.groups or {})
     return s
   end, doc.sections or {})
+  -- someone else wrote it and seam could not read that (M.sync): theirs is not written over
+  if stamp(doc._path) and stamp(doc._path) ~= doc._stamp then
+    local aside = doc._path .. '.unread'
+    if vim.uv.fs_rename(doc._path, aside) then
+      vim.notify(
+        ('seam: what was written to %s is not JSON seam can read, it is kept in %s'):format(M.basename(doc._path), M.basename(aside)),
+        vim.log.levels.WARN
+      )
+    end
+  end
   local encoded = vim.json.encode(copy)
   local ok = pcall(vim.fn.writefile, { encoded }, doc._path)
   doc._stamp = stamp(doc._path)
@@ -838,7 +857,7 @@ function M.old_version(root, base, path)
     old_cache[key] = { lines = C.old[path], vkey = vk }
     return C.old[path], vk
   end
-  local r = vim.system({ 'git', '-C', root, 'show', base .. ':' .. path }, { text = false }):wait()
+  local r = vim.system({ 'git', '-C', root, 'show', base .. ':./' .. path }, { text = false }):wait()
   local lines = (r.code == 0 and r.stdout) and lines_of(r.stdout) or {}
   local vkey = nil
   if #lines > 0 then

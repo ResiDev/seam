@@ -123,7 +123,7 @@ function M.cut(text, w)
   if vim.api.nvim_strwidth(text) <= w then
     return text
   end
-  return vim.fn.strcharpart(text, 0, w - 1) .. '…'
+  return require('seam.cut').first(text, w - 1) .. '…'
 end
 
 --- What a function takes and gives: the written signature where it says,

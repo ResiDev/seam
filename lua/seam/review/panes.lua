@@ -345,7 +345,7 @@ function M.thread(th, keep_view)
       row():add('  Press n to start a general thread, or press H to return to Changes and press c on any code line.', 'SeamPath'),
     })
     vim.wo[st.rwin.pane].wrap = true
-    M.restore_view(saved_view)
+    M.restore_view()
     return
   end
 

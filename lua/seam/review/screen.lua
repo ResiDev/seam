@@ -89,7 +89,8 @@ function M.update_pane(keep_view)
   end
   local item = M.item()
   if not item then
-    if b.level == 'overview' and b.tab == 'threads' then
+    if b.level == 'overview' and b.tab == 'threads' and not next(b.rows) then
+      b.shown_key = nil
       panes.head()
       panes.thread(nil, keep_view)
     end
@@ -311,6 +312,13 @@ function M.layout()
   api.nvim_win_set_height(phead, 3)
   st.rwin = { mode = 'split', head = head, left = left, phead = phead, pane = pane }
   api.nvim_set_current_win(left)
+end
+
+--- The terminal has another width: the thread and the pane beside it share it as they did.
+function M.resized()
+  if M.valid() and st.rwin.mode == 'side' then
+    api.nvim_win_set_width(st.rwin.pane, math.floor(vim.o.columns * M.SHARE))
+  end
 end
 
 --- The list drawn again for where the review is, the cursor on the row it was left on, and the pane.

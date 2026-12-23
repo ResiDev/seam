@@ -171,9 +171,12 @@ function M.titles(o)
     bar = bar .. '%#SeamLabel#' .. gap .. (on and (hl or '%#SeamKey#') or '%#SeamDim#') .. k
     w = w + #gap + #k
   end
+  -- with a review chosen, `C`: the sections that cover each row, on or off. Its room is taken
+  -- from the gap after the tabs: a bar wider than the tree loses its start, the first tab
+  local sections = o.order ~= 'read' and G ~= nil and #G.goals > 0
   for i, k in ipairs(outline.SHOWS) do
     -- `e` apart: it narrows the others
-    key(k.key, (i == 1 or k.key == 'e') and '  ' or ' ', o.shows[k.key], LIT[k.key])
+    key(k.key, (i == 1 and not sections or k.key == 'e') and '  ' or ' ', o.shows[k.key], LIT[k.key])
   end
   if o.order == 'read' then
     -- how much is read, and what of the range is not here
@@ -195,8 +198,7 @@ function M.titles(o)
   end
   key('s', '  ', WORDS[o.order] ~= nil)
   key('#', ' ', M.counted(o))
-  -- with a review chosen, `C`: the sections that cover each row, on or off
-  if G and #G.goals > 0 then
+  if sections then
     key('C', ' ', o.covered, '%#SeamGoalNum#')
   end
   if not M.counted(o) then
@@ -371,7 +373,7 @@ function M.rows(buf, m, o, rows)
     local left = stop - r.w - 2
     if file and left > 1 then
       local over = listed and x.depth == 0 and api.nvim_strwidth(file) - left or 0
-      r:add('  '):add(over > 0 and '…' .. vim.fn.strcharpart(file, over + 1) or trunc(file, left), 'SeamDim')
+      r:add('  '):add(over > 0 and '…' .. require('seam.cut').last(file, left - 1) or trunc(file, left), 'SeamDim')
     end
     local gend = r.b
     if stat then
@@ -438,6 +440,7 @@ function M.rows(buf, m, o, rows)
       wait and '  ' .. wait
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
+        or changes.refused() and '  ' .. changes.refused()
         or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )

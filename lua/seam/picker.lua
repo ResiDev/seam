@@ -127,7 +127,7 @@ local function folder(path, w)
   if api.nvim_strwidth(dir) <= w then
     return dir
   end
-  return '…' .. vim.fn.strcharpart(dir, vim.fn.strchars(dir) - w + 1)
+  return '…' .. require('seam.cut').last(dir, w - 1)
 end
 
 local function count_text(n)

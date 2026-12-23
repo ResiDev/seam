@@ -34,6 +34,8 @@ spec:
 	nvim --headless --clean -l tests/long.lua
 	nvim --headless --clean -l tests/keylist.lua
 	nvim --headless --clean -l tests/work.lua
+	nvim --headless --clean -l tests/awkward.lua
+	nvim --headless --clean -l tests/random.lua
 
 test: spec
 	SEAM_REPO=$(SEAM_REPO) SEAM_MAX=$(SEAM_MAX) nvim --headless -c 'luafile tests/check.lua' -c 'cquit'

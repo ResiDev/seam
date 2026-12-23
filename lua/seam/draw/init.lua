@@ -2,6 +2,7 @@
 -- scratch buffer as lines and marks; and the pieces both screens draw.
 local api = vim.api
 local code = require 'seam.code'
+local cut = require 'seam.cut'
 local index = require 'seam.index'
 local theme = require 'seam.theme'
 local M = {}
@@ -73,7 +74,7 @@ function M.trunc(s, w)
   if width(s) <= w then
     return s
   end
-  return vim.fn.strcharpart(s, 0, w - 1) .. '…'
+  return cut.first(s, w - 1) .. '…'
 end
 
 --- A contract's name in the shape of its kind: `fn()`, `<Component>`, `Type`.

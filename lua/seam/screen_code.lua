@@ -328,7 +328,7 @@ end
 
 M.ref_row = ref_row
 
-local function moved()
+local function moved(was)
   if st.screen ~= 'code' or st.drawing or not valid() or api.nvim_get_current_win() ~= st.cwin.code then
     return
   end
@@ -363,7 +363,7 @@ local function moved()
   if st.code.shown ~= key then
     st.code.shown = key
     st.code.subject = x
-    pane.follow(x)
+    pane.follow(x, was == key)
   end
   vim.cmd 'redrawstatus'
 end
@@ -450,8 +450,10 @@ local function stop_cursor(e)
 end
 
 -- the code for the place on top of the trail, the cursor where it was
--- left, else on the function's name
-local function show()
+-- left, else on the function's name; `back`, drawn again with it on that line of the file, so far
+-- down the window, and the pane where it was scrolled while it is on the same
+---@param back? { lnum?: integer, col?: integer, down?: integer, unfilled?: boolean, shown: string|nil } no line, where the trail left the cursor
+local function show(back)
   local m = index.model()
   local e = top()
   layout()
@@ -478,7 +480,12 @@ local function show()
   api.nvim_win_set_width(st.cwin.code, width)
   local w = st.cwin.code
   light_stop(e)
-  local c = e.cursor or (e.used and e.line and st.code.display == 'code' and stop_cursor(e)) or nil
+  local c = back and back.lnum and M.row_of(back.lnum)
+  if c then
+    local line = api.nvim_buf_get_lines(st.cbuf.code, c - 1, c, false)[1] or ''
+    c = { c, math.min(back.col, math.max(0, #line - 1)), c - back.down }
+  end
+  c = c or e.cursor or (e.used and e.line and st.code.display == 'code' and stop_cursor(e)) or nil
   if not c then
     local node = e.kind == 'fn' and m.graph.nodes[e.id] or e.kind == 'type' and e.decl
     local l = (e.line and M.row_of(e.line)) or (node and M.row_of(math.max(1, node.line))) or M.row_of(st.code.s) or 1
@@ -500,12 +507,13 @@ local function show()
   local n = api.nvim_buf_line_count(st.cbuf.code)
   api.nvim_win_call(w, function()
     local first = math.max(1, math.min(c[3] or 1, n))
-    vim.fn.winrestview { topline = first, topfill = code.fill(0, first), lnum = math.min(c[1], n), col = c[2] }
+    local fill = not (back and back.unfilled) and code.fill(0, first) or 0
+    vim.fn.winrestview { topline = first, topfill = fill, lnum = math.min(c[1], n), col = c[2] }
   end)
   st.drawing = false
   st.code.shown, st.code.subject = nil, nil
   api.nvim_set_current_win(w)
-  moved()
+  moved(back and back.shown)
   -- opened, not moved over: the pane at once, not what the screen before had in it
   pane.flush()
   S().paint()
@@ -639,31 +647,41 @@ function M.resume()
 end
 
 --- The screen drawn again, the cursor kept (tracking source line across overlay changes).
-function M.redraw()
+---@param fresh? boolean the pane from its top, what it draws being another
+function M.redraw(fresh)
   if st.screen ~= 'code' or not top() then
     return
   end
   local e = top()
-  local keep_lnum, keep_col
+  local back, reading
   if valid() then
+    pane.flush()
+    reading = pane.inside() and not st.pane_off and api.nvim_get_current_win() or nil
     local cur = api.nvim_win_get_cursor(st.cwin.code)
     local meta = draw.meta(st.cbuf.code, cur[1])
     if meta.kind == 'code' and meta.lnum then
-      keep_lnum, keep_col = meta.lnum + (e.shift or 0), cur[2]
+      local view = api.nvim_win_call(st.cwin.code, vim.fn.winsaveview)
       e.cursor = nil
+      back = {
+        lnum = meta.lnum + (e.shift or 0),
+        col = cur[2],
+        down = cur[1] - view.topline,
+        unfilled = view.topfill == 0 and code.fill(st.cbuf.code, view.topline) > 0,
+        shown = st.code.shown,
+      }
     else
       e.cursor = here()
+      back = { shown = st.code.shown }
     end
   end
+  if back and fresh then
+    back.shown = nil
+  end
   e.shift = nil
-  show()
-  if keep_lnum and valid() then
-    local r = M.row_of(keep_lnum)
-    if r then
-      local line = api.nvim_buf_get_lines(st.cbuf.code, r - 1, r, false)[1] or ''
-      api.nvim_win_set_cursor(st.cwin.code, { r, math.min(keep_col or 0, math.max(0, #line - 1)) })
-      moved()
-    end
+  show(back)
+  -- the pane read as it is drawn again: its scroll and the cursor in it too
+  if reading and api.nvim_win_is_valid(reading) then
+    api.nvim_set_current_win(reading)
   end
 end
 
@@ -1111,7 +1129,13 @@ function M.init()
     s.close()
   end, o(st.cbuf.chead))
   s.goto_keys(st.cbuf.chead)
-  api.nvim_create_autocmd('CursorMoved', { group = s.aug, buffer = st.cbuf.code, callback = moved })
+  api.nvim_create_autocmd('CursorMoved', {
+    group = s.aug,
+    buffer = st.cbuf.code,
+    callback = function()
+      moved()
+    end,
+  })
   api.nvim_create_autocmd('WinEnter', {
     group = s.aug,
     buffer = st.cbuf.code,
@@ -1130,15 +1154,7 @@ function M.init()
     end,
   })
   -- nothing to do in the code's head: the cursor goes back to the code
-  api.nvim_create_autocmd('WinEnter', { group = s.aug, buffer = st.cbuf.chead, callback = M.to_code })
-  api.nvim_create_autocmd('VimResized', {
-    group = s.aug,
-    callback = function()
-      if st.screen == 'code' and api.nvim_get_current_tabpage() == st.tab then
-        M.redraw()
-      end
-    end,
-  })
+  api.nvim_create_autocmd('WinEnter', { group = s.aug, buffer = st.cbuf.chead, nested = true, callback = M.to_code })
 end
 
 return M

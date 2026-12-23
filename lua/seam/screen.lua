@@ -272,7 +272,7 @@ function M.types_landed()
     return compose.when_closed(M.types_landed)
   end
   if st.screen == 'tree' then
-    tree_screen.redraw(true)
+    tree_screen.again()
   elseif st.screen == 'code' then
     require('seam.screen_code').redraw()
   elseif st.screen == 'review' then
@@ -335,6 +335,7 @@ function M.ask_changes()
               require('seam.outline').carry(st.outline, same, was)
             end
             require('seam.screen_code').carry(same)
+            require('seam.review.side').carry(same)
           end
         end, debug.traceback)
       end
@@ -460,6 +461,7 @@ function M.open(root)
     group = aug,
     callback = function()
       if api.nvim_get_current_tabpage() == st.tab then
+        tree_screen.scrolled()
         paint()
         -- the cursor scrolled under the foot: it moves to the window's top
         require('seam.foot').update()
@@ -472,6 +474,19 @@ function M.open(root)
     callback = function()
       if not (st.tab and api.nvim_tabpage_is_valid(st.tab)) then
         require('seam.lookup').stop()
+      end
+    end,
+  })
+  -- the terminal another size: what is shown was laid out for the size it had. Seam's tab is drawn
+  -- again as it is entered when that was meanwhile
+  st.size = vim.o.columns
+  api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, {
+    group = aug,
+    callback = function()
+      if api.nvim_get_current_tabpage() == st.tab and st.size ~= vim.o.columns then
+        st.size = vim.o.columns
+        require('seam.review.screen').resized()
+        M.types_landed()
       end
     end,
   })

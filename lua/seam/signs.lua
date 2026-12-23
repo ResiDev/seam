@@ -198,13 +198,18 @@ function M.decorate(m, rows, shows)
   -- the tree, not a flat list of functions, values and types
   local tree = rows[1] and (rows[1].kind == 'dir' or rows[1].kind == 'file')
   if tree then
+    -- a file removed since the index was made has its row in it still
+    local listed = {}
     for i, x in ipairs(rows) do
-      if x.kind == 'file' and x.open then
-        gone_fns(m, rows, i, C, put, shows)
+      if x.kind == 'file' then
+        listed[x.path] = true
+        if x.open then
+          gone_fns(m, rows, i, C, put, shows)
+        end
       end
     end
     for _, p in ipairs(C.list) do
-      if C.files[p] == 'gone' then
+      if C.files[p] == 'gone' and not listed[p] then
         gone_file(rows, p, put)
       end
     end
