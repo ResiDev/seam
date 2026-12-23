@@ -196,39 +196,57 @@ fo.open['d:src'] = false
 eq({ reading.reveal(fo, 'src/big.ts'), fo.open['d:src'], fo.cursor }, { true, nil, 'f:src/big.ts' }, 'a file gone to, its folder open')
 eq(reading.reveal(fo, 'src/same.ts'), false, 'one that did not change is not there to go to')
 
--- f t v e: what a file opens to, and which files of code are there
-local function code_of(shows)
-  local f = { order = 'read', flat = true, open = { ['f:src/used.ts'] = true }, shows = shows }
-  local names = {}
-  for _, x in ipairs(reading.rows(m, f)) do
-    if x.group then
-      break
-    end
-    names[#names + 1] = x.name or x.id:match '%w+$'
-  end
-  return names, f
-end
-eq(#code_of { f = true, t = true, v = true }, 7, 'every kind: every file, and the function changed in the one open')
-local fns, narrowed = code_of { f = true }
-eq({ fns[1], fns[2], #fns + narrowed.without }, { 'used.ts', 'used', 13 }, 'functions alone: the files with one that changed, the others counted')
-local consts, cf = code_of { v = true }
-eq({ vim.tbl_contains(consts, 'used.ts'), vim.tbl_contains(consts, 'used') }, { false, false }, 'constants alone: not the file where a function changed')
-eq({ reading.reveal(cf, 'src/used.ts'), cf.shows }, { true, { f = true, t = true, v = true } }, 'gone to by name, every kind is listed again')
-local function all_of(shows, open)
-  local f = { order = 'read', flat = true, open = open or {}, shows = shows }
+-- f t v e: what a file opens to, and the files with nothing of it in one closed row a part
+local function all_of(shows, open, folders)
+  local f = { order = 'read', flat = not folders, open = open or {}, shows = shows }
+  local rs = reading.rows(m, f)
   return vim.tbl_map(function(x)
-    return (x.group and '[' .. x.group .. '] ' or '') .. (x.name or x.id:match '%w+$')
-  end, reading.rows(m, f)), f
+    return (x.group and '[' .. x.group .. ' ' .. x.in_group .. '] ' or '')
+      .. string.rep('  ', x.depth)
+      .. (x.rest or x.kind == 'dir' and x.path .. '/' or x.name or x.id:match '%w+$')
+  end, rs),
+    rs,
+    f
 end
-local values, vf = all_of { v = true }
 eq(
-  { vim.tbl_contains(values, '[tests] a.test.ts'), vim.tbl_contains(values, '[other] notes.md'), #values + vf.without },
-  { true, false, 13 },
-  'every part so: a test file with a constant that changed, none that is not TypeScript, all the others counted'
+  #all_of({ f = true, t = true, v = true }, { ['f:src/used.ts'] = true }),
+  14,
+  'every kind: every file, the function changed in the one open, and no row of others'
 )
-eq(vim.tbl_contains(all_of { t = true }, '[tests] a.test.ts'), false, 'no test file without')
-local none, nf = all_of { t = true }
-eq({ none, nf.without }, { {}, 13 }, 'nothing of a kind changed anywhere: no rows')
+eq(all_of({ f = true }, { ['f:src/used.ts'] = true }), {
+  'used.ts',
+  '  used',
+  'big.ts',
+  '4 more files, no functions changed',
+  '[tests 1] 1 file, no functions changed',
+  '[other 2] 2 files',
+  '[generated 2] 2 files, no functions changed',
+  '[comments 2] view.tsx',
+  '1 more file, no functions changed',
+}, 'functions alone: the files with one that changed, the others of each part in a row that says why')
+eq(all_of({})[1], '6 files', 'no kind on: nothing to say why')
+local TESTS = 'd:rest-tests:'
+local opened, ors, of = all_of({ f = true }, { [TESTS] = true }, true)
+local at = vim.iter(ipairs(ors)):find(function(_, x)
+  return x.key == TESTS
+end)
+eq(
+  { opened[at], opened[at + 1], opened[at + 2], ors[at + 2].whole, ors[at + 2].can_open },
+  { '[tests 1] 1 file, no functions changed', '  src/', '    a.test.ts', true, true },
+  'opened: its files in their folders, each with every kind'
+)
+eq(ors[at].files, { 'src/a.test.ts' }, 'closed or not, it stands for them')
+eq(vim.tbl_contains(all_of { v = true }, '[tests 1] a.test.ts'), true, 'a test file with a constant that changed is no other')
+eq(
+  { reading.reveal(of, 'src/lint.ts'), of.open['d:rest-code:'], of.cursor, of.shows },
+  { true, true, 'f:src/lint.ts', { f = true } },
+  'gone to by name, one left out: its row opened, the kinds as they were'
+)
+eq(
+  { vim.tbl_contains(reading.keys(m, of, true), TESTS), vim.tbl_contains(reading.keys(m, of, false), TESTS) },
+  { false, true },
+  'zR leaves the row closed, zM closes it'
+)
 
 -- ticks
 eq({ reading.is_read 'src/used.ts', reading.progress() }, { false, 0, 13 }, 'nothing read at first')

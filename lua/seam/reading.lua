@@ -343,8 +343,8 @@ function M.decls(C, o, path)
   end, (changes.file(C, path) or { list = {} }).list)
 end
 
--- Do `f` `t` `v` `e` leave any kind out? Then the list is of those kinds alone, in every part: a
--- test is of none of them.
+-- Do `f` `t` `v` `e` leave any kind out? Then the files with a change of those kinds are listed, a
+-- test being of none of them, and the others of each part are in one row, closed (rest_row).
 local function narrowed(o)
   return o.shows ~= nil and outline.shows_word(o) ~= nil
 end
@@ -404,8 +404,8 @@ function M.opens(C, o, e)
   return (index.is_test(e.path) and not narrowed(o) and #tested.changed_in(C, e.path) > 0) or (e.state ~= 'gone' and #M.decls(C, o, e.path) > 0)
 end
 
--- the row of a changed file, and those it is open to
-local function file_row(out, m, C, o, e, depth)
+-- the row of a changed file, and those it is open to; `whole`, see seam.ORow
+local function file_row(out, m, C, o, e, depth, whole)
   local key = 'f:' .. e.path
   local gone, other = e.state == 'gone', C.others[e.path] ~= nil
   local r = {
@@ -418,6 +418,7 @@ local function file_row(out, m, C, o, e, depth)
     sign = SIGN[e.state],
     add = e.add,
     del = e.del,
+    whole = whole,
     -- of a file gone nothing is left to count
     used = not other and not gone and e.group ~= 'tests' and e.used or nil,
     tests = e.tests or nil,
@@ -436,8 +437,9 @@ local function dir_key(group, path)
   return 'd:' .. (group == 'code' and '' or group .. ':') .. path
 end
 
--- a part's files in their folders, as the tree has them, a folder with the lines of those in it
-local function in_folders(out, m, C, o, part, group)
+-- a part's files in their folders, as the tree has them, a folder with the lines of those in it;
+-- `under` how deep they start
+local function in_folders(out, m, C, o, part, group, under, whole)
   local entries = {}
   for _, e in ipairs(part) do
     entries[e.path] = e
@@ -459,11 +461,23 @@ local function in_folders(out, m, C, o, part, group)
         dir.sign = (not dir.sign or dir.sign == '+') and e.state == 'new' and '+' or '~'
       end
       if not shut then
-        file_row(out, m, C, o, e, it.depth)
+        file_row(out, m, C, o, e, under + it.depth, whole)
       end
     else
       local key = dir_key(group, it.path)
-      local r = { key = key, kind = 'dir', depth = it.depth, path = it.path, item = it, seen = false, can_open = true, add = 0, del = 0, files = {} }
+      local r = {
+        key = key,
+        kind = 'dir',
+        depth = under + it.depth,
+        path = it.path,
+        item = it,
+        seen = false,
+        can_open = true,
+        add = 0,
+        del = 0,
+        files = {},
+        whole = whole,
+      }
       r.open = o.open[key] ~= false
       over[it.depth + 1] = r
       if not shut then
@@ -471,6 +485,51 @@ local function in_folders(out, m, C, o, part, group)
         shut = not r.open and it.depth or nil
       end
     end
+  end
+end
+
+-- where the files of a part that `f` `t` `v` `e` leave out are, as a part of their own
+local function rest_of(group)
+  return 'rest-' .. group
+end
+
+local function files_of(out, m, C, o, part, group, under, whole)
+  if not o.flat then
+    return in_folders(out, m, C, o, part, group, under, whole)
+  end
+  for _, e in ipairs(part) do
+    file_row(out, m, C, o, e, under, whole)
+  end
+end
+
+-- The files of a part with no change of the kinds that are on, `rest`, as one row, closed until it
+-- is opened: so the list says where they are, the tests among them, and why they are not in it.
+-- Opened for what they are, they have every kind.
+local function rest_row(out, m, C, o, rest, group, more)
+  local r = {
+    key = dir_key(rest_of(group), ''),
+    kind = 'dir',
+    depth = 0,
+    path = '',
+    seen = false,
+    can_open = true,
+    sign = '~',
+    -- its lines are not counted: what it says needs their room
+    add = 0,
+    del = 0,
+    files = {},
+    whole = true,
+  }
+  for _, e in ipairs(rest) do
+    r.files[#r.files + 1] = e.path
+  end
+  local kinds = outline.shows_word(o) ~= 'nothing' and group ~= 'other' and outline.kinds_said(o.shows)
+  r.rest = #rest .. (more and ' more' or '') .. (#rest == 1 and ' file' or ' files') .. (kinds and ', no ' .. kinds .. ' changed' or '')
+  r.open = o.open[r.key] == true
+  out[#out + 1] = r
+  if r.open then
+    local every = setmetatable({ shows = { f = true, t = true, v = true } }, { __index = o })
+    files_of(out, m, C, every, rest, rest_of(group), 1, true)
   end
 end
 
@@ -489,52 +548,45 @@ function M.rows(m, o, done)
     return nil, at, n
   end
   local out = {}
-  local narrow, without = narrowed(o), 0
+  local narrow = narrowed(o)
   for _, g in ipairs(M.GROUPS) do
-    local part = vim.tbl_filter(function(e)
-      return e.group == g.key
-    end, list)
-    if narrow then
-      local all = #part
-      part = vim.tbl_filter(function(e)
-        return #M.decls(C, o, e.path) > 0
-      end, part)
-      without = without + all - #part
+    local part, rest = {}, {}
+    for _, e in ipairs(list) do
+      if e.group == g.key then
+        table.insert(narrow and #M.decls(C, o, e.path) == 0 and rest or part, e)
+      end
     end
     local first = #out + 1
-    if o.flat then
-      for _, e in ipairs(part) do
-        file_row(out, m, C, o, e, 0)
-      end
-    else
-      in_folders(out, m, C, o, part, g.key)
+    files_of(out, m, C, o, part, g.key, 0)
+    if #rest > 0 then
+      rest_row(out, m, C, o, rest, g.key, #part > 0)
     end
     if out[first] then
       out[first].group = g.key ~= 'code' and g.key or nil
-      out[first].in_group = #part
+      out[first].in_group = #part + #rest
     end
   end
-  o.without = narrow and without or nil
   return out
 end
 
 --- Every folder and file of the list, by the key it is opened by: a folder open until closed,
---- a file closed until opened.
+--- a file closed until opened. `opening`, without the rows of files left out for their kinds.
 ---@param m table
 ---@param o seam.Outline
+---@param opening boolean
 ---@return string[]
-function M.keys(m, o)
+function M.keys(m, o, opening)
   local out = {}
   for _, x in ipairs(M.rows(m, { order = 'read', flat = o.flat, shows = o.shows, open = {} }) or {}) do
-    if x.can_open then
+    if x.can_open and not (opening and x.rest) then
       out[#out + 1] = x.key
     end
   end
   return out
 end
 
---- The cursor on the file `path`, the folders over it open, every kind listed when those that are
---- leave it out; false when the list has it not.
+--- The cursor on the file `path`, the folders over it open, and the row of those that the kinds on
+--- leave out when it is one; false when the list has it not.
 ---@param o seam.Outline
 ---@param path string
 ---@return boolean
@@ -542,11 +594,13 @@ function M.reveal(o, path)
   local C = changes.get()
   for _, e in ipairs(C and C.reading and C.reading.out or {}) do
     if e.path == path then
-      for dir in vim.fs.parents(path) do
-        o.open[dir_key(e.group, dir)] = nil
-      end
+      local group = e.group
       if narrowed(o) and #M.decls(C, o, path) == 0 then
-        o.shows = { f = true, t = true, v = true }
+        group = rest_of(group)
+        o.open[dir_key(group, '')] = true
+      end
+      for dir in vim.fs.parents(path) do
+        o.open[dir_key(group, dir)] = nil
       end
       o.cursor = 'f:' .. path
       return true

@@ -72,7 +72,7 @@ function M.name(m, x)
   elseif x.kind == 'gone' then
     return x.file and x.name or (x.name .. (x.decl.kind == 'fn' and '()' or ''))
   end
-  return dir_name(x.item)
+  return x.rest or dir_name(x.item)
 end
 
 -- a function's name in its shape, coloured as declared; `under` marks the
@@ -359,7 +359,9 @@ function M.rows(buf, m, o, rows)
         r:add('▸ ', 'SeamText')
         room = room - 2
       end
-      if x.kind == 'dir' then
+      if x.rest then
+        r:add(trunc(x.rest, room), 'SeamLabel')
+      elseif x.kind == 'dir' then
         local hl = not x.can_open and 'SeamDim' or x.item.ispkg and theme.hue(x.item.pkg).bar or 'SeamName'
         r:add(trunc(dir_name(x.item), room), hl)
       else
@@ -434,8 +436,6 @@ function M.rows(buf, m, o, rows)
       wait and '  ' .. wait
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
-        or outline.shows_word(o) == 'nothing' and '  no kind is on: f functions, t types, v constants'
-        or (o.without or 0) > 0 and '  no ' .. outline.kinds_said(o.shows) .. ' changed'
         or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )
@@ -549,6 +549,8 @@ function M.pane_head(buf, m, o, x, sv)
     if count then
       h:add('   ' .. count, 'SeamLabel')
     end
+  elseif x and x.rest then
+    h:add(M.name(m, x), 'SeamBold')
   elseif x and count then
     h:add(M.name(m, x), 'SeamBold'):add('   folder in ', 'SeamLabel')
     draw.path(h, outline.full(x.item) .. '/')

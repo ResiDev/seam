@@ -332,6 +332,7 @@ eq(
   vim.list_extend(vim.list_extend({ BAR, '', ' src/menu.ts' }, vim.list_slice(types, 3)), { '', ' 2 files with no types changed' }),
   'a folder: its files with such changes, the others counted'
 )
+eq(has(coded { kind = 'file', path = 'src/new.ts', whole = true }, 'function fresh'), true, 'opened from the row of those left out: the file as it is')
 eq(coded { kind = 'file', path = 'src/new.ts' }, { BAR, '', ' no types changed in this file' }, 'none of them changed')
 st.whole = true
 eq(coded({ kind = 'file', path = 'src/new.ts' })[3], ' no types at the top of this file', 'none at all')

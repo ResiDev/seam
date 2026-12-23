@@ -99,7 +99,7 @@ M.list = {
       -- a file's or a folder's code, where the tree's keys leave some of it out: which they are, as
       -- the Outline has it
       if changed_view.narrowed(m, x) then
-        declared_view.bar(out)
+        declared_view.bar(out, x)
       end
       if diffed(x) then
         return changed_view.draw(out, x, m, ctx)
@@ -126,7 +126,9 @@ M.list = {
     tab = true,
     displays = { 'outline' },
     has = function(row)
-      if row.files then
+      if row.rest then
+        return false
+      elseif row.files then
         return vim.iter(row.files):any(require('seam.changes').is_ts)
       end
       return listed(row) or row.kind == 'fn' or row.kind == 'type'

@@ -35,7 +35,7 @@ end
 ---@return boolean
 function M.has(m, x)
   x = subject(x)
-  if not (x and m and m.graph) then
+  if not (x and m and m.graph) or x.rest then
     return false
   end
   if x.kind == 'type' then

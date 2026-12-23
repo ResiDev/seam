@@ -23,7 +23,6 @@ end
 ---@field before table|nil while the changes are read (`gc`): the tree, the diff and the pane's tab as they were, and `from`, the range's start it was drawn for
 ---@field cursor string|nil the key of the row under the cursor
 ---@field shows table<string, boolean> what a file lists, by M.SHOWS key: `f` functions, `t` types, `v` values, `e` its exports alone
----@field without integer|nil with `order` 'read' and fewer than all kinds shown: the changed files left out, none of these in them having changed
 ---@field covered boolean|nil `C`: each row the chosen review's Changes cover ends with the sections that do, `§1·3`
 ---@field counts boolean|nil the tree's rows with their two counts, used by and calls (`#`); the sorted orders always have them
 
@@ -41,6 +40,8 @@ end
 ---@field used integer|nil with the counts: its fan-in, M.fan's
 ---@field calls integer|nil with the counts: its fan-out, M.fan's
 ---@field files string[]|nil a folder of the reading list: the changed files in it of that part of the list, the only ones it stands for
+---@field rest string|nil in the reading list, what the row of the files that the kinds shown leave out says; it has no folder of its own
+---@field whole boolean|nil that row, and a folder or file under it: its code has every kind, whatever `f` `t` `v` `e` have on
 ---@field own boolean|nil on the code screen: the left is showing its code already, so the pane has its Map in Code's place
 
 ---@class seam.Fan
@@ -721,7 +722,8 @@ end
 local function outermost(rows)
   local files_, dirs = {}, {}
   for _, r in ipairs(rows) do
-    if r.can_open and not r.open and (r.kind == 'dir' or r.kind == 'file') then
+    -- the files left out for their kinds are asked for one part at a time, with `l`
+    if r.can_open and not r.open and not r.rest and (r.kind == 'dir' or r.kind == 'file') then
       local t = r.kind == 'dir' and dirs or files_
       t[#t + 1] = r
     end
@@ -770,7 +772,7 @@ function M.fold(m, o, rows, i, k)
     for _, it in ipairs(o.order == 'tree' and walk(m) or {}) do
       o.open[(it.kind == 'dir' and 'd:' or 'f:') .. it.path] = to
     end
-    for _, key in ipairs(o.order == 'read' and require('seam.reading').keys(m, o) or {}) do
+    for _, key in ipairs(o.order == 'read' and require('seam.reading').keys(m, o, to) or {}) do
       o.open[key] = to
     end
     for _, r in ipairs(to and {} or rows) do
@@ -794,6 +796,17 @@ function M.fold(m, o, rows, i, k)
   end
   o.cursor = j and rows[j].key or o.cursor
   return 'redraw'
+end
+
+-- The key of the row in `rows` that has what `row` stood for, the kinds shown being others now: the
+-- row of the files left out, or out of it the first of its files that is shown.
+local function moved_to(rows, row)
+  local files_ = row.files or { row.path }
+  for _, r in ipairs(rows) do
+    if (r.rest and vim.tbl_contains(r.files, files_[1])) or (row.rest and r.kind ~= 'dir' and vim.tbl_contains(files_, r.path)) then
+      return r.key
+    end
+  end
 end
 
 --- What a key does to the outline, the cursor on row `i` of `rows`: `l`
@@ -821,7 +834,7 @@ function M.key(m, o, rows, i, k)
       while j and not M.find(after, rows[j].key) do
         j = M.parent(rows, j)
       end
-      o.cursor = j and rows[j].key or o.cursor
+      o.cursor = j and rows[j].key or row and moved_to(after, row) or o.cursor
       return 'redraw'
     end
   end

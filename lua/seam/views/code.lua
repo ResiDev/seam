@@ -246,7 +246,7 @@ function M.draw(out, row, m, _, ctx)
   local st = require 'seam.state'
   local doc = st.review and st.review.doc
   local start_idx = #out + 1
-  local shows = row.kind == 'file' and require('seam.views.changed').kinds(path)
+  local shows = row.kind == 'file' and require('seam.views.changed').kinds(path, row)
   local only = shows and of_kinds(path, shows) or nil
   if shows and not only then
     out[#out + 1] = draw.row():add((' no %s at the top of this file'):format(outline.kinds_said(shows)), 'SeamLabel')

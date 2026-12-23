@@ -23,7 +23,7 @@ local M = {}
 ---@param x seam.ORow|seam.CodeAt|nil
 ---@return seam.Place|nil
 function M.of(m, x)
-  if not x then
+  if not x or x.rest then
     return nil
   end
   if x.kind == 'fn' then

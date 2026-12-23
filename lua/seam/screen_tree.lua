@@ -781,8 +781,7 @@ function M.status()
   end
   local shows = outline.shows_word(st.outline)
   if shows then
-    local n = reading.on() and st.outline.without or 0
-    left = shows .. (n > 0 and (' (%s without)'):format(require('seam.draw').plural(n, 'file')) or '') .. '   ' .. left
+    left = shows .. '   ' .. left
   end
   local G, gsel = rindex.active(m), lit.sel()
   if G and gsel and gsel.only then

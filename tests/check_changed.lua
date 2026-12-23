@@ -202,9 +202,18 @@ return function(t)
     fail('with functions alone: ' .. tree_screen.status())
   end
   key 'f'
-  if vim.tbl_contains((listed()), path) or not tree_screen.status():find(' without)', 1, true) then
+  if vim.tbl_contains((listed()), path) then
     fail('with no kind listed the changed file is still there: ' .. tree_screen.status())
   end
+  local rest = st.orows[outline.find(st.orows, st.outline.cursor) or 1]
+  if not (rest and rest.rest and vim.tbl_contains(rest.files, path)) then
+    fail('the cursor is not on the row that has the file left out: ' .. vim.inspect(st.outline.cursor))
+  end
+  key 'l'
+  if not vim.tbl_contains((listed()), path) then
+    fail 'l on the row of the files left out did not show them'
+  end
+  key 'h'
   key 'f'
   key 't'
   key 'v'

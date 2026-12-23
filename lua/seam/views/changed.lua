@@ -351,11 +351,13 @@ function M.decl_items(C, path, name, fold)
 end
 
 --- The kinds the code of the file `path` is narrowed to by the tree's `f` `t` `v` `e`, nil when it is
---- shown whole, as one not TypeScript is, which has none of the kinds.
+--- shown whole, as one not TypeScript is, which has none of the kinds, and one under a row that is
+--- whole.
 ---@param path string
+---@param x seam.ORow the row shown, the file's or a folder's over it
 ---@return table<string, boolean>|nil
-function M.kinds(path)
-  return changes.is_ts(path) and outline.narrowed() or nil
+function M.kinds(path, x)
+  return not x.whole and changes.is_ts(path) and outline.narrowed() or nil
 end
 
 --- Is the code of row `x`, a file's or a folder's, narrowed to the kinds that are on?
@@ -366,10 +368,10 @@ function M.narrowed(m, x)
   local C = changes.get()
   if x.kind == 'dir' then
     return C ~= nil and vim.iter(files_under(m, C, x)):any(function(p)
-      return M.kinds(p) ~= nil
+      return M.kinds(p, x) ~= nil
     end)
   end
-  return (x.kind == 'file' or x.kind == 'gone' and x.file == true) and M.kinds(x.path) ~= nil
+  return (x.kind == 'file' or x.kind == 'gone' and x.file == true) and M.kinds(x.path, x) ~= nil
 end
 
 -- A file's declarations of the kinds `shows` has on: those the range changed, or with the whole code
@@ -421,10 +423,9 @@ local function file_rows(out, C, path)
 end
 
 -- a changed file in its folder's diff: its path, then its lines, or its declarations of the kinds
--- that are on, no rows when it has none; made once a range and way to show it
-local function folder_file(C, p)
+-- `shows` has on, no rows when it has none; made once a range and way to show it
+local function folder_file(C, p, shows)
   C.rows = C.rows or {}
-  local shows = M.kinds(p)
   local key = (M.removed() and '-' or '+') .. (M.whole() and 'w' or '') .. (shows and outline.kinds_said(shows) or '') .. ' ' .. p
   local out = C.rows[key]
   if not out then
@@ -598,9 +599,10 @@ function M.draw(out, x, m, ctx)
       end,
       next = function(to)
         at = at + 1
-        local rows = folder_file(C, list[at])
+        local shows = M.kinds(list[at], x)
+        local rows = folder_file(C, list[at], shows)
         if #rows == 0 then
-          without, said = without + 1, outline.kinds_said(assert(M.kinds(list[at])))
+          without, said = without + 1, outline.kinds_said(assert(shows))
         else
           if to ~= out or #to >= first then
             to[#to + 1] = row()
@@ -643,7 +645,7 @@ function M.draw(out, x, m, ctx)
   end
   if not name then
     local start_idx = #out + 1
-    local shows = M.kinds(path)
+    local shows = M.kinds(path, x)
     if not shows then
       file_rows(out, C, path)
     elseif not kind_rows(out, C, path, shows) then

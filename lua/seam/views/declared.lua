@@ -214,16 +214,21 @@ local function gap(out)
   end
 end
 
+local EVERY = { f = true, t = true, v = true }
+-- the kinds drawn for the row `x`
+local function kinds(x)
+  return not x.whole and st.outline and st.outline.shows or EVERY
+end
+
 ---@class seam.Declared
 ---@field shown integer how many declarations have rows
 ---@field inside string[] the names of those changed only inside
 ---@field gone string[]
 
 -- the rows of what `path` declares, with `C` what the range changed of it; `here` the name of the one the
--- tree's cursor is on
+-- tree's cursor is on, `sh` the kinds
 ---@return seam.Declared
-local function file(out, C, path, here)
-  local sh = st.outline and st.outline.shows or { f = true, t = true, v = true }
+local function file(out, C, path, here, sh)
   local res = { shown = 0, inside = {}, gone = {} }
   local list
   if C then
@@ -270,8 +275,9 @@ end
 --- The first row: which kinds are drawn, by the keys that say so, and what `D` narrows it to. On the
 --- code screen those keys are Vim's own, so they are not offered there.
 ---@param out table[]
+---@param x seam.ORow
 ---@param said string|nil
-function M.bar(out, said)
+function M.bar(out, x, said)
   if st.screen == 'code' then
     if said then
       out[#out + 1] = row():add(' ' .. said, 'SeamLabel')
@@ -279,7 +285,7 @@ function M.bar(out, said)
     end
     return
   end
-  local sh = st.outline and st.outline.shows or { f = true, t = true, v = true }
+  local sh = kinds(x)
   local r = row():add ' '
   for i, k in ipairs(outline.SHOWS) do
     r:add(i == 1 and '' or k.key == 'e' and '     ' or '   ')
@@ -297,10 +303,10 @@ local function only()
   return not changed.whole() and 'only what changed, D for all' or nil
 end
 
-local function one_file(out, C, path, here, width)
+local function one_file(out, C, x, path, here, width)
   local on = C and C.files[path] and C or nil
-  M.bar(out, on and only() or not on and C and 'nothing in this file changed' or nil)
-  local res = file(out, on, path, here)
+  M.bar(out, x, on and only() or not on and C and 'nothing in this file changed' or nil)
+  local res = file(out, on, path, here, kinds(x))
   if res.shown == 0 then
     out[#out + 1] = row():add(on and ' no declaration changed on the outside' or ' none declared at the top of this file', 'SeamLabel')
   end
@@ -327,7 +333,7 @@ local function folder(out, C, m, x, ctx)
     list = vim.tbl_filter(under, vim.tbl_keys(outline.files(m)))
     table.sort(list)
   end
-  M.bar(out, on and only() or not on and C and 'nothing in this folder changed' or nil)
+  M.bar(out, x, on and only() or not on and C and 'nothing in this folder changed' or nil)
   local at, quiet, gone = 0, {}, {}
   local rest = {
     word = 'file',
@@ -342,7 +348,7 @@ local function folder(out, C, m, x, ctx)
         gone[#gone + 1] = short
       else
         local rows = {}
-        local res = file(rows, on, p, nil)
+        local res = file(rows, on, p, nil, kinds(x))
         if res.shown > 0 or #res.gone > 0 then
           gap(to)
           to[#to + 1] = row({ at = { path = p, line = 1 } }):add(' ' .. short, 'SeamBold'):add(on and on.files[p] == 'new' and '   new file' or '', 'SeamLabel')
@@ -379,7 +385,7 @@ function M.draw(out, x, m, _, ctx)
     return folder(out, C, m, x, ctx)
   end
   local n = x.kind == 'fn' and m.graph.nodes[x.id]
-  one_file(out, C, n and n.path or x.path, n and n.name or x.name, ctx.width)
+  one_file(out, C, x, n and n.path or x.path, n and n.name or x.name, ctx.width)
 end
 
 --- The row of the declaration the tree's cursor is on, for the pane to rest on.
