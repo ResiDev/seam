@@ -103,6 +103,11 @@ end
 
 -- the marks of row `r` that only colour it, on 0-based row `row0` of `buf`
 local function colour(buf, row0, r)
+  -- those it left for now, `r.late`, a function that gives them
+  if r.late then
+    vim.list_extend(r.h, r.late())
+    r.late = nil
+  end
   for _, h in ipairs(r.h) do
     local e = math.min(h[2], r.b)
     if e > h[1] then

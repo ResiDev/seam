@@ -149,7 +149,7 @@ local function declaration(out, C, path, d, how)
   local ka = C and changes.key(C, path, 'from') or nil
   if C and how then
     local was = outside(ka, d.from)
-    items = diff.items(was.text, now.text)
+    items = vim.list_slice((diff.items(was.text, now.text)))
     if not changed.whole() or #items > LONG and d.kind == 'value' and d.from then
       items = M.fold(items)
     end

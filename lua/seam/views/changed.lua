@@ -231,10 +231,16 @@ end
 
 ---------------------------------------------------------------- the lines
 
--- the bytes of `spans` on row `r`, its line starting at byte `start`, lit with `hl`
+-- the bytes of `spans` on row `r`, its line starting at byte `start`, lit with `hl`; which they are is
+-- worked out as the row is coloured, once it is in view
 local function lit(r, start, spans, hl, text)
-  for _, s in ipairs(diff.tidy(text, spans)) do
-    r.h[#r.h + 1] = { start + s[1], start + s[2], hl, 200 }
+  if not spans or #spans == 0 then
+    return
+  end
+  r.late = function()
+    return vim.tbl_map(function(s)
+      return { start + s[1], start + s[2], hl, 200 }
+    end, diff.tidy(text, spans))
   end
 end
 
@@ -321,18 +327,14 @@ function M.lines(out, items, ka, kb, path, a0, b0)
   return gw + 3
 end
 
-local function slice(lines, d)
-  return d and vim.list_slice(lines, d.s, d.e) or {}
-end
-
 -- the items of the declaration `d` of `path` as the range changed it, and where its lines start at each end
 local function items_of(C, path, d, fold)
   local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
-  local now = slice(changes.lines(kb), d.to)
+  local now = diff.part(changes.lines(kb), d.to)
   if fold == nil then
     fold = folded(#now)
   end
-  local items = diff.items(slice(changes.lines(ka), d.from), now, { fold = fold })
+  local items = diff.items(diff.part(changes.lines(ka), d.from), now, { fold = fold })
   return items, ka, kb, d.from and d.from.s - 1 or 0, d.to and d.to.s - 1 or (d.from and d.from.s - 1 or 0)
 end
 
@@ -377,7 +379,7 @@ end
 
 -- A file's declarations of the kinds `shows` has on: those the range changed, or with the whole code
 -- asked for all of them, what changed lit. One gone from a file that is there is its name, but with
--- the old lines on. False when there are none.
+-- the old lines on.
 local function kind_rows(out, C, path, shows)
   local first, tall, gone = #out + 1, false, {}
   for _, d in ipairs((changes.file(C, path) or { list = {} }).list) do
@@ -405,7 +407,6 @@ local function kind_rows(out, C, path, shows)
     end
     out[#out + 1] = row({ at = { path = path, line = 1 }, change = true }):add(' gone  ', 'SeamLabel'):add(table.concat(gone, ', '), 'SeamGone')
   end
-  return #out >= first
 end
 
 -- a file's lines as the range changed them; one that is no code said to be too long or no text
@@ -423,30 +424,49 @@ local function file_rows(out, C, path)
   M.lines(out, diff.items(changes.lines(ka), now, { fold = folded(#now) }), ka, kb, path, 0, 0)
 end
 
--- a changed file in its folder's diff: its path, then its lines, or its declarations of the kinds
--- `shows` has on, no rows when it has none; made once a range and way to show it
-local function folder_file(C, p, shows)
-  C.rows = C.rows or {}
+-- rows kept for a range before those kept so far are let go: what some tens of big files come to
+local KEPT = 40000
+
+-- The rows of a changed file, its lines or its declarations of the kinds `shows` has on, none when it
+-- has none of them; made once for the versions it is of, a way to show it and what the filter lets
+-- through, who uses what over its lines being of that. For reading only.
+local function rows_of(C, m, p, shows)
+  local A, B = changes.lines(changes.key(C, p, 'from')), changes.lines(changes.key(C, p, 'to'))
   local key = (M.removed() and '-' or '+') .. (M.whole() and 'w' or '') .. (shows and outline.kinds_said(shows) or '') .. ' ' .. p
-  local out = C.rows[key]
-  if not out then
-    local s = C.files[p] or C.others[p].state
-    out = {
-      row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
-    }
-    local of_kinds = {}
-    if shows and not kind_rows(of_kinds, C, p, shows) then
-      out = {}
-    elseif s == 'gone' and not M.removed() then
-      M.add_gone(out[1], (select(2, changes.stat(C, p))) or C.others[p].del)
-    elseif shows then
-      vim.list_extend(out, of_kinds)
-    else
-      file_rows(out, C, p)
-    end
-    C.rows[key] = out
+  local got = C.rows and C.rows[key]
+  if got and got.A == A and got.B == B and got.m == m and got.visible == m.visible then
+    return got.rows
   end
-  return out
+  local rows = {}
+  if shows then
+    kind_rows(rows, C, p, shows)
+  else
+    file_rows(rows, C, p)
+  end
+  C.kept = (C.kept or 0) + #rows
+  if not C.rows or C.kept > KEPT then
+    C.rows, C.kept = {}, #rows
+  end
+  C.rows[key] = { A = A, B = B, m = m, visible = m.visible, rows = rows }
+  return rows
+end
+
+-- a changed file in its folder's diff: its path, then its rows; nothing when `shows` leaves it none
+local function folder_file(C, m, p, shows)
+  local s = C.files[p] or C.others[p].state
+  local brief = s == 'gone' and not M.removed()
+  local rows = (shows or not brief) and rows_of(C, m, p, shows) or {}
+  if shows and #rows == 0 then
+    return {}
+  end
+  local out = {
+    row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
+  }
+  if brief then
+    M.add_gone(out[1], (select(2, changes.stat(C, p))) or C.others[p].del)
+    return out
+  end
+  return vim.list_extend(out, rows)
 end
 
 ---------------------------------------------------------------- a type opened
@@ -467,7 +487,7 @@ function M.block_diff(d, lines)
   local added, before = {}, {}
   local b0 = dc.to and dc.to.s - 1 or 0
   local a0 = dc.from and dc.from.s - 1 or 0
-  for _, it in ipairs(diff.items(slice(A, dc.from), slice(changes.lines(d.path), dc.to))) do
+  for _, it in ipairs(diff.items(diff.part(A, dc.from), diff.part(changes.lines(d.path), dc.to))) do
     if it.kind == 'add' then
       added[b0 + it.b] = true
     elseif it.kind == 'del' and M.removed() then
@@ -601,7 +621,7 @@ function M.draw(out, x, m, ctx)
       next = function(to)
         at = at + 1
         local shows = M.kinds(list[at], x)
-        local rows = folder_file(C, list[at], shows)
+        local rows = folder_file(C, m, list[at], shows)
         if #rows == 0 then
           without, said = without + 1, outline.kinds_said(assert(shows))
         else
@@ -647,9 +667,15 @@ function M.draw(out, x, m, ctx)
   if not name then
     local start_idx = #out + 1
     local shows = M.kinds(path, x)
-    if not shows then
+    -- a review writes on the rows, so those it is on are its own
+    if not doc then
+      vim.list_extend(out, rows_of(C, m, path, shows))
+    elseif shows then
+      kind_rows(out, C, path, shows)
+    else
       file_rows(out, C, path)
-    elseif not kind_rows(out, C, path, shows) then
+    end
+    if shows and #out < start_idx then
       out[#out + 1] = row():add((' no %s %s this file'):format(outline.kinds_said(shows), M.whole() and 'at the top of' or 'changed in'), 'SeamLabel')
     end
     words(start_idx, nil)

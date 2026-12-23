@@ -468,6 +468,21 @@ function M.tidy(text, spans)
   return lit * 3 <= #text:gsub('%s', '') * 2 and out or {}
 end
 
+local parts = setmetatable({}, { __mode = 'k' })
+
+--- Lines `d.s` to `d.e` of `lines`, none without `d`; the same table each time while `lines` is, so
+--- a declaration's diff is known again as a file's is (M.items). For reading only.
+---@param lines string[]
+---@param d { s: integer, e: integer }|nil
+---@return string[]
+function M.part(lines, d)
+  local of = parts[lines] or {}
+  parts[lines] = of
+  local k = d and d.s .. ':' .. d.e or ''
+  of[k] = of[k] or d and vim.list_slice(lines, d.s, d.e) or {}
+  return of[k]
+end
+
 -- What two versions came to, `a` -> `b` -> how it was laid out -> items and hunks, by the tables that
 -- hold their lines: a file read again has another table, so nothing here can be of a text there was,
 -- and what is of a table goes when it does.
