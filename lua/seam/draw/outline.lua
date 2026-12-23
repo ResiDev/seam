@@ -320,10 +320,6 @@ function M.rows(buf, m, o, rows)
     -- in the reading list a file's folder, its nearest end
     if listed and x.depth == 0 then
       file = x.path:match '^(.*)/[^/]*$'
-      local most = math.max(12, room - api.nvim_strwidth(M.name(m, x)) - 4)
-      if file and api.nvim_strwidth(file) > most then
-        file = '…' .. vim.fn.strcharpart(file, vim.fn.strchars(file) - most + 1)
-      end
     end
     if file then
       local left = room - api.nvim_strwidth(M.name(m, x))
@@ -372,8 +368,10 @@ function M.rows(buf, m, o, rows)
         r:add(trunc(x.path:match '[^/]+$', room), 'SeamName')
       end
     end
-    if file and stop - r.w > 3 then
-      r:add('  '):add(trunc(file, stop - r.w - 2), 'SeamDim')
+    local left = stop - r.w - 2
+    if file and left > 1 then
+      local over = listed and x.depth == 0 and api.nvim_strwidth(file) - left or 0
+      r:add('  '):add(over > 0 and '…' .. vim.fn.strcharpart(file, over + 1) or trunc(file, left), 'SeamDim')
     end
     local gend = r.b
     if stat then
