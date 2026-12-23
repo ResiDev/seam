@@ -718,7 +718,7 @@ function M.all_keys()
         { '<Tab>', 'the next tab: Code, Types, Map' },
         {
           'D',
-          'the diff: only what changed; the whole file with that lit; or off. What is new is on green, what is gone with nothing in its place on red; for the session',
+          'the diff: only what changed; the whole file with that lit; or off. What is new is on green, and −4 is how many old lines went there; for the session',
         },
         { 'o <S-Tab>', 'the same view another way: with the diff on, the old lines too; the Map by folder, type or library' },
         { '<M-j> <M-k>', 'scroll it half a screen' },

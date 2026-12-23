@@ -551,11 +551,10 @@ seam in its worktree, and pick its start with `f`. Then:
   with that lit, off again. There is one diff, the new code on green
   (2026-12-22: old code between the lines stops the reading, and most reading
   is of what is there now), and `D` says only how much of the file it is drawn
-  on. At a line's end is how many old lines it replaced, `−4`; where nothing
-  was put in their place, the removed lines themselves are there on red, there
-  being no green to say that something changed: all of a block of
-  up to eight, else as far as its third line that is not blank and `⋯ 19 more
-  removed`. The words that changed on a line are lit as they are beside the
+  on. At a line's end is how many old lines went there, `−4`, whether
+  something is in their place or not. For a day those with nothing in their
+  place were drawn, on red, there being no green to say that something changed;
+  the red stopped the reading all the same (2026-12-23). The words that changed on a line are lit as they are beside the
   removed ones, and a file all new is on no green; something new in a file
   that was there is on green, however much of it is shown. It holds for the whole
   session, for both sides at once: the code screen's left, its code and its

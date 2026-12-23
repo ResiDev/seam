@@ -1,10 +1,10 @@
 -- The diff, on D for the session: the Code view of a function's or a
 -- type's lines alone, a file whole, a folder's changed files one after
 -- another, as the range changed them: added lines on green, the words
--- that changed on a line lit stronger, and where lines were replaced how many, at a line's end, so
--- the code reads as it is; lines removed with nothing in their place are there, on red. `D` says how
--- much of the code that is drawn on: only the changes, the unchanged runs folded three lines from
--- each, or all of it. The old lines too, unnumbered on red where they were, are on `o`.
+-- that changed on a line lit stronger, and where lines were removed how many, at a line's end, so
+-- the code reads as it is. `D` says how much of the code that is drawn on: only the changes, the
+-- unchanged runs folded three lines from each, or all of it. The old lines, unnumbered on red where
+-- they were, are on `o` alone, whether something is in their place or not.
 -- A line that only moved left or right is unchanged. For the Types view, a
 -- type's own lines and a function's line as it was.
 local changes = require 'seam.changes'
@@ -147,83 +147,27 @@ function M.says()
   return 'only the changes' .. old, 'whole file'
 end
 
--- a block removed with nothing in its place is drawn whole up to this many lines, else to the
--- third that is not blank
-local WHOLE, FIRST = 8, 3
-
---- How many of the removed lines `texts` are drawn when the diff shows the added lines: none where
---- lines were added in their place (`replaced`), or where they are only blanks and brackets; else
---- all of a short block and the first lines of a long one.
----@param texts string[]
----@param replaced boolean
----@return integer
-function M.alone(texts, replaced)
-  if replaced or not table.concat(texts):find '%w' then
-    return 0
-  end
-  if #texts <= WHOLE then
-    return #texts
-  end
-  local said = 0
-  for i, t in ipairs(texts) do
-    said = said + (t:find '%S' and 1 or 0)
-    if said == FIRST then
-      return i
-    end
-  end
-  return #texts
-end
-
---- `items` as the added lines show them. Removed lines with others in their place are left out and
---- counted on the line after them, `gone`, where ]c then stops, or past the last line on that one.
---- Those with nothing in their place stay (`M.alone`), a long block cut to a `cut` of `n` lines.
---- All removed, they are what there is.
+--- `items` as the added lines show them: the removed ones left out and counted on the line after
+--- them, `gone`, where ]c then stops, or past the last line on that one. All removed, they are what
+--- there is.
 ---@param items seam.DiffItem[]
----@param A string[] the lines the removed ones are of
----@param a0 integer what their numbers are counted from
 ---@return table[]
-function M.added(items, A, a0)
-  local out, i, live, gone = {}, 1, false, 0
-  while i <= #items do
-    local x = items[i]
-    if x.kind ~= 'del' then
-      out[#out + 1] = gone > 0 and vim.tbl_extend('force', x, { gone = gone, start = true }) or x
-      gone, live, i = 0, true, i + 1
+function M.added(items)
+  local out, gone = {}, 0
+  for _, x in ipairs(items) do
+    if x.kind == 'del' then
+      gone = gone + 1
     else
-      local j, texts = i, {}
-      while items[j] and items[j].kind == 'del' do
-        texts[#texts + 1] = A[a0 + items[j].a] or ''
-        j = j + 1
-      end
-      local replaced = (items[j] or {}).kind == 'add' or (items[i - 1] or {}).kind == 'add'
-      local n = M.alone(texts, replaced)
-      vim.list_extend(out, items, i, i + n - 1)
-      if n == 0 then
-        gone = #texts
-      elseif n < #texts then
-        out[#out + 1] = { kind = 'cut', n = #texts - n, b = x.b }
-      end
-      i = j
+      out[#out + 1] = gone > 0 and vim.tbl_extend('force', x, { gone = gone, start = true }) or x
+      gone = 0
     end
   end
-  if not live then
+  if #out == 0 then
     return items
   elseif gone > 0 then
     out[#out] = vim.tbl_extend('force', out[#out], { gone = (out[#out].gone or 0) + gone, start = true })
   end
   return out
-end
-
---- The row after the first lines of a long block removed: how many more there were.
----@param n integer
----@param indent integer
----@param at table where gf goes
----@return table
-function M.cut_row(n, indent, at)
-  local r = row { at = at, removed = true }
-  r:add(string.rep(' ', indent)):add('⋯ ' .. n .. ' more removed', 'SeamDiffDeleteFg')
-  r.bg = 'SeamDiffDelete'
-  return r
 end
 
 --- `−12` at the end of row `r`: so many lines were removed there.
@@ -353,7 +297,7 @@ function M.lines(out, items, ka, kb, path, a0, b0)
   local A = changes.lines(ka)
   local last = 1
   if not M.removed() then
-    items = M.added(items, A, a0)
+    items = M.added(items)
   end
   for _, it in ipairs(items) do
     last = math.max(last, b0 + (it.b or 0))
@@ -367,8 +311,6 @@ function M.lines(out, items, ka, kb, path, a0, b0)
   for _, it in ipairs(items) do
     if it.kind == 'fold' then
       out[#out + 1] = row():add(string.rep(' ', gw - 1) .. '  ⋯ ' .. (it.said or plural(it.n, 'line') .. ' unchanged'), 'SeamLabel')
-    elseif it.kind == 'cut' then
-      out[#out + 1] = M.cut_row(it.n, gw + 3, { path = path, line = math.max(1, b0 + it.b - 1) })
     elseif it.kind == 'del' then
       out[#out + 1] = M.del_row(A[a0 + it.a] or '', it.spans, gw + 3, { path = path, line = math.max(1, b0 + it.b - 1) }, it.start)
     else
@@ -441,7 +383,11 @@ local function folder_file(C, p)
     out = {
       row({ at = { path = p, line = 1 } }):add(' ' .. p, 'SeamBold'):add(s == 'new' and '   new file' or s == 'gone' and '   file gone' or '', 'SeamLabel'),
     }
-    file_rows(out, C, p)
+    if s == 'gone' and not M.removed() then
+      M.add_gone(out[1], (select(2, changes.stat(C, p))) or C.others[p].del)
+    else
+      file_rows(out, C, p)
+    end
     C.rows[key] = out
   end
   return out

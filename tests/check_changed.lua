@@ -282,9 +282,14 @@ return function(t)
     elseif shown 'the second' then
       fail 'the second D folds unchanged lines'
     end
+    api.nvim_win_call(st.owin.pane, function()
+      vim.fn.winrestview { lnum = 1, topline = 1 }
+    end)
     key 'o'
     if not st.removed then
       fail 'o with the diff on did not show the old lines'
+    elseif vim.fn.line('w0', st.owin.pane) ~= 1 then
+      fail 'o scrolled the first row out of the pane'
     end
     local pane = api.nvim_buf_get_lines(st.obuf.pane, 0, -1, false)
     local del, add

@@ -157,29 +157,19 @@ function M.inline(out, first, d, path, s, e, own)
   end
   local gw = math.max(3, #tostring(e))
   local all = changed.removed()
-  -- the lines removed before line `l` drawn, all of them or what the added lines show of them;
-  -- how many are left to count at a line's end, and whether any was drawn
+  -- the lines removed before line `l`, drawn or left to count at a line's end: how many are left,
+  -- and whether any was drawn
   local function dels(l, edge)
     local xs = vim.tbl_filter(function(x)
       return not edge or (own ~= nil and x.a >= own.s and x.a <= own.e)
     end, d.del[l] or {})
-    local n = #xs
     if not all then
-      n = changed.alone(
-        vim.tbl_map(function(x)
-          return x.text
-        end, xs),
-        (d.add[l] or d.add[l - 1]) ~= nil
-      )
+      return #xs, false
     end
-    local at = { path = path, line = math.max(1, l - 1) }
-    for i = 1, n do
-      out[#out + 1] = changed.del_row(xs[i].text, xs[i].spans, gw + 3, at, xs[i].start or i == 1)
+    for i, x in ipairs(xs) do
+      out[#out + 1] = changed.del_row(x.text, x.spans, gw + 3, { path = path, line = math.max(1, l - 1) }, x.start or i == 1)
     end
-    if n > 0 and n < #xs then
-      out[#out + 1] = changed.cut_row(#xs - n, gw + 3, at)
-    end
-    return n == 0 and #xs or 0, n > 0
+    return 0, #xs > 0
   end
   local all_new = changed.file_new(path)
   for _, r in ipairs(rows) do

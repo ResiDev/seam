@@ -192,7 +192,7 @@ end
 -- The line of code the pane is read at, to be found again when `D` draws it another way: the
 -- first change in the window, else its first line, and how far down the window that is. Nil at
 -- the top of code with no diff on it: the diff then opens on its first change.
----@return { path: string|nil, line: integer, down: integer }|nil `path` where the rows say it
+---@return { path: string|nil, line: integer, down: integer, top: boolean }|nil `path` where the rows say it, `top` with the first row in the window
 local function reading_at()
   local w = M.wins()
   if not w or held.shown(w.pane) then
@@ -206,7 +206,7 @@ local function reading_at()
   for i = top, bottom do
     local m = draw.meta(st.obuf.pane, i)
     if m.lnum or m.removed then
-      local here = { path = m.at and m.at.path, line = m.lnum or m.at.line, down = i - top }
+      local here = { path = m.at and m.at.path, line = m.lnum or m.at.line, down = i - top, top = top == 1 }
       if m.change then
         return here
       end
@@ -216,7 +216,9 @@ local function reading_at()
   return first
 end
 
--- the pane on that line again, or on the nearest after it that is drawn, as far down the window
+-- The pane on that line again, or on the nearest after it that is drawn, as far down the window.
+-- From the top it stays at the top while the line is in the window: old lines drawn above the line
+-- would else push the first rows out, and a file's name is one of them.
 local function read_at(at)
   local w = M.wins()
   if not at or not w or held.shown(w.pane) then
@@ -227,7 +229,8 @@ local function read_at(at)
     local other = m.at and at.path and m.at.path ~= at.path
     if m.lnum and not other and m.lnum >= at.line then
       api.nvim_win_call(w.pane, function()
-        local first = math.max(1, i - at.down)
+        local stays = at.top and i <= api.nvim_win_get_height(w.pane)
+        local first = stays and 1 or math.max(1, i - at.down)
         vim.fn.winrestview { lnum = i, col = 0, topline = first, topfill = require('seam.code').fill(0, first) }
       end)
       return

@@ -371,27 +371,13 @@ end
 local function it(kind, start)
   return { kind = kind, start = start, a = kind == 'del' and 1 or nil, b = 1 }
 end
-local function added(items, text)
-  return cv.added(items, { text or 'gone();' }, 0)
-end
-local function many(n)
-  local t = { it 'same', it('del', true) }
-  for _ = 2, n do
-    t[#t + 1] = it 'del'
-  end
-  t[#t + 1] = it 'same'
-  return t
-end
+local added = cv.added
 eq(
-  kinds(added { it 'same', it('del', true), it 'del', it 'add', it 'same', it('del', true) }),
-  { 'same', 'add-2 start', 'same', 'del start' },
-  'removed lines with others in their place counted on the line after, those with none drawn'
+  kinds(added { it 'same', it('del', true), it 'del', it 'add', it 'same', it('del', true), it 'same' }),
+  { 'same', 'add-2 start', 'same', 'same-1 start' },
+  'removed lines counted on the line after, with others in their place or not'
 )
-eq(kinds(added(many(2), '}')), { 'same', 'same-2 start' }, 'but only brackets counted')
-eq(kinds(added({ it 'same', it('del', true) }, '')), { 'same-1 start' }, 'at the end, on the last line')
-eq(#added(many(8)), 10, 'a short block removed is all there')
-eq(kinds(added(many(9))), { 'same', 'del start', 'del', 'del', 'cut', 'same' }, 'a long one its first lines')
-eq(added(many(9))[5].n, 6, 'and how many more')
+eq(kinds(added { it 'same', it('del', true) }), { 'same-1 start' }, 'at the end, on the last line')
 eq(kinds(added { it('add', true), it 'add' }), { 'add start', 'add' }, 'only added lines: as they were')
 eq(kinds(added { it('del', true), it 'del' }), { 'del start', 'del' }, 'all of it removed: the lines there are')
 st.diff, st.changes = nil, nil
