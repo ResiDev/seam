@@ -215,7 +215,7 @@ function M.lines(out, m, path, s, e, nodes, diffed, only)
     -- a function's own lines at the range's start, removed before its first line or after its last
     local C = require('seam.changes').get()
     local d = #nodes == 1 and s > 1 and C and require('seam.changes').decl(C, path, nodes[1].name)
-    cd.inline(out, first, inline, path, s, e, d and d.from)
+    cd.inline(out, first, inline, path, s, e, d and d.from or nil)
   end
 end
 

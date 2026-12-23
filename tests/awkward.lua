@@ -65,6 +65,13 @@ check('a submodule ticked off in the changes', function()
   press('x', 'gc')
 end)
 
+check('a declaration on line 1, the line after it changed, with the diff on', function()
+  press 'D'
+  on 'noeol.ts'
+  has(press('l', 'j'), '1  export const noeol = 1;', 'its line')
+  press 'D'
+end)
+
 c:close()
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))
