@@ -1241,19 +1241,6 @@ function M.init()
   })
   -- nothing to do in the code's head: the cursor goes back to the code
   api.nvim_create_autocmd('WinEnter', { group = s.aug, buffer = st.cbuf.chead, nested = true, callback = M.to_code })
-  -- nor in the pane while it is hidden, which 'winwidth' would make wider, over the code
-  for _, b in ipairs { st.obuf.phead, st.obuf.pane } do
-    api.nvim_create_autocmd('WinEnter', {
-      group = s.aug,
-      buffer = b,
-      nested = true,
-      callback = function()
-        if st.screen == 'code' and st.pane_off then
-          M.to_code()
-        end
-      end,
-    })
-  end
 end
 
 return M

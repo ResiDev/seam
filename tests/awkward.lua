@@ -250,6 +250,12 @@ check('into the pane while it is hidden', function()
   local was = table.concat(c:screen(), '\n')
   local is = press '<C-w>l'
   expect(was == is, 'the code has the screen still', is)
+  -- and with seam closed and opened since
+  press('K', 'q', ':Seam<CR>')
+  on 'store.ts'
+  was = press 'J'
+  is = press '<C-w>l'
+  expect(was == is, 'and has it still, opened again', is)
   press('gp', 'K')
 end)
 

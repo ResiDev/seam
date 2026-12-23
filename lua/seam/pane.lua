@@ -871,7 +871,12 @@ function M.autocmds(aug)
     api.nvim_create_autocmd('WinEnter', {
       group = aug,
       buffer = b,
+      nested = true,
       callback = function()
+        -- hidden by `gp`: nothing to do in it, and 'winwidth' would make it wider, over the code
+        if st.screen == 'code' and st.pane_off then
+          return require('seam.screen_code').to_code()
+        end
         M.flush()
         -- nothing to do in the head over a buffer held: <C-w>l goes on into it
         local w = M.wins()
