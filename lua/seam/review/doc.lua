@@ -670,6 +670,16 @@ function M.save(doc)
     end, sec.groups or {})
     return s
   end, doc.sections or {})
+  -- someone else wrote it and seam could not read that (M.sync): theirs is not written over
+  if stamp(doc._path) and stamp(doc._path) ~= doc._stamp then
+    local aside = doc._path .. '.unread'
+    if vim.uv.fs_rename(doc._path, aside) then
+      vim.notify(
+        ('seam: what was written to %s is not JSON seam can read, it is kept in %s'):format(M.basename(doc._path), M.basename(aside)),
+        vim.log.levels.WARN
+      )
+    end
+  end
   local encoded = vim.json.encode(copy)
   local ok = pcall(vim.fn.writefile, { encoded }, doc._path)
   doc._stamp = stamp(doc._path)
