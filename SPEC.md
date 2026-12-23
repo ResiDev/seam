@@ -1608,6 +1608,7 @@ tests/
   typesview.lua     a function's line, the names that are types, the types opened in place laid out
   changes.lua       what changed: declarations compared, signature and body, files new and gone, uses at from, the hunks, the words, the layout folded
   tested.lua        what tests what, on a small repo written here and indexed: straight, by helpers, through others, through an object of modules; the tests changed; the list's column; the view
+  work.lua          how much is done for a key on a range of many files, counted: the diffs, rows and marks made, on a repo written here
   reading.lua       the reading list on a small repo written here: its parts, its order, its rows, the ticks across sessions and once a file changes
   map.lua           the Map's layouts on graphs written by hand: the facts, both ways, the flow, which groups close to fit
   uses.lua          the uses of a function, a value and a type as a walk's stops, on a model written by hand: their order, tests last, what the filter hides, the head
