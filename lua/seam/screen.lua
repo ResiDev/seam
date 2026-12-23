@@ -33,7 +33,8 @@ local function winopts(win, cursorline)
   wo.statuscolumn = ''
   wo.colorcolumn = ''
   wo.sidescrolloff = 0
-  wo.fillchars = 'eob: ,vert:│,horiz: ,horizup:│,horizdown:│,vertleft:│,vertright:│,verthoriz:│'
+  -- a last line that does not fit is drawn as far as it goes, without Vim's @@@
+  wo.fillchars = 'eob: ,lastline: ,vert:│,horiz: ,horizup:│,horizdown:│,vertleft:│,vertright:│,verthoriz:│'
   wo.winhighlight = 'WinSeparator:SeamSep'
   wo.statusline = "%!v:lua.require'seam.screen'.status()"
 end

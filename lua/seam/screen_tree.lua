@@ -715,7 +715,7 @@ function M.all_keys()
     {
       'The pane',
       {
-        { '<Tab>', 'the next tab: Code, Types, Map' },
+        { '<Tab>', 'the next tab: Code, Outline, Types, Map, Tests, those the row has' },
         {
           'D',
           'the diff: only what changed; the whole file with that lit; or off. What is new is on green, and −4 is how many old lines went there; for the session',
@@ -730,10 +730,10 @@ function M.all_keys()
         { 's', 'order: by folder, or every name most used, or built from most, first; with gc, by folder or the most changed first' },
         { '#', 'used by and built from on the tree, or off' },
         { 'C', 'with a review chosen: each row its Changes cover ends with the sections that do, §1·3, or off' },
-        { 'f t v', 'what a file lists: its functions, types, values, each on or off' },
+        { 'f t v', 'what a file lists, here and in the pane: functions, types, constants, each on or off; with f alone the Outline is every signature' },
         { 'e', "a file's exports only, or all it declares" },
         { '/', 'search the names' },
-        { 'gc', 'the changes to read, their added lines in the pane: most changed and used first, only comments last; and back' },
+        { 'gc', 'the changes to read, only what changed of each in the pane; and back' },
         { 'x', 'the changed file is read, on to the next that is not; again, not read' },
         { ']c [c', 'the next and previous change' },
       },
@@ -767,7 +767,8 @@ function M.status()
   local m = index.model()
   local x, i = M.at()
   local px = subject()
-  local left = odraw.order_word(st.outline)
+  -- while the changes are read the head alone has the order: the keys need the room
+  local left = not st.outline.before and odraw.order_word(st.outline) or nil
   if not left or st.ptype then
     left = odraw.name(m, px)
     local v, d = views.shown(px, st.view)
@@ -819,12 +820,13 @@ function M.status()
   local seam = { 's', '/', 'F', 'q' }
   if st.outline.before then
     -- reading the changes: what they need, the folding they share with every tree in ?
-    row = {
-      'x',
-      { 's', st.outline.flat and 'in folders' or 'most changed first' },
-      { 'F', 'since when' },
-      { 'gc', 'all files' },
-    }
+    row = { { 'F', 'since when' }, { 'gc', 'all files' } }
+    if x then
+      table.insert(row, 1, { 's', st.outline.flat and 'in folders' or 'most changed first' })
+    end
+    if reading.path_of(x) then
+      table.insert(row, 1, 'x')
+    end
     seam = { 'q' }
   elseif changes.any() then
     -- the change keys take the room of h, still in ?
@@ -836,7 +838,7 @@ function M.status()
     )
     seam = { 's', 'F', 'q' }
   end
-  if st.diff then
+  if st.diff and (x or not st.outline.before) then
     -- what the diff shows is chosen while it is read: first, where a narrow window keeps them
     row = vim.list_extend(pane.diff_hints(), row)
   end

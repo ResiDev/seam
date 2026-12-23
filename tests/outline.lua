@@ -573,5 +573,16 @@ do
   vim.fn.delete(dir, 'rf')
 end
 
+-- a path in a head too narrow for it: its first folders go, never its file or its line
+do
+  local draw = require 'seam.draw'
+  local function path(room)
+    local r = draw.row()
+    draw.path(r, 'pa/src/deep/main.ts', 12, room)
+    return r:text()
+  end
+  eq({ path(20), path(16), path(5) }, { '…/deep/main.ts:12', '…/main.ts:12', '…/main.ts:12' }, 'a path in the room there is')
+end
+
 io.stdout:write(('outline: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

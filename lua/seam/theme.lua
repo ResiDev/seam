@@ -18,8 +18,10 @@ function M.setup()
   s('SeamText', { fg = '#a9b1d6' })
   s('SeamPunct', { fg = '#89ddff' })
   s('SeamPath', { fg = '#737aa2' })
-  s('SeamLabel', { fg = '#565f89' })
-  s('SeamDim', { fg = '#414868' })
+  -- three steps quieter than the text, 4.1, 3.7 and 2.8 to 1 on the night ground; these are read as
+  -- words too, a folder or a count, so the last is no darker than a comment in the code
+  s('SeamLabel', { fg = '#69729f' })
+  s('SeamDim', { fg = '#565f89' })
   s('SeamLit', { bg = '#2b3a63' })
   -- a goal lit on the tree: its rows lit, the others dim, its number in the bar
   s('SeamGoalLit', { bg = '#25315a' })
@@ -99,7 +101,7 @@ function M.setup()
   s('SeamShowF', { fg = fn, bold = true })
   s('SeamShowT', { fg = ty, bold = true })
   s('SeamShowV', { fg = api.nvim_get_hl(0, { name = '@variable', link = false }).fg, bold = true })
-  s('SeamMapLine', { link = 'SeamLabel' })
+  s('SeamMapLine', { fg = '#565f89' })
   s('SeamMapBox', { link = 'SeamSep' })
   for i, h in ipairs(HUES) do
     s('SeamHue' .. i, { fg = h, bold = true })

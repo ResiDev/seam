@@ -210,7 +210,7 @@ local function heads(m, e)
     local w = st.cwin and st.cwin.head and api.nvim_win_is_valid(st.cwin.head) and api.nvim_win_get_width(st.cwin.head) or vim.o.columns
     walk.head(h, on, w)
   else
-    active.head_badge(h)
+    active.head_badge(odraw.range(h))
   end
   draw.put(st.obuf.head, { h })
   local c = row():add ' '

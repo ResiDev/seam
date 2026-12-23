@@ -1143,7 +1143,7 @@ are on the left and, on the right, only the keys that act there, each key
 lit and its word dim, in three groups always in the same order: the row │
 the pane │ seam. One word a key on every screen (`J` is always "code").
 Hints live only there, not in the pane heads, which list only the views and
-displays. A narrow window drops the seam group first. `?` opens a float of
+displays. A narrow window drops keys from the end, the seam group first. `?` opens a float of
 every key on the screen, grouped as KEYS.md is. To be corrected once built,
 not by more mocks.
 

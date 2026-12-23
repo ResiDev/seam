@@ -263,6 +263,13 @@ eq(vim.list_slice(folder, #folder - 5), {
   ' 1 file gone  old.ts',
 }, 'a new file said once, a file gone by name')
 
+-- on the code screen the kinds are chosen on the tree: said where one is left out
+st.screen, st.outline.shows = 'code', { f = true, t = true }
+eq(drawn(menu)[1], ' only functions or types, as chosen on the tree   only what changed, D for all', 'a kind left out')
+st.outline.shows = shows
+eq(drawn(menu)[1], ' only what changed, D for all', 'every kind there')
+st.screen = nil
+
 -- all of the file, what changed lit
 local function green(x, text)
   local _, rs = drawn(x)

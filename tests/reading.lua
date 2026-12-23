@@ -299,6 +299,38 @@ eq(
   'two at once: neither loses what the other ticked'
 )
 
+-- one after another, a long folder after its file's name: its nearest end, cut once
+do
+  write('src/routes/chats/parts/reader/createPdfPlace.ts', 'export const place = 1;')
+  ask()
+  local o = require('seam.outline').new()
+  o.order, o.flat = 'read', true
+  local buf = vim.api.nvim_create_buf(false, true)
+  require('seam.draw.outline').rows(buf, m, o, reading.rows(m, o) or {})
+  local line = vim.iter(vim.api.nvim_buf_get_lines(buf, 0, -1, false)):find(function(l)
+    return l:find('createPdfPlace', 1, true)
+  end)
+  eq(line:match 'Place%.ts  (%S+)', '…chats/parts/reader', 'the folder it is in is read')
+end
+
+-- all of it committed: the list says where the changes are, and nothing over them
+do
+  git('add', '-A')
+  git('commit', '-q', '-m', 'b')
+  ask()
+  local o = require('seam.outline').new()
+  o.order = 'read'
+  local buf = vim.api.nvim_create_buf(false, true)
+  local odraw = require 'seam.draw.outline'
+  odraw.rows(buf, m, o, reading.rows(m, o) or {})
+  eq(
+    vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+    { '  nothing changed from HEAD to the working tree', '', '  F f picks a branch or a commit to start from' },
+    'nothing to read'
+  )
+  eq(odraw.titles(o):find 'read' or odraw.titles(o):find 'tests', nil, 'no titles over it')
+end
+
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')
 io.stdout:write(('reading: %d checks, %d failures\n'):format(checks, #failures))

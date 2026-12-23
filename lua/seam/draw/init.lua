@@ -128,9 +128,8 @@ local function set(buf, from, rows)
         if v[5] then
           opts.priority = v[5]
         end
-        if v[6] then
-          opts.hl_mode = v[6]
-        end
+        -- a type after a name in the code is on the ground of its line, a diff's green too
+        opts.hl_mode = v[6] or opts.virt_text_pos == 'inline' and 'combine' or nil
         api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], opts)
       end
     end
@@ -252,13 +251,16 @@ function M.at(buf, lnum, col)
 end
 
 --- Light the line the cursor is on in `win`, every row it wraps to.
---- 'cursorline' leaves the indent of a wrapped row dark.
+--- 'cursorline' leaves the indent of a wrapped row dark. `hl_eol` past its text too: the ground of a
+--- diff's line, drawn to the edge the same way, would else be over it there.
 ---@param win integer
 function M.cursor_line(win)
   local buf = api.nvim_win_get_buf(win)
   api.nvim_buf_clear_namespace(buf, ns_cursor, 0, -1)
   local r = api.nvim_win_get_cursor(win)[1] - 1
   api.nvim_buf_set_extmark(buf, ns_cursor, r, 0, { line_hl_group = 'CursorLine', priority = 95 })
+  -- apart from the one before, whose highlight would be on every line it reaches, the next one too
+  api.nvim_buf_set_extmark(buf, ns_cursor, r, 0, { end_row = r + 1, hl_group = 'CursorLine', hl_eol = true, strict = false, priority = 95 })
 end
 
 --- The line lit by cursor_line in `buf` no longer lit.
@@ -273,15 +275,25 @@ end
 ---@param r table
 ---@param path string
 ---@param line? integer
-function M.path(r, path, line)
+---@param room? integer the columns it has: past them its first folders are `…`, the file and its line kept
+function M.path(r, path, line, room)
+  local tail = line and (':' .. line) or ''
+  if room and api.nvim_strwidth(path .. tail) > room then
+    local short = path
+    while short:find('/.', 1) and api.nvim_strwidth('…/' .. short .. tail) > room do
+      short = short:gsub('^[^/]*/', '', 1)
+    end
+    r:add('…/' .. short .. tail, 'SeamPath')
+    return
+  end
   local pkg = index.pkg_of(index.model(), path)
   if pkg ~= '.' then
     local prefix = pkg:match '^(.*/)' or ''
     r:add(prefix, 'SeamPath')
     r:add(pkg:match '[^/]+$', theme.hue(pkg).name)
-    r:add(path:sub(#pkg + 1) .. (line and (':' .. line) or ''), 'SeamPath')
+    r:add(path:sub(#pkg + 1) .. tail, 'SeamPath')
   else
-    r:add(path .. (line and (':' .. line) or ''), 'SeamPath')
+    r:add(path .. tail, 'SeamPath')
   end
 end
 
