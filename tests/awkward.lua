@@ -265,6 +265,28 @@ check('a file removed while seam is open', function()
   press 'R'
 end)
 
+check('seam opened again, a changed file removed since', function()
+  local file = dir .. '/src/store.ts'
+  local was = table.concat(vim.fn.readfile(file), '\n')
+  -- on the folder's code
+  press 'gg'
+  for _ = 1, 4 do
+    if c:lua "return require('seam.state').view.at" ~= 'Code' then
+      press '<Tab>'
+    end
+  end
+  press('R', 'v', 'q')
+  os.remove(file)
+  -- drawn before git has said what changed since
+  for _, key in ipairs { ':Seam<CR>', 'gg', 't', '<M-j>' } do
+    c:type(key)
+  end
+  has(press '<M-k>', 'src/crlf.ts', 'the others are there')
+  press('t', 'v')
+  repo.write(dir, 'src/store.ts', { was })
+  press 'R'
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')
