@@ -3,6 +3,7 @@
 -- its parameters; and the code's types display as data, the function's line,
 -- each value it makes with its type in the order made, each function inside
 -- under its own line. A file's: its declarations' lines.
+local code = require 'seam.code'
 local names = require 'seam.names'
 local scope = require 'seam.scope'
 local written = require 'seam.written'
@@ -13,6 +14,23 @@ local text, field = scope.text, scope.field
 
 local function fn_value(v)
   return v and FN[v:type()]
+end
+
+-- what a type can stand after, by language: a query, as walking the nodes of some thousand lines in
+-- Lua takes a tenth of a second
+local queries = {}
+local function spots(lang)
+  if not queries[lang] then
+    local parts = {}
+    for t in vim.spairs(FN) do
+      -- one language's grammar has not every one of them
+      if t ~= 'method_definition' and pcall(vim.treesitter.query.parse, lang, ('(%s) @f'):format(t)) then
+        parts[#parts + 1] = ('(%s) @f'):format(t)
+      end
+    end
+    queries[lang] = vim.treesitter.query.parse(lang, '(variable_declarator) @v\n' .. table.concat(parts, '\n'))
+  end
+  return queries[lang]
 end
 
 ---@class seam.Hint
@@ -27,48 +45,52 @@ end
 ---@param path string
 ---@param s integer
 ---@param e integer
----@return seam.Hint[]
+---@return seam.Hint[] for reading only
 function M.hints(m, path, s, e)
-  local root = names.tree(path)
+  local root, src = names.tree(path)
   if not root then
     return {}
+  end
+  -- a file's, whole, are kept with what was read of it: gone once it is read again, and made
+  -- again for another index or once its types have landed
+  local P = code.file(path)
+  local kept = P.hints
+  if kept and s == 1 and e == #P.lines and kept.m == m and kept.sigs == rawget(m, 'sigs') then
+    return kept
   end
   local out = {}
   local function add(n, t)
     local l, c = n:end_()
-    out[#out + 1] = { line = l + 1, col = c, text = ': ' .. t }
+    if l + 1 >= s and l + 1 <= e then
+      out[#out + 1] = { line = l + 1, col = c, text = ': ' .. t }
+    end
   end
-  local function walk(n)
-    for c in n:iter_children() do
-      local cs, _, ce = c:range()
-      if ce + 1 >= s and cs + 1 <= e then
-        local t = c:type()
-        if t == 'variable_declarator' then
-          local nm, v = field(c, 'name'), field(c, 'value')
-          if nm and nm:type() == 'identifier' and v and not field(c, 'type') and not fn_value(v) then
-            local ty = names.type_of(m, path, v)
-            if ty and not ty.written and ty.text then
-              add(nm, ty.text)
-            end
-          end
-        elseif FN[t] and t ~= 'method_definition' and not field(c, 'return_type') then
-          local ps = field(c, 'parameters')
-          local r = ps and names.fn_ret(m, path, c)
-          if r then
-            add(ps, r)
-          end
+  local q = spots(P.lang)
+  for id, c in q:iter_captures(root, src, s - 1, e) do
+    if q.captures[id] == 'v' then
+      local nm, v = field(c, 'name'), field(c, 'value')
+      if nm and nm:type() == 'identifier' and v and not field(c, 'type') and not fn_value(v) then
+        local ty = names.type_of(m, path, v)
+        if ty and not ty.written and ty.text then
+          add(nm, ty.text)
         end
-        walk(c)
+      end
+    elseif not field(c, 'return_type') then
+      local ps = field(c, 'parameters')
+      local r = ps and names.fn_ret(m, path, c)
+      if r then
+        add(ps, r)
       end
     end
   end
-  walk(root)
   table.sort(out, function(a, b)
     return a.line < b.line or (a.line == b.line and a.col < b.col)
   end)
-  return vim.tbl_filter(function(h)
-    return h.line >= s and h.line <= e
-  end, out)
+  if s == 1 and e == #P.lines then
+    out.m, out.sigs = m, rawget(m, 'sigs')
+    P.hints = out
+  end
+  return out
 end
 
 ---@class seam.TRow
@@ -140,7 +162,7 @@ end
 -- the function node declared on `line`
 local function fn_at(path, line)
   local root, src = names.tree(path)
-  local l = require('seam.code').file(path).lines[line]
+  local l = code.file(path).lines[line]
   if not (root and l) then
     return nil
   end
