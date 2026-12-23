@@ -206,6 +206,19 @@ check('the row under the last thread', function()
   press('gr', 'x')
 end)
 
+check('a thread in a file with a long name', function()
+  local file = dir .. '/.reviews/kept.json'
+  local kept = table.concat(vim.fn.readfile(file), '\n')
+  local r = vim.json.decode(kept)
+  local wide = 'src/とても長い名前のファイル、まだまだ続くよ、どこまでも.ts'
+  table.insert(r.threads, { id = 9, file = wide, lines = { 3, 3 }, label = 'question', messages = { { author = 'agent', text = 'This?' } } })
+  repo.write(dir, '.reviews/kept.json', { vim.json.encode(r) })
+  press('gr', '<CR>')
+  has(press '3', '…:3 · 1 msg', 'its name is cut and not what is after it')
+  repo.write(dir, '.reviews/kept.json', { kept })
+  press('gr', 'x')
+end)
+
 check('the last thread of the filter answered while it is read', function()
   press('gr', '<CR>', '3', 'f', '<C-w>l', 'G', 'zt')
   local file = dir .. '/.reviews/kept.json'
