@@ -99,8 +99,30 @@ function M.scratch(name)
   return b
 end
 
--- `rows` as the lines of `buf` from 0-based line `from` to its end, with
--- their marks and metas; the rows of copied code, by 0-based row
+-- the marks of row `r` that only colour it, on 0-based row `row0` of `buf`
+local function colour(buf, row0, r)
+  for _, h in ipairs(r.h) do
+    local e = math.min(h[2], r.b)
+    if e > h[1] then
+      api.nvim_buf_set_extmark(buf, M.ns, row0, h[1], { end_col = e, hl_group = h[3], priority = h[4] or 150 })
+    end
+  end
+  if r.line_hl then
+    api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { line_hl_group = r.line_hl, priority = 90 })
+  end
+  -- a background to the window's edge that marks on the row draw over, as a diff's lines want
+  if r.bg then
+    api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { end_row = row0 + 1, end_col = 0, hl_group = r.bg, hl_eol = true, priority = 90 })
+  end
+end
+
+-- The first rows are coloured as they are put, the others as they come into view (code.paint_win):
+-- a file of thousands of lines has tens of thousands of marks, and is put again on each key.
+local AT_ONCE = 200
+
+-- `rows` as the lines of `buf` from 0-based line `from` to its end, with their metas and the marks
+-- that say where the lines are on the screen; the rows of copied code, and those not coloured yet,
+-- by 0-based row
 local function set(buf, from, rows)
   local lines = {}
   for i, r in ipairs(rows) do
@@ -112,15 +134,14 @@ local function set(buf, from, rows)
   for _, ns in ipairs { M.ns, code.ns, ns_cursor } do
     api.nvim_buf_clear_namespace(buf, ns, from, -1)
   end
-  local codes = {}
+  local codes, bare = {}, {}
   for i, r in ipairs(rows) do
     local row0 = from + i - 1
     metas[buf][row0 + 1] = r.meta
-    for _, h in ipairs(r.h) do
-      local e = math.min(h[2], #lines[i])
-      if e > h[1] then
-        api.nvim_buf_set_extmark(buf, M.ns, row0, h[1], { end_col = e, hl_group = h[3], priority = h[4] or 150 })
-      end
+    if i <= AT_ONCE then
+      colour(buf, row0, r)
+    else
+      bare[row0] = r
     end
     for _, v in ipairs(r.virt or {}) do
       if v[1] <= #lines[i] then
@@ -142,18 +163,11 @@ local function set(buf, from, rows)
     if r.over then
       api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { virt_lines = { r.over }, virt_lines_above = true })
     end
-    if r.line_hl then
-      api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { line_hl_group = r.line_hl, priority = 90 })
-    end
-    -- a background to the window's edge that marks on the row draw over, as a diff's lines want
-    if r.bg then
-      api.nvim_buf_set_extmark(buf, M.ns, row0, 0, { end_row = row0 + 1, end_col = 0, hl_group = r.bg, hl_eol = true, priority = 90 })
-    end
     if r.code then
       codes[row0] = r.code
     end
   end
-  return codes
+  return codes, bare
 end
 
 --- Replace `buf`'s lines and marks with `rows`.
@@ -161,7 +175,8 @@ end
 ---@param rows table[]
 function M.put(buf, rows)
   metas[buf] = {}
-  code.track(buf, set(buf, 0, rows))
+  local codes, bare = set(buf, 0, rows)
+  code.track(buf, codes, bare, colour)
 end
 
 --- `rows` in `buf` from 0-based line `at` to its end, what is above it left
@@ -174,7 +189,8 @@ function M.append(buf, at, rows)
   for i = #m, at + 1, -1 do
     m[i] = nil
   end
-  code.track_more(buf, at, set(buf, at, rows))
+  local codes, bare = set(buf, at, rows)
+  code.track_more(buf, at, codes, bare)
 end
 
 --- The meta row `lnum` of `buf` was drawn with.

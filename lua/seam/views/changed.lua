@@ -264,7 +264,8 @@ end
 ---@param start integer
 ---@param spans integer[][]|nil
 function M.add_lit(r, start, spans)
-  r.h[#r.h + 1] = { 0, start, 'SeamDiffAddNr', 150 }
+  -- over the number's own colour: which of two marks as strong is seen, nothing promises
+  r.h[#r.h + 1] = { 0, start, 'SeamDiffAddNr', 160 }
   r.bg = 'SeamDiffAdd'
   code.comments_as(r, 'SeamDiffAddComment')
   lit(r, start, spans, 'SeamDiffAddText', r:text():sub(start + 1))

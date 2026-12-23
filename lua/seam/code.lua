@@ -15,7 +15,8 @@ end
 M.root = nil
 M.ns = api.nvim_create_namespace 'seam_code'
 local files = {}
--- buffer -> { rows = row0 -> code, painted = row0 -> true }, the rows of copied code
+-- buffer -> { rows = row0 -> code, painted = row0 -> true, bare = row0 -> draw row, colour }: the
+-- rows of copied code, those painted, and those whose own marks `colour` has yet to set
 local shown = {}
 
 function M.reset()
@@ -215,20 +216,24 @@ function M.add_name(r, path, lnum, name, hl, maxw)
   return r:add(name, hl, 90)
 end
 
---- The spans of copied code now in `buf`, by 0-based row, none painted yet.
+--- The spans of copied code now in `buf`, by 0-based row, none painted yet; `bare`, the draw rows
+--- that `colour` sets the marks of once they are in view.
 ---@param buf integer
 ---@param rows table<integer, table>
-function M.track(buf, rows)
-  shown[buf] = { rows = rows, painted = {} }
+---@param bare table<integer, table>
+---@param colour fun(buf: integer, row0: integer, r: table)
+function M.track(buf, rows, bare, colour)
+  shown[buf] = { rows = rows, painted = {}, bare = bare, colour = colour }
 end
 
 --- More of them, `rows` in place of what `buf` had from 0-based row `at` on.
 ---@param buf integer
 ---@param at integer
 ---@param rows table<integer, table>
-function M.track_more(buf, at, rows)
+---@param bare table<integer, table>
+function M.track_more(buf, at, rows, bare)
   local C = shown[buf]
-  for _, t in ipairs { C.rows, C.painted } do
+  for _, t in ipairs { C.rows, C.painted, C.bare } do
     for r in pairs(t) do
       if r >= at then
         t[r] = nil
@@ -237,6 +242,9 @@ function M.track_more(buf, at, rows)
   end
   for r, c in pairs(rows) do
     C.rows[r] = c
+  end
+  for r, x in pairs(bare) do
+    C.bare[r] = x
   end
 end
 
@@ -269,7 +277,7 @@ end
 -- the line first in each window when it was last painted
 local tops = {}
 
---- Paint the code rows in view in `win`, and a screen above and below.
+--- Colour the rows in view in `win`, copied code as its file is, and a screen above and below.
 ---@param win integer
 function M.paint_win(win)
   if not api.nvim_win_is_valid(win) then
@@ -277,7 +285,7 @@ function M.paint_win(win)
   end
   local buf = api.nvim_win_get_buf(win)
   local C = shown[buf]
-  if not C or next(C.rows) == nil then
+  if not C or (next(C.rows) == nil and next(C.bare) == nil) then
     return
   end
   local tb = api.nvim_win_call(win, function()
@@ -293,6 +301,12 @@ function M.paint_win(win)
   end
   tops[win] = top
   local h = api.nvim_win_get_height(win)
+  for r0 = math.max(top - 1 - h, 0), bot - 1 + h do
+    if C.bare[r0] then
+      C.colour(buf, r0, C.bare[r0])
+      C.bare[r0] = nil
+    end
+  end
   -- warm each file's range in one query run
   local ranges = {}
   for r0 = math.max(top - 1 - h, 0), bot - 1 + h do
