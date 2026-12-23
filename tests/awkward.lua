@@ -72,6 +72,17 @@ check('a declaration on line 1, the line after it changed, with the diff on', fu
   press 'D'
 end)
 
+check('a review not shaped as one', function()
+  repo.write(dir, '.reviews/odd.json', { '{ "title": "Odd", "sections": [ 1, {} ], "threads": [ {} ] }' })
+  repo.write(
+    dir,
+    '.reviews/nulls.json',
+    { '{ "title": "Nulls", "sections": [], "diff": null, "threads": [ { "id": 1, "file": null, "lines": null, "title": null, "messages": [] } ] }' }
+  )
+  press('j', 'k')
+  has(press 'gr', 'Nulls', 'the others are there to choose')
+end)
+
 c:close()
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))
