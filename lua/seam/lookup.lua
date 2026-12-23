@@ -327,6 +327,21 @@ local function open(c, path)
   return uri
 end
 
+-- `ask` now, or once the server has said hello
+local function when_ready(ask)
+  if S.ready then
+    ask()
+  else
+    S.queue[#S.queue + 1] = ask
+  end
+end
+
+-- the position the server is asked at: `at`'s byte as UTF-16
+local function position(path, at)
+  local ok, ch = pcall(vim.str_utfindex, code.file(path).lines[at.line] or '', 'utf-16', at.col, false)
+  return { line = at.line - 1, character = ok and ch or at.col }
+end
+
 -- seam opened again: the files read are read again
 local function reread(got)
   if got.key and not code.has(got.key) then
@@ -404,10 +419,9 @@ function M.get(name, path, at, done)
   end
   S.asking[k] = true
   local function ask()
-    local ok, ch = pcall(vim.str_utfindex, lines[line] or '', 'utf-16', col, false)
     c:request('textDocument/definition', {
       textDocument = { uri = open(c, path) },
-      position = { line = line - 1, character = ok and ch or col },
+      position = position(path, { line = line, col = col }),
     }, function(err, result)
       vim.schedule(function()
         S.asking[k] = nil
@@ -416,11 +430,7 @@ function M.get(name, path, at, done)
       end)
     end)
   end
-  if S.ready then
-    ask()
-  else
-    S.queue[#S.queue + 1] = ask
-  end
+  when_ready(ask)
   return nil
 end
 
@@ -494,18 +504,8 @@ function M.shape(name, path, done)
       end)
     end
   end
-  if S.ready then
-    ask()
-  else
-    S.queue[#S.queue + 1] = ask
-  end
+  when_ready(ask)
   return nil, true
-end
-
--- the position the server is asked at: `at`'s byte as UTF-16
-local function position(path, at)
-  local ok, ch = pcall(vim.str_utfindex, code.file(path).lines[at.line] or '', 'utf-16', at.col, false)
-  return { line = at.line - 1, character = ok and ch or at.col }
 end
 
 -- the package a definition's first location is in
@@ -623,11 +623,7 @@ function M.value(path, at, done)
       end)
     end
   end
-  if S.ready then
-    ask()
-  else
-    S.queue[#S.queue + 1] = ask
-  end
+  when_ready(ask)
   return nil, true
 end
 
@@ -708,11 +704,7 @@ function M.told(path, at, level, done)
       end
     end
   end
-  if S.ready then
-    ask()
-  else
-    S.queue[#S.queue + 1] = ask
-  end
+  when_ready(ask)
   return nil, true
 end
 
