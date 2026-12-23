@@ -156,6 +156,40 @@ check('the code scrolled when types land', function()
   c:resize(150, 40)
 end)
 
+check('the terminal another size', function()
+  local function sized(what)
+    for _, cols in ipairs { 190, 120, 150 } do
+      c:resize(cols, 40)
+      c:settle()
+      stays(what .. ' at ' .. cols)
+    end
+  end
+  on 'store.ts'
+  -- its pane on the Map, whose folders are over one another or beside
+  for _ = 1, 4 do
+    if table.concat(c:screen(), '\n'):find 'folder · type · library' then
+      break
+    end
+    press '<Tab>'
+  end
+  has(table.concat(c:screen(), '\n'), 'folder · type · library', 'the Map')
+  sized 'the tree'
+  press 'J'
+  sized 'the code'
+  press('K', 'gr', '<CR>', '3')
+  sized 'the threads'
+  press('<CR>', 'gp')
+  local function share()
+    return c:lua "local st = require 'seam.state' return vim.api.nvim_win_get_width(st.rwin.info.pane) / vim.o.columns"
+  end
+  local was = share()
+  c:resize(190, 40)
+  c:settle()
+  expect(math.abs(share() - was) < 0.02, 'the pane beside a thread has its share', was .. ' then ' .. share())
+  c:resize(150, 40)
+  press('gp', '<Esc>', 'gr', 'x')
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')

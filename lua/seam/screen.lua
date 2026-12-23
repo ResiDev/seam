@@ -476,6 +476,19 @@ function M.open(root)
       end
     end,
   })
+  -- the terminal another size: what is shown was laid out for the size it had. Seam's tab is drawn
+  -- again as it is entered when that was meanwhile
+  st.size = vim.o.columns
+  api.nvim_create_autocmd({ 'VimResized', 'TabEnter' }, {
+    group = aug,
+    callback = function()
+      if api.nvim_get_current_tabpage() == st.tab and st.size ~= vim.o.columns then
+        st.size = vim.o.columns
+        require('seam.review.screen').resized()
+        M.types_landed()
+      end
+    end,
+  })
   -- one status line and no tab line while seam's tab is the one shown
   api.nvim_create_autocmd('TabEnter', {
     group = aug,

@@ -1221,14 +1221,6 @@ function M.init()
   })
   -- nothing to do in the code's head: the cursor goes back to the code
   api.nvim_create_autocmd('WinEnter', { group = s.aug, buffer = st.cbuf.chead, callback = M.to_code })
-  api.nvim_create_autocmd('VimResized', {
-    group = s.aug,
-    callback = function()
-      if st.screen == 'code' and api.nvim_get_current_tabpage() == st.tab then
-        M.redraw()
-      end
-    end,
-  })
 end
 
 return M

@@ -313,6 +313,13 @@ function M.layout()
   api.nvim_set_current_win(left)
 end
 
+--- The terminal has another width: the thread and the pane beside it share it as they did.
+function M.resized()
+  if M.valid() and st.rwin.mode == 'side' then
+    api.nvim_win_set_width(st.rwin.pane, math.floor(vim.o.columns * M.SHARE))
+  end
+end
+
 --- The list drawn again for where the review is, the cursor on the row it was left on, and the pane.
 ---@param force_pane? boolean the pane drawn again even when its row did not change
 ---@param keep_pane_view? boolean the pane's scroll stays
