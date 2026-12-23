@@ -1582,7 +1582,7 @@ lua/seam/
   views/tests.lua   the Tests view, on a function, a file and a test file; with the diff, the tests changed
   views/testkeys.lua the Tests tab's keys in the pane: a test opened and closed, or all of them
   reading.lua       the reading list: the changed files in parts and in order, what is only comments, the ticks of what is read
-  warm.lua          the range's changes worked out ahead while you are idle: the first changed files parsed and diffed, a few at a time
+  warm.lua          the range's changes worked out ahead while you are idle: what the server said of each function read, the first changed files parsed and diffed, a few at a time
   tail.lua          the rest of a view too long to draw at once, a folder's diff: drawn under what is there while you are idle, as it is scrolled to, as ]c asks
   views/changed.lua the diff on D: Code with the diff on a function, a type, a file or a folder; a type's own lines; a function's line as it was
   codediff.lua      the range's changes on the code shown: its changed lines numbered in the signs' colours, or with the diff on drawn inline; ]c [c

@@ -1,5 +1,6 @@
 -- The range's changes worked out ahead while you are idle: once git has
--- said what changed, each changed file is parsed, its declarations compared
+-- said what changed, what the TypeScript server said of each function is
+-- read, then each changed file is parsed, its declarations compared
 -- and its diffs made, one small piece every tick and only when no key has
 -- been pressed for a moment, so the pane on a changed row draws from what
 -- is kept rather than making it while you wait. Lua here has no threads:
@@ -64,6 +65,13 @@ local function pieces(C, path, lines, out)
   end
 end
 
+local function types()
+  local m = require('seam.index').model()
+  if m and require('seam.index').types_ahead(m, M.BUDGET) then
+    table.insert(queue, 1, types)
+  end
+end
+
 local function stop()
   if timer then
     timer:stop()
@@ -92,7 +100,8 @@ function M.changes(C)
   if not C or C.err or #C.list == 0 then
     return
   end
-  queue = {}
+  -- first what the server said of each function, which the code without the diff is drawn with
+  queue = { types }
   for i = 1, math.min(#C.list, M.DECLS) do
     pieces(C, C.list[i], i <= M.DIFFS, queue)
   end
