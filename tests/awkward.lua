@@ -100,6 +100,12 @@ check('the tabs with a review chosen', function()
   press 'x'
 end)
 
+check('a folder of a repository', function()
+  c:open(dir .. '/src')
+  has(press 'gc', 'store.ts +5 -1', 'a file against what it was')
+  has(table.concat(c:screen(), '\n'), 'review/', 'the files there are from the folder')
+end)
+
 c:close()
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))

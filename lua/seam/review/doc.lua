@@ -847,7 +847,7 @@ function M.old_version(root, base, path)
     old_cache[key] = { lines = C.old[path], vkey = vk }
     return C.old[path], vk
   end
-  local r = vim.system({ 'git', '-C', root, 'show', base .. ':' .. path }, { text = false }):wait()
+  local r = vim.system({ 'git', '-C', root, 'show', base .. ':./' .. path }, { text = false }):wait()
   local lines = (r.code == 0 and r.stdout) and lines_of(r.stdout) or {}
   local vkey = nil
   if #lines > 0 then

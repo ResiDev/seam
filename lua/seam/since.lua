@@ -144,7 +144,7 @@ local function count()
       P.files[from], P.asking = false, P.asking + 1
       local p = P
       vim.system(
-        { 'git', '-C', P.root, 'diff', '--name-only', '--no-renames', '-z', from, '--' },
+        { 'git', '-C', P.root, 'diff', '--name-only', '--no-renames', '--relative', '-z', from, '--' },
         { text = true, env = changes().env },
         vim.schedule_wrap(function(res)
           p.asking = p.asking - 1

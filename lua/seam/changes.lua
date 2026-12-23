@@ -194,7 +194,8 @@ function M.ask(root, done, gate)
     local specs, at = {}, {}
     for path, s in pairs(C.files) do
       if s ~= 'new' then
-        specs[#specs + 1] = r.from .. ':' .. path
+        -- `./`: seam can be on a folder of the repository, and its paths are from there
+        specs[#specs + 1] = r.from .. ':./' .. path
         at[#at + 1] = { C.old, path }
       end
     end
@@ -215,7 +216,7 @@ function M.ask(root, done, gate)
   end
   local STATE = { A = 'new', D = 'gone' }
   -- each file's state and blob, then each one's lines added and removed
-  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '-z', r.from, '--' }
+  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '--relative', '-z', r.from, '--' }
   git(root, args, nil, function(res)
     if asking ~= C then
       return
