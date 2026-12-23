@@ -8,7 +8,6 @@ local api = vim.api
 local code = require 'seam.code'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
-local outline = require 'seam.outline'
 local st = require 'seam.state'
 local tv = require 'seam.typesview'
 local types = require 'seam.types'
@@ -303,7 +302,7 @@ end
 
 -- a function's line, opened as written when it is, and the types opened
 -- under it; `top` its own types, open by default and written out unbarred
-local function fn_rows(out, C, f, cols, kept, top)
+local function fn_rows(out, C, f, cols, top)
   local node, key = f.node, f.key
   local wkey = key .. '|w'
   local is_written = tv.is_open(C.open, nil, wkey)
@@ -325,11 +324,7 @@ local function fn_rows(out, C, f, cols, kept, top)
   r:add ' '
   typed(r, is_written and open or tv.cut(f.takes, cols.pw), C.known, names, C.lit)
   r:to(o + 1 + cols.pw):add(' → ', 'SeamLabel')
-  if kept then
-    r:add(node.name, 'SeamText')
-  else
-    code.add_name(r, node.path, node.line, node.name, 'SeamName', cols.nw)
-  end
+  code.add_name(r, node.path, node.line, node.name, 'SeamName', cols.nw)
   r:to(o + 1 + cols.pw + 3 + cols.nw):add(' → ', 'SeamLabel')
   typed(r, cols.gw and tv.cut(f.gives, cols.gw) or f.gives, C.known, names, C.lit)
   local line = { id = 'l', names = {}, path = node.path }
@@ -377,12 +372,12 @@ local function fn_rows(out, C, f, cols, kept, top)
 end
 
 -- functions a line each, a blank line between
-local function fn_list(out, C, fs, cols, kept)
+local function fn_list(out, C, fs, cols)
   for i, f in ipairs(fs) do
     if i > 1 then
       out[#out + 1] = row()
     end
-    fn_rows(out, C, f, cols, kept)
+    fn_rows(out, C, f, cols)
   end
 end
 
@@ -402,7 +397,7 @@ local function fn_view(out, C, id)
     return
   end
   local cols = columns(C, { f }, C.width)
-  fn_rows(out, C, f, cols, false, true)
+  fn_rows(out, C, f, cols, true)
 end
 
 local function a(name)
@@ -460,10 +455,6 @@ end
 
 --- A function as its line writes it, under the key `key`, nil without a signature.
 M.fn_of = fn_of
---- The columns for a list of functions.
-M.columns = columns
---- A function's line, and the types opened under it.
-M.fn_rows = fn_rows
 --- Text coloured as a signature is.
 M.typed = typed
 --- The layout of lines in a block, the types open under them (seam.typesview).

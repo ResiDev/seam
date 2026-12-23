@@ -1087,19 +1087,6 @@ function M.threads_for_file(doc, path, range)
   return by_line, ranges, unlined
 end
 
---- Has the file a thread on a line of it?
----@param doc table|nil
----@param path string|nil
----@return boolean
-function M.in_file(doc, path)
-  for _, t in ipairs(doc and path and doc.threads or {}) do
-    if t.file == path and M.thread_range(t) then
-      return true
-    end
-  end
-  return false
-end
-
 --- Threads covering `path:line` (exact line or range `[s, e]` containing `line`).
 function M.threads_at_line(doc, path, line)
   local out = {}

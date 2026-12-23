@@ -21,7 +21,6 @@ api.nvim_set_hl(0, 'SeamFilterHide', { default = true, fg = '#c45c5c' })
 api.nvim_set_hl(0, 'SeamFilterOff', { default = true, link = 'Comment' })
 api.nvim_set_hl(0, 'SeamFilterAction', { default = true, link = 'Function' })
 api.nvim_set_hl(0, 'SeamFilterPattern', { default = true, link = 'Special' })
-api.nvim_set_hl(0, 'SeamFilterHead', { default = true, link = 'Title' })
 
 local W = 100
 local COUNT_END, MARK = 50, { contracts = 57, built = 68, used = 79 }

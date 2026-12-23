@@ -53,7 +53,6 @@ end
 ---  text?: string,
 ---  hint?: string,
 ---  on_save: fun(text: string, label_kind?: string),
----  on_cancel?: fun(),
 ---}
 function M.open(opts)
   if active and not active.done then
@@ -258,17 +257,10 @@ function M.open(opts)
     if save then
       if body ~= '' then
         opts.on_save(body, state.label_kind)
-      elseif opts.on_cancel then
-        opts.on_cancel()
       end
-    else
-      if body ~= '' then
-        vim.fn.setreg('"', body)
-        vim.notify('seam: draft cancelled (saved in unnamed register)', vim.log.levels.INFO)
-      end
-      if opts.on_cancel then
-        opts.on_cancel()
-      end
+    elseif body ~= '' then
+      vim.fn.setreg('"', body)
+      vim.notify('seam: draft cancelled (saved in unnamed register)', vim.log.levels.INFO)
     end
     local due = waiting
     waiting = {}

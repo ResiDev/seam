@@ -391,7 +391,6 @@ function M.pane(buf)
   end, o(buf))
   vim.keymap.set('n', 'n', start_general_thread, o(buf))
   vim.keymap.set('n', 'c', function()
-    local b = st.review
     local cur = api.nvim_win_get_cursor(st.rwin.pane)[1]
     local m = draw.meta(st.rbuf.pane, cur)
     if active.on_thread() and m.kind ~= 'code' then

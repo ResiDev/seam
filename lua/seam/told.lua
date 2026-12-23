@@ -40,7 +40,7 @@ local function said(e)
   return lookup.told(e.at.path, e.at, e.n)
 end
 
---- How many levels in the server tells the pane's row `x`.
+--- How many levels in the server tells the pane's row `x`, for the specs.
 ---@param x seam.ORow|nil
 ---@return integer
 function M.level(x)

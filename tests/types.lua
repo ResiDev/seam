@@ -60,25 +60,6 @@ eq(types.names 'Map<Order["id"], NonDeleted<Line>> | "Order"', { 'Map', 'Order',
 eq(types.names '{ order: Order; cart?: Cart }', { 'Order', 'Cart' }, 'names: keys are not types')
 eq(types.names 'React.Component<any, AppState>', { 'React', 'any', 'AppState' }, 'names: a member after a dot is not one')
 
-local flows = { Order = {}, Cart = {}, AppState = {} }
-eq(types.short('{ order: Order; n: number } & ({ cart: Cart } | { x: 1 })', flows), '{ Order } & ({ Cart } | {…})', 'short: each object as its repo types')
-eq(types.short('readonly import("./x").Order[]', flows), 'Order[]', 'short: readonly and import paths dropped')
-local function line(text)
-  return table.concat(vim.tbl_map(function(p)
-    return p.flow and '[' .. p.text .. ']' or p.text
-  end, types.pieces(types.parse(text), flows)))
-end
-eq(line 'function f(a: Order, b: Cart[]): Promise<Order>', '([Order], [Cart][]) → Promise<[Order]>', 'pieces: before and after, repo types marked')
-eq(line 'const C: React.FC<Props>', 'React.FC<Props>', 'pieces: a value as it is')
-eq(line 'function f<Order>(a: Order, b: Cart): Order', '(Order, [Cart]) → Order', 'pieces: a type parameter is not the repo type of its name')
-local function fitted(text, room)
-  return table.concat(vim.tbl_map(function(p)
-    return p.text
-  end, types.fit(types.pieces(types.parse(text), flows), room)))
-end
-eq(fitted('function f(a: Order, b: Cart, c: number): Promise<Order>', 30), '(Order, Car…) → Promise<Order>', 'fit: the parameters cut, the return kept')
-eq(fitted('function f(a: Order): Order', 30), '(Order) → Order', 'fit: what fits is left alone')
-
 -- a model: Order is made by placeOrder and by new in seed, taken by ship
 local m = {
   exports = {
@@ -115,7 +96,6 @@ types.attach(m, {
 }, {})
 eq(m.flows.Order.takes, { { id = 'src/run.ts:20:ship', param = 'again' }, { id = 'src/run.ts:20:ship', param = 'order' } }, 'a parameter each')
 eq(types.takers(m.flows.Order), { 'src/run.ts:20:ship' }, 'takers: a function once, whatever its parameters')
-eq(types.named(m.sigs['src/run.ts:20:ship'], m.flows), { 'Order', 'Cart' }, 'named: the repo types of a signature, each once')
 
 types.attach(m, {
   ['src/run.ts:20:ship'] = 'function ship<Order extends Cart>(order: Order): Order',

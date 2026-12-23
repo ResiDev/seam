@@ -1537,7 +1537,7 @@ lua/seam/
   theme.lua         highlight groups, hues
   filter.lua          the filter: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar
-  code.lua          a code pane: copied lines, copied captures painted in view, enclosing function
+  code.lua          a code pane: copied lines, copied captures painted in view
   draw/init.lua     rows, putting them in a buffer, the pieces both screens share
   outline.lua       the tree as data: folders, files, functions, the calls under each, the orders, reveal
   views.lua         the pane's views, a registry: the two tabs and the views aside, which rows each has, its displays, how it draws, what is under its cursor for the foot
@@ -1589,7 +1589,7 @@ lua/seam/
   views/codetypes.lua the code screen's types display: the function's line, its values, the functions inside; with the diff, a line as it was
   views/map.lua     the Map view: folder and type on a function, a folder, a file and a type, what each side holds, T's names only, its head's count
   map/canvas.lua    a grid of lines joining into box characters, text and what it stands for over them, laid out as rows as wide as what is on them
-  map/data.lua      the Map's facts from the graph and the flows: what a function calls and reaches, the calls across an edge, the names from src/, a type's makers and takers, the names taken from libraries and the function each use is in
+  map/data.lua      the Map's facts from the graph and the flows: what a function calls, the calls across an edge, the names from src/, a type's makers and takers, the names taken from libraries and the function each use is in
   map/flow.lua      the flow: calls above under their heads, a line down into the row, on to its callers below, each side in columns, groups closed to fit
   map/both.lua      folder with T off, names only: calls left, callers right, each side by folder and file, groups closed to fit
   map/fold.lua      which of the Map's groups close to a line so a side fits the pane: the fewest names first, never one opened with l, reopening any that fits after

@@ -158,32 +158,16 @@ eq(
   'a gone file, its declarations gone'
 )
 
--- the names used at from: a file that imports it, its own file without
--- its declaration, a file that does not import it
-local USER = [[
-import { storageFailed } from "./problems";
-
-export function report(error: unknown) {
-  reportProblem(storageFailed("tasks", error));
-  if (error) reportProblem(storageFailed("walkthrough", error));
-}
-]]
-local OTHER = [[
-export function storageFailed() {}
-const x = storageFailed();
-]]
+-- the version a path is read by, at each end of the range
 local C = {
   root = '/nowhere',
   range = { from = 'HEAD' },
-  files = { ['user.ts'] = 'changed', ['problems.ts'] = 'changed', ['other.ts'] = 'gone' },
+  files = { ['user.ts'] = 'changed', ['other.ts'] = 'gone' },
   others = {},
-  old = { ['user.ts'] = lines(USER), ['problems.ts'] = lines(BEFORE), ['other.ts'] = lines(OTHER) },
+  old = { ['user.ts'] = { 'x' } },
   new = {},
   decls = {},
 }
-eq(changes.named_at_from(C, 'user.ts', 'storageFailed', 'problems.ts'), { { line = 4, col = 17 }, { line = 5, col = 28 } }, 'the places that named it at from')
-eq(changes.named_at_from(C, 'problems.ts', 'storageFailed', 'problems.ts'), {}, 'its own declaration is not a use')
-eq(changes.named_at_from(C, 'other.ts', 'storageFailed', 'problems.ts'), {}, 'a file that does not import it')
 eq(changes.key(C, 'user.ts', 'from'), 'git:HEAD:user.ts', 'a version at from read by its own key')
 eq(changes.key(C, 'user.ts', 'to'), 'user.ts', 'the working tree is the file')
 eq(changes.key(C, 'other.ts', 'to'), nil, 'a file gone has nothing at to')

@@ -23,7 +23,6 @@ local function shown()
     return subject(x), d
   end
 end
-M.shown = shown
 
 --- What the name under the pane's cursor stands for on the Map: a row's
 --- `meta.map`, or the thing a drawing's cell stood for, the nearest on its
@@ -205,11 +204,8 @@ function M.key(k)
       sc.open(a.J)
     end
     return true
-  else
-    return false
   end
-  require('seam.pane').redraw()
-  return true
+  return false
 end
 
 --- The Map's keys that act where the pane's cursor is, for the status line's row group.

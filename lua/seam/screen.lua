@@ -245,7 +245,6 @@ function M.switch()
   end
   local i = vim.fn.index(st.names, st.cur)
   st.cur = st.names[(i + 1) % #st.names + 1]
-  local m = index.model()
   if st.screen == 'tree' then
     tree_screen.redraw(true)
   end

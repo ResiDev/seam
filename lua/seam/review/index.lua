@@ -114,7 +114,7 @@ function M.open_threads(doc, m)
   end
   local by_file_nodes = {}
   if m and m.graph and m.graph.nodes then
-    for id, n in pairs(m.graph.nodes) do
+    for _, n in pairs(m.graph.nodes) do
       if n.path and n.kind ~= 'module' and not n.test then
         by_file_nodes[n.path] = by_file_nodes[n.path] or {}
         by_file_nodes[n.path][#by_file_nodes[n.path] + 1] = n

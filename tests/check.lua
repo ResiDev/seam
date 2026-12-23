@@ -94,7 +94,7 @@ if os.getenv 'SEAM_FILTER' then
   st.filter = {
     rules = {
       { path = 'packages/', cols = { contracts = 'only', used = 'only' } },
-      { pattern = '*.test.*', cols = require('seam.filter').all 'hide' },
+      { pattern = '*.test.*', cols = { contracts = 'hide', built = 'hide', used = 'hide' } },
       { pattern = 'tests/', cols = { used = 'hide' } },
       { pattern = '/(fixtures|examples)/', cols = { built = 'hide' } },
     },
@@ -541,15 +541,15 @@ do
   end
   -- ?: every key, closed by ? or <Esc>
   where = 'tree ?'
-  local hints = require 'seam.hints'
+  local keylist = require 'seam.keylist'
   key '?'
-  if not hints.is_open() then
+  if not keylist.is_open() then
     fail '? opened no keys'
   end
   key '?'
   key '?'
   key '<Esc>'
-  if hints.is_open() or api.nvim_get_current_win() ~= st.owin.tree then
+  if keylist.is_open() or api.nvim_get_current_win() ~= st.owin.tree then
     fail '? or <Esc> did not close the keys back to the tree'
   end
   -- the filter over the tree: a folder hidden from contracts leaves it, the cursor kept
@@ -837,7 +837,7 @@ do
         fail 'J did not put the function on the code screen'
       end
       -- every name on its first lines, each kind answering
-      local root, s = names.tree(c.path), st.code.s
+      local s = st.code.s
       local src = code.file(c.path).lines
       for l = s, math.min(s + 40, c.end_line or s) do
         for at in (src[l] or ''):gmatch '()[%a_$][%w_$]*' do
@@ -975,7 +975,7 @@ local views = require 'seam.views'
 local foot = require 'seam.foot'
 local contracts = {}
 for _, c in pairs(st.models[st.cur].byid) do
-  if c.nusers and c.nusers > 0 then
+  if #c.uses > 0 then
     contracts[#contracts + 1] = c
   end
 end

@@ -50,7 +50,7 @@ end
 
 git('init', '-q')
 eq(refs.timeline(repo), nil, 'no commit: nothing to start from')
-local one = commit 'one'
+commit 'one'
 local two = commit 'two'
 eq(places(), { { {}, 2, { 'two', 'one' } } }, 'one branch: the first commit, and all of them under it')
 local first = refs.timeline(repo).commits[2]

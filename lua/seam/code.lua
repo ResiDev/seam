@@ -1,6 +1,5 @@
 -- Code panes: source files and their treesitter trees, lines copied into
--- rows with their highlight captures painted on as they come into view, and
--- the function a position sits in.
+-- rows with their highlight captures painted on as they come into view.
 local api = vim.api
 local M = {}
 
@@ -320,61 +319,6 @@ function M.paint_win(win)
   end
 end
 
-local FN = {
-  function_declaration = true,
-  generator_function_declaration = true,
-  method_definition = true,
-  class_declaration = false,
-}
-
---- The function a position sits in: nearest function, method, or arrow /
---- function expression assigned to a name; else the top-level statement.
---- Returns 1-based start and end lines.
-function M.enclosing(path, line, col)
-  local P = M.file(path)
-  local root = tree(P)
-  if not root then
-    return line, line
-  end
-  local node = root:named_descendant_for_range(line - 1, math.max(col - 1, 0), line - 1, math.max(col - 1, 0))
-  local top
-  while node do
-    local t = node:type()
-    if FN[t] then
-      break
-    end
-    if t == 'arrow_function' or t == 'function_expression' or t == 'function' then
-      local p = node:parent()
-      if p and (p:type() == 'variable_declarator' or p:type() == 'public_field_definition' or p:type() == 'pair') then
-        if p:type() == 'variable_declarator' and p:parent() then
-          node = p:parent()
-          if node:parent() and node:parent():type() == 'export_statement' then
-            node = node:parent()
-          end
-        else
-          node = p
-        end
-        break
-      end
-    end
-    local parent = node:parent()
-    if parent and parent:type() == 'program' then
-      top = node
-      break
-    end
-    node = parent
-  end
-  node = node or top
-  if not node then
-    return line, line
-  end
-  local sr, _, er, ec = node:range()
-  if ec == 0 and er > sr then
-    er = er - 1
-  end
-  return sr + 1, er + 1
-end
-
 --- Underline `name` on a row of code: at byte `col` of its source line
 --- `src` when it is there, else its first match on the line, else the name
 --- written at `col`.
@@ -425,43 +369,6 @@ function M.scroll_to(win, lnum, top)
     top = math.max(1, top or lnum)
     vim.fn.winrestview { topline = top, topfill = M.fill(0, top), lnum = lnum }
   end)
-end
-
---- The lines of s..e to show, 20 at most, keeping `uselines` in view.
----@param s integer
----@param e integer
----@param uselines table<integer, true>
----@return table<integer, true>
-function M.pick_rows(s, e, uselines)
-  local set = {}
-  if e - s + 1 <= 20 then
-    for l = s, e do
-      set[l] = true
-    end
-    return set
-  end
-  local ls = vim.tbl_keys(uselines)
-  table.sort(ls)
-  for radius = 4, 0, -1 do
-    set = { [s] = true }
-    local n = 1
-    for _, ul in ipairs(ls) do
-      for l = math.max(s, ul - radius), math.min(e, ul + radius) do
-        if not set[l] then
-          set[l] = true
-          n = n + 1
-        end
-      end
-    end
-    if n <= 20 then
-      return set
-    end
-  end
-  set = { [s] = true }
-  for i = 1, math.min(19, #ls) do
-    set[ls[i]] = true
-  end
-  return set
 end
 
 --- Where a doc comment above `line` starts.

@@ -104,15 +104,6 @@ end
 
 ---@alias seam.KeyGroup { [1]: string, [2]: { [1]: string, [2]: string }[] }
 
---- The float of keys closed, opened on `groups`, or closed when it is open.
-function M.close()
-  keylist.close()
-end
-
-function M.is_open()
-  return keylist.is_open()
-end
-
 ---@param groups seam.KeyGroup[]
 function M.open(groups)
   keylist.open(groups)

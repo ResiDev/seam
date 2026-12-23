@@ -88,7 +88,6 @@ local ABOVE, BELOW = 2, 2
 ---@field noun string what it counts: `5 of 382 functions`
 ---@field keys string the status line's right, and the list's last row
 ---@field over integer the window the float sits over, its top left
----@field focus? integer the window the cursor goes back to, `over` if not given
 ---@field col? integer from the left of `over`
 ---@field width integer inside the border
 ---@field rows? integer how many rows a list may take, its border too
@@ -228,7 +227,7 @@ local function close(how)
       api.nvim_win_close(w, true)
     end
   end
-  local back = p.spec.focus or p.spec.over
+  local back = p.spec.over
   if api.nvim_win_is_valid(back) then
     api.nvim_set_current_win(back)
   end

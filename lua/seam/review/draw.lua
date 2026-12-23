@@ -175,20 +175,18 @@ end
 --- Resolve a `backticked` prose token to one or more Seam targets (`fn`, `type`, or `file`).
 --- Returns nil when the token does not match any indexed repo file or symbol.
 ---@param tok string
----@param m? table
----@param doc? table
 ---@return table[]|nil
-function M.resolve_ref(tok, m, doc)
+function M.resolve_ref(tok)
   tok = vim.trim(tok or '')
   if tok == '' or #tok > 140 then
     return nil
   end
   local st = require 'seam.state'
-  m = m or (st.cur and st.models and st.models[st.cur]) or nil
+  local m = st.cur and st.models and st.models[st.cur] or nil
   if not m then
     return nil
   end
-  doc = doc or (st.review and st.review.doc) or nil
+  local doc = st.review and st.review.doc or nil
   local idx = prose_ref_index(m)
   if not idx then
     return nil
@@ -304,13 +302,12 @@ function M.add_inline(r, s, base_hl)
   end
 end
 
-function M.add_prose(out, text, width, bar_hl, text_hl, indent)
-  local pad = indent or '  '
-  local w = math.min(math.max(32, (width or 80) - #pad - 4), 78)
+function M.add_prose(out, text, width, bar_hl, text_hl)
+  local w = math.min(math.max(32, width - 6), 78)
   for _, line in ipairs(M.wrap_text(text, w)) do
-    local r = row():add(pad .. '▎ ', bar_hl or 'SeamTitle')
+    local r = row():add('  ▎ ', bar_hl)
     if line ~= '' then
-      M.add_inline(r, line, text_hl or 'SeamText')
+      M.add_inline(r, line, text_hl)
     end
     out[#out + 1] = r
   end
@@ -572,7 +569,6 @@ function M.thread_rows(t, width, indent)
   local first_msg = t.messages and t.messages[1] and t.messages[1].text or ''
   local has_title = t.title and t.title ~= '' and t.title ~= first_msg
   local loc = rdoc.thread_loc(t, false)
-  local nmsg = #(t.messages or {})
 
   local hmeta = {
     kind = 'thread',

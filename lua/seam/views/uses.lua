@@ -50,9 +50,9 @@ end
 ---@param out table[]
 ---@param _ seam.ORow
 ---@param m table
----@param _d string
+---@param _ string
 ---@param ctx seam.ViewCtx
-function M.draw(out, _, m, _d, ctx)
+function M.draw(out, _, m, _, ctx)
   local w = walk.listed()
   if not w then
     return
