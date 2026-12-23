@@ -93,6 +93,13 @@ check('names of wide characters', function()
   press 'gc'
 end)
 
+check('the tabs with a review chosen', function()
+  press 'gr'
+  has(press '<CR>', ' 1 Tree 2 Changes 3 Threads', 'all of them')
+  press 'gr'
+  press 'x'
+end)
+
 c:close()
 vim.fn.delete(dir, 'rf')
 io.stdout:write(('awkward: %d checks, %d failures\n'):format(checks, failed))
