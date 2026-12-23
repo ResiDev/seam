@@ -662,9 +662,9 @@ do
   type_in('e', 'tests/')
   expect(last().pattern == 'tests/', 'e did not edit it: ' .. tostring(last().pattern))
   st.filter.rules = {
-    { path = 'packages/', cols = L.all 'only' },
+    { path = 'packages/', cols = { contracts = 'only', built = 'only', used = 'only' } },
     { pattern = '**/src/**', cols = { contracts = 'only' } },
-    { pattern = '*.test.*', cols = L.all 'hide' },
+    { pattern = '*.test.*', cols = { contracts = 'hide', built = 'hide', used = 'hide' } },
     { pattern = [[/\.(test|spec)\./]], cols = { built = 'hide', used = 'only' } },
   }
   seam.filter_changed()
@@ -677,7 +677,7 @@ do
   expect(not r[3].cols.contracts and r[3].cols.built == 'hide', 'C did not clear contracts alone')
   key 'B'
   expect(not filter_any(r[1].cols), 'B did not clear built from')
-  r[3].cols = L.all 'hide'
+  r[3].cols = { contracts = 'hide', built = 'hide', used = 'hide' }
   key 'X'
   expect(not filter_any(r[3].cols) and #r == 4, 'X did not clear every column, keeping the rules')
   key 'q'
