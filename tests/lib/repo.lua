@@ -126,6 +126,13 @@ local BASE = {
     '  return ß * 2; // ✓ ½',
     '}',
   },
+  ['src/とても長い名前のファイル、まだまだ続くよ、どこまでも.ts'] = {
+    "import { find } from './store';",
+    '',
+    'export function とても長い名前の関数まだまだ続くよどこまでも(): void {',
+    "  find('a');",
+    '}',
+  },
   ['src/crlf.ts'] = { 'export function win(): number {\r', '  return 1;\r', '}\r' },
   ['src/long.ts'] = {
     'export const long = [' .. ('"0123456789", '):rep(400) .. '];',
@@ -332,6 +339,8 @@ function M.make(dir, kind)
   M.git(dir, 'mv', 'src/old name.ts', 'src/new name.ts')
   write(dir, 'src/new name.ts', edited('src/old name.ts', { [5] = '    drop(id.trim());' }))
   write(dir, 'src/wide.ts', edited('src/wide.ts', { [3] = '  return ß * 3; // ✓ ½ 日本' }))
+  local far = 'src/とても長い名前のファイル、まだまだ続くよ、どこまでも.ts'
+  write(dir, far, edited(far, { [4] = "  find('b');" }))
   write(dir, 'src/crlf.ts', edited('src/crlf.ts', { [2] = '  return 2;\r' }))
   write(dir, 'src/long.ts', edited('src/long.ts', { [2] = BASE['src/long.ts'][2] .. ' // changed' }))
   write(dir, 'src/noeol.ts', { 'export const noeol = 1;', 'export const last = noeol + 1;' }, true)

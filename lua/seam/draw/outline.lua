@@ -318,7 +318,7 @@ function M.rows(buf, m, o, rows)
       file = x.path:match '^(.*)/[^/]*$'
       local most = math.max(12, room - api.nvim_strwidth(M.name(m, x)) - 4)
       if file and api.nvim_strwidth(file) > most then
-        file = '…' .. vim.fn.strcharpart(file, vim.fn.strchars(file) - most + 1)
+        file = '…' .. require('seam.cut').last(file, most - 1)
       end
     end
     if file then

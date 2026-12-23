@@ -207,7 +207,7 @@ end
 function M.add_name(r, path, lnum, name, hl, maxw)
   local w = api.nvim_strwidth(name)
   if not (path and lnum) or w > maxw then
-    return r:add(w <= maxw and name or vim.fn.strcharpart(name, 0, maxw - 1) .. '…', hl)
+    return r:add(w <= maxw and name or require('seam.cut').first(name, maxw - 1) .. '…', hl)
   end
   r.code = r.code or {}
   r.code[#r.code + 1] = { path, lnum, name, r.b, #name }

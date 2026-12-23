@@ -155,6 +155,16 @@ if out.shown then
       end
     end
   end
+  -- a list's rows end in counts, in columns: one wider than its window has lost them
+  local list = st.screen == 'review' and wins.left or st.screen == 'tree' and wins.tree
+  if list and vim.o.columns >= 150 then
+    for i, l in ipairs(api.nvim_buf_get_lines(api.nvim_win_get_buf(list), 0, -1, false)) do
+      if vim.fn.strdisplaywidth(l) > api.nvim_win_get_width(list) then
+        wrong(('row %d of the %s is wider than its window: %s'):format(i, st.screen, l))
+        break
+      end
+    end
+  end
   for _, w in ipairs(api.nvim_tabpage_list_wins(st.tab)) do
     if api.nvim_win_get_config(w).relative == '' and not known[w] then
       wrong(('a window that is not of the %s: %s'):format(tostring(st.screen), api.nvim_buf_get_name(api.nvim_win_get_buf(w))))

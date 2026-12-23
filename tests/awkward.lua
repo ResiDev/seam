@@ -29,8 +29,9 @@ local function press(...)
   return table.concat(c:screen(), '\n')
 end
 
+-- `text` on one row of it, the gaps between its columns as one space
 local function has(screen, text, what)
-  expect(screen:find(text, 1, true) ~= nil, what .. ': no ' .. text, screen)
+  expect(screen:gsub('  +', ' '):find(text, 1, true) ~= nil, what .. ': no ' .. text, screen)
 end
 
 local function on(text)
@@ -52,15 +53,17 @@ end
 
 dir = vim.fn.tempname()
 repo.make(dir)
-c = child.new { cwd = dir }
-part = 'opening'
-c:open(dir)
-press 'j'
+c = child.new { cwd = dir, cols = 150, rows = 40 }
+
+check('opened with no TypeScript server, 150 columns wide', function()
+  c:open(dir)
+  press 'j'
+end)
 
 check('a submodule ticked off in the changes', function()
   press 'gc'
   on 'sub  '
-  has(press 'x', '1 of 20 read', 'it counts as read')
+  has(press 'x', '1 of 21 read', 'it counts as read')
   on 'sub  '
   press('x', 'gc')
 end)
@@ -68,7 +71,7 @@ end)
 check('a declaration on line 1, the line after it changed, with the diff on', function()
   press 'D'
   on 'noeol.ts'
-  has(press('l', 'j'), '1  export const noeol = 1;', 'its line')
+  has(press('l', 'j'), '1 export const noeol = 1;', 'its line')
   press 'D'
 end)
 
@@ -81,6 +84,13 @@ check('a review not shaped as one', function()
   )
   press('j', 'k')
   has(press 'gr', 'Nulls', 'the others are there to choose')
+end)
+
+check('names of wide characters', function()
+  -- a row wider than the tree is an error of its own; what is after the name is still there
+  has(press '+', '…', 'the name is cut')
+  has(press 'gc', '… +1 -1 0', 'and its lines are counted')
+  press 'gc'
 end)
 
 c:close()

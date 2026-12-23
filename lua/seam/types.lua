@@ -409,7 +409,7 @@ function M.fit(pieces, room)
     for _, p in ipairs(list) do
       local pw = vim.api.nvim_strwidth(p.text)
       if at + pw > n then
-        local keep = vim.fn.strcharpart(p.text, 0, math.max(0, n - at))
+        local keep = require('seam.cut').first(p.text, n - at)
         if keep ~= '' then
           out[#out + 1] = { text = keep, flow = p.flow }
         end
