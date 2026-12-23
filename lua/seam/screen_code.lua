@@ -645,8 +645,9 @@ function M.redraw()
     return
   end
   local e = top()
-  local keep_lnum, keep_col, down
+  local keep_lnum, keep_col, down, reading
   if valid() then
+    reading = pane.inside() and not st.pane_off and api.nvim_get_current_win() or nil
     local cur = api.nvim_win_get_cursor(st.cwin.code)
     down = cur[1] - vim.fn.line('w0', st.cwin.code)
     local meta = draw.meta(st.cbuf.code, cur[1])
@@ -669,6 +670,10 @@ function M.redraw()
       end)
       moved()
     end
+  end
+  -- the pane read as it is drawn again: its scroll and the cursor in it too
+  if reading and api.nvim_win_is_valid(reading) then
+    api.nvim_set_current_win(reading)
   end
 end
 

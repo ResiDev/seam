@@ -117,6 +117,8 @@ check('a review not shaped as one', function()
   )
   press('j', 'k')
   has(press 'gr', 'Nulls', 'the others are there to choose')
+  os.remove(dir .. '/.reviews/odd.json')
+  os.remove(dir .. '/.reviews/nulls.json')
 end)
 
 check('names of wide characters', function()
@@ -154,6 +156,13 @@ check('the code scrolled when types land', function()
   stays 'the code'
   press 'K'
   c:resize(150, 40)
+end)
+
+check('the cursor in the pane beside the code when types land', function()
+  on 'store.ts'
+  press('J', '<C-w>l', '3j')
+  stays 'the cursor'
+  press('<Esc>', 'K')
 end)
 
 check('the terminal another size', function()
