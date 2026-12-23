@@ -179,6 +179,10 @@ function M.titles(o)
     -- how much is read, and what of the range is not here
     local n, all = reading.progress()
     local hid = reading.hidden()
+    -- nothing to read: no titles over nothing
+    if changes.get() and all + hid == 0 then
+      return bar
+    end
     local said = (changes.get() and ('%d of %d read'):format(n, all) or 'to read') .. (hid > 0 and (', %d hidden'):format(hid) or '')
     return bar
       .. '%#SeamBold#   '
@@ -439,6 +443,11 @@ function M.rows(buf, m, o, rows)
         or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
       'SeamLabel'
     )
+    -- the range most often starts at HEAD, and what an agent did is committed
+    if C and not C.err and #C.list == 0 and not next(C.others) then
+      out[2] = row()
+      out[3] = row():add('  F f', 'SeamKey'):add(' picks a branch or a commit to start from', 'SeamKeyWord')
+    end
   elseif #out == 0 then
     out[1] = row():add('  nothing the filter lets through', 'SeamLabel')
   end

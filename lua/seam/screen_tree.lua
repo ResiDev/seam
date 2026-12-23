@@ -838,7 +838,7 @@ function M.status()
     )
     seam = { 's', 'F', 'q' }
   end
-  if st.diff then
+  if st.diff and (x or not st.outline.before) then
     -- what the diff shows is chosen while it is read: first, where a narrow window keeps them
     row = vim.list_extend(pane.diff_hints(), row)
   end

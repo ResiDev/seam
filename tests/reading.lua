@@ -299,6 +299,24 @@ eq(
   'two at once: neither loses what the other ticked'
 )
 
+-- all of it committed: the list says where the changes are, and nothing over them
+do
+  git('add', '-A')
+  git('commit', '-q', '-m', 'b')
+  ask()
+  local o = require('seam.outline').new()
+  o.order = 'read'
+  local buf = vim.api.nvim_create_buf(false, true)
+  local odraw = require 'seam.draw.outline'
+  odraw.rows(buf, m, o, reading.rows(m, o) or {})
+  eq(
+    vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+    { '  nothing changed from HEAD to the working tree', '', '  F f picks a branch or a commit to start from' },
+    'nothing to read'
+  )
+  eq(odraw.titles(o):find 'read' or odraw.titles(o):find 'tests', nil, 'no titles over it')
+end
+
 vim.fn.delete(repo, 'rf')
 vim.fn.delete(vim.env.XDG_STATE_HOME, 'rf')
 io.stdout:write(('reading: %d checks, %d failures\n'):format(checks, #failures))
