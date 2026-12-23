@@ -1,6 +1,6 @@
--- The Map as data, on a graph written by hand: what a function calls and
--- reaches, the folders and files the Map names, the calls across an edge;
--- both ways, by folder and file; the flow; what a type's takers give.
+-- The Map as data, on a graph written by hand: what a function calls,
+-- the folders and files the Map names, the calls across an edge; both ways,
+-- by folder and file; the flow.
 --   nvim -l tests/map.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')

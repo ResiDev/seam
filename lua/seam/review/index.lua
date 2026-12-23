@@ -22,7 +22,7 @@ function M.get(doc, m)
   local G = { doc = doc, rev = doc._rev, graph = m.graph, goals = {}, byfile = {}, bydir = {} }
   for si, sec in ipairs(doc.sections) do
     local goal
-    for gi, grp in ipairs(sec.groups or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
       local group
       for ci, ch in ipairs(grp.chunks or {}) do
         if ch.file then
@@ -31,7 +31,7 @@ function M.get(doc, m)
             G.goals[goal.n] = goal
           end
           if not group then
-            group = { g = #goal.groups + 1, gi = gi, title = grp.title or '?', entries = {} }
+            group = { g = #goal.groups + 1, title = grp.title or '?', entries = {} }
             goal.groups[group.g] = group
           end
           local s = ch.lines and ch.lines[1] or 1

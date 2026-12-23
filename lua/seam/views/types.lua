@@ -72,7 +72,7 @@ local function block(C, d, doc)
   local b = { decl = d, lines = lines }
   -- with the diff on, its own lines as the range changed them
   if C.diff then
-    b.lines, b.changed = C.diff(d, lines)
+    b.lines = C.diff(d, lines)
   end
   C.blocks[key] = b
   return b

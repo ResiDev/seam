@@ -1,7 +1,7 @@
 -- What changed, on two versions of a file written here: each declaration
 -- new, gone or changed by its text, a function's signature against its
--- body, the names used at `from`; the hunks between two versions and the
--- bytes that changed on a line, laid out with folds, by Vim's own diff.
+-- body; the hunks between two versions and the bytes that changed on a
+-- line, laid out with folds, by Vim's own diff.
 --   nvim -l tests/changes.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
