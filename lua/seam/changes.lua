@@ -392,6 +392,7 @@ end
 ---@class seam.FileDecls
 ---@field list seam.DeclChange[] in the order at `to`, then the gone in the order at `from`
 ---@field by table<string, seam.DeclChange>
+---@field changed? seam.DeclChange[] those of the list that are not the same (M.changed)
 ---@field before seam.Decl[] the declarations at `from`, in its order
 
 --- The declarations of two versions of a file compared by name: each new,
@@ -450,6 +451,23 @@ function M.file(C, path)
   return f
 end
 
+--- The declarations of `path` that changed, in the order of its list; none when the file did not. For reading only.
+---@param C seam.Changes
+---@param path string
+---@return seam.DeclChange[]
+function M.changed(C, path)
+  local f = M.file(C, path)
+  if not f then
+    return NONE
+  end
+  if not f.changed then
+    f.changed = vim.tbl_filter(function(d)
+      return d.state ~= nil
+    end, f.list)
+  end
+  return f.changed
+end
+
 --- How the declaration `name` of `path` changed, nil when it did not.
 ---@param C seam.Changes
 ---@param path string
@@ -466,11 +484,7 @@ end
 ---@param path string
 ---@return integer
 function M.count(C, path)
-  local n = 0
-  for _, d in ipairs((M.file(C, path) or { list = {} }).list) do
-    n = n + (d.state and 1 or 0)
-  end
-  return n
+  return #M.changed(C, path)
 end
 
 ---------------------------------------------------------------- lines added and removed

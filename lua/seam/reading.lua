@@ -338,9 +338,14 @@ end
 ---@return seam.DeclChange[]
 function M.decls(C, o, path)
   local sh = o.shows or { f = true, t = true, v = true }
-  return vim.tbl_filter(function(d)
-    return d.state ~= nil and outline.takes(sh, d.kind, changes.lines(changes.key(C, path, d.to and 'to' or 'from'))[(d.to or d.from).line])
-  end, (changes.file(C, path) or { list = {} }).list)
+  local out = {}
+  for _, d in ipairs(changes.changed(C, path)) do
+    -- its line is only looked at for `e`
+    if outline.takes(sh, d.kind, sh.e and changes.lines(changes.key(C, path, d.to and 'to' or 'from'))[(d.to or d.from).line] or nil) then
+      out[#out + 1] = d
+    end
+  end
+  return out
 end
 
 -- Do `f` `t` `v` `e` leave any kind out? Then the files with a change of those kinds are listed, a
@@ -437,16 +442,29 @@ local function dir_key(group, path)
   return 'd:' .. (group == 'code' and '' or group .. ':') .. path
 end
 
--- a part's files in their folders, as the tree has them, a folder with the lines of those in it;
--- `under` how deep they start
-local function in_folders(out, m, C, o, part, group, under, whole)
+-- a part's files in their folders (seam.tree), the packages with no file here left out; the last of
+-- each group is kept, for the keys that change what is open in it and not what is there
+local function walked(m, C, part, group)
+  local L = C.reading
+  L.walked = L.walked or {}
+  local had = L.walked[group]
+  if had and vim.deep_equal(had.part, part) then
+    return had.items
+  end
   local entries = {}
   for _, e in ipairs(part) do
     entries[e.path] = e
   end
+  local items = tree.walk({ ispkg = m.ispkg, pkgsorted = {} }, entries)
+  L.walked[group] = { part = part, items = items }
+  return items
+end
+
+-- a part's files in their folders, as the tree has them, a folder with the lines of those in it;
+-- `under` how deep they start
+local function in_folders(out, m, C, o, part, group, under, whole)
   local over, shut = {}, nil
-  -- the packages with no file here are left out
-  for _, it in ipairs(tree.walk({ ispkg = m.ispkg, pkgsorted = {} }, entries)) do
+  for _, it in ipairs(walked(m, C, part, group)) do
     if shut and it.depth <= shut then
       shut = nil
     end

@@ -136,7 +136,8 @@ end
 ---@param keep? boolean
 ---@param at? integer
 ---@param still? boolean
-function M.redraw(keep, at, still)
+---@param made? seam.ORow[] the rows as they are now (outline.rows), when the caller has them
+function M.redraw(keep, at, still, made)
   if not valid() then
     return
   end
@@ -147,7 +148,9 @@ function M.redraw(keep, at, still)
     o.before.from = from
     o.cursor = nil
   end
-  if o.order == 'read' then
+  if made and #made > 0 and o.order == 'read' then
+    st.orows = made
+  elseif o.order == 'read' then
     st.orows = reading.rows(m, o, function()
       if reading.on() then
         -- once the list is there it is its column filling, under a cursor that may be in the pane
@@ -161,7 +164,7 @@ function M.redraw(keep, at, still)
       o.cursor = st.orows[j or 1].key
     end
   else
-    st.orows = signs.decorate(m, outline.rows(m, o), o.shows)
+    st.orows = signs.decorate(m, made or outline.rows(m, o), o.shows)
   end
   -- only this goal: its rows and the folders over them
   local G, gsel = rindex.active(m), lit.sel()
@@ -386,9 +389,9 @@ local function press(k)
       return M.sort_changes()
     end
     local _, i = M.at()
-    local a = outline.key(index.model(), st.outline, st.orows or {}, i or 1, k)
+    local a, rows = outline.key(index.model(), st.outline, st.orows or {}, i or 1, k)
     if a == 'redraw' then
-      M.redraw(k ~= 's')
+      M.redraw(k ~= 's', nil, nil, rows)
     elseif a == 'move' then
       cursor_to(st.outline.cursor)
     end

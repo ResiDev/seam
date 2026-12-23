@@ -43,8 +43,10 @@ end
 
 --- Pad to display column `col`.
 function Row:to(col)
-  if self.w < col then
-    self:add(string.rep(' ', col - self.w))
+  local n = col - self.w
+  if n > 0 then
+    self.t[#self.t + 1] = string.rep(' ', n)
+    self.b, self.w = self.b + n, col
   end
   return self
 end

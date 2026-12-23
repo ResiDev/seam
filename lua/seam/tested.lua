@@ -538,14 +538,19 @@ function M.changed(C)
 end
 
 --- The tests of `path` that changed, those to look at first on top: gone,
---- no longer run, checking less; then the rest in the file's order.
+--- no longer run, checking less; then the rest in the file's order. For reading only.
 ---@param C seam.Changes
 ---@param path string
 ---@return seam.TestChange[]
 function M.changed_in(C, path)
   local FIRST = { gone = 1, skipped = 2, todo = 2, only = 2, ['fewer checks'] = 3 }
+  local by = M.changed(C)
+  C.tests_in = C.tests_in or {}
+  if C.tests_in[path] then
+    return C.tests_in[path]
+  end
   local out, at = {}, {}
-  for i, c in ipairs(M.changed(C)[path] or {}) do
+  for i, c in ipairs(by[path] or {}) do
     if c.state then
       out[#out + 1], at[c] = c, i
     end
@@ -554,6 +559,7 @@ function M.changed_in(C, path)
     local ra, rb = FIRST[a.note] or 9, FIRST[b.note] or 9
     return ra < rb or (ra == rb and at[a] < at[b])
   end)
+  C.tests_in[path] = out
   return out
 end
 
