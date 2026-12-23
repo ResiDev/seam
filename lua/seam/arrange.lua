@@ -146,7 +146,8 @@ function M.keys(buf, opts)
         if vim.v.count == 0 and active.doc() then
           M.switch(a.name)
         else
-          vim.api.nvim_feedkeys(d, 'n', false)
+          -- the count so far too, which this key has used up; before the keys that wait already
+          vim.api.nvim_feedkeys((vim.v.count > 0 and vim.v.count or '') .. d, 'ni', false)
         end
       end, o)
     end

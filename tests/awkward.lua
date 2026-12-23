@@ -21,7 +21,10 @@ end
 -- keys pressed one after another, seam left to finish after each; what is on the screen then
 local function press(...)
   for _, key in ipairs { ... } do
-    c:type(key)
+    if not c:type(key) then
+      expect(false, key .. ' waits for another key')
+      c:type '<Esc>'
+    end
     c:settle()
     local look = c:look()
     expect(#look.wrong == 0, key .. ' went wrong', table.concat(look.wrong, '\n'))
@@ -37,6 +40,20 @@ end
 local function on(text)
   c:to(text)
   c:settle()
+end
+
+-- what is known landed (types, git's answer, a review): the screen a person reads stays as it is
+local function stays(what)
+  local function seen()
+    return table.concat(c:screen(), '\n')
+      .. '\ncursor '
+      .. c:lua "return vim.fn.line '.' .. (require('seam.state').screen == 'code' and ',' .. vim.fn.col '.' or '')"
+  end
+  local was = seen()
+  c:lua "require('seam.screen').types_landed()"
+  c:settle()
+  local is = seen()
+  expect(was == is, what .. ' moved', was .. '\n\nis now\n\n' .. is)
 end
 
 local function check(what, fn)
@@ -58,6 +75,22 @@ c = child.new { cwd = dir, cols = 150, rows = 40 }
 check('opened with no TypeScript server, 150 columns wide', function()
   c:open(dir)
   press 'j'
+end)
+
+check('a count typed in one go, no review chosen', function()
+  local function line()
+    return c:lua 'return vim.fn.line "."'
+  end
+  press('gg', '3j')
+  expect(line() == 4, '3j goes three down', 'on line ' .. line())
+  press('gg', '12j')
+  expect(line() == 13, '12j goes twelve', 'on line ' .. line())
+  press 'gg'
+  for _, key in ipairs { '1', '2', 'j' } do
+    c:rpc('nvim_input', key)
+    vim.wait(5)
+  end
+  expect(line() == 13, 'and one key after the other', 'on line ' .. line())
 end)
 
 check('a submodule ticked off in the changes', function()
