@@ -110,5 +110,12 @@ for _, kind in ipairs { 'tree' } do
   eq(silent, { 'K', 'S' }, 'and every key there is listed')
 end
 
+-- the status line of a window too narrow for every key
+do
+  vim.o.columns = 60
+  local line = hints.status('here', { { 'x', 's' }, { '<Tab>', '<M-j> <M-k>' }, { 'q' } }, 0):gsub('%%#%w+#', '')
+  eq(line:match 'x read it.*' or line, 'x read it   s order  │  <Tab> view ', 'the last keys are dropped, not the group they are in')
+end
+
 io.stdout:write(('keylist: %d checks, %d failures\n'):format(checks, #failures))
 vim.cmd(#failures == 0 and 'qa!' or 'cquit 1')

@@ -767,7 +767,8 @@ function M.status()
   local m = index.model()
   local x, i = M.at()
   local px = subject()
-  local left = odraw.order_word(st.outline)
+  -- while the changes are read the head alone has the order: the keys need the room
+  local left = not st.outline.before and odraw.order_word(st.outline) or nil
   if not left or st.ptype then
     left = odraw.name(m, px)
     local v, d = views.shown(px, st.view)
@@ -819,12 +820,13 @@ function M.status()
   local seam = { 's', '/', 'F', 'q' }
   if st.outline.before then
     -- reading the changes: what they need, the folding they share with every tree in ?
-    row = {
-      'x',
-      { 's', st.outline.flat and 'in folders' or 'most changed first' },
-      { 'F', 'since when' },
-      { 'gc', 'all files' },
-    }
+    row = { { 'F', 'since when' }, { 'gc', 'all files' } }
+    if x then
+      table.insert(row, 1, { 's', st.outline.flat and 'in folders' or 'most changed first' })
+    end
+    if reading.path_of(x) then
+      table.insert(row, 1, 'x')
+    end
     seam = { 'q' }
   elseif changes.any() then
     -- the change keys take the room of h, still in ?

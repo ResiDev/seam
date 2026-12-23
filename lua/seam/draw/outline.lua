@@ -126,7 +126,7 @@ end
 function M.head(buf, m, o, x)
   local r = row():add(' Seams', 'SeamLabel')
   if WORDS[o.order] then
-    r:add('   ' .. WORDS[o.order], 'SeamBold')
+    r:add('   ' .. M.order_word(o), 'SeamBold')
   elseif x then
     if x.kind == 'type' then
       r:add(' › ', 'SeamLabel'):add(x.path:match '[^/]+$', 'SeamBold')

@@ -57,7 +57,7 @@ local function plain(groups)
 end
 
 --- The status line: `left` where you are, then `groups` of keys, those
---- that fit, the last group dropped first; a filter with rules said in its
+--- that fit, dropped one by one from the end; a filter with rules said in its
 --- red far right, `F filter 3`, in place of `F filter`.
 ---@param left string
 ---@param groups (string|string[])[][] the row's keys, the pane's, seam's: a key, or a key and its word here
@@ -79,11 +79,11 @@ function M.status(left, groups, rules)
   local wait = require('seam.changes').waiting()
   wait = wait and ('no changes shown yet · ' .. wait .. '…') or nil
   local room = vim.o.columns - 12 - api.nvim_strwidth(left) - (mark and #mark + 3 or 0) - (wait and api.nvim_strwidth(wait) + 3 or 0)
-  while #gs > 1 and api.nvim_strwidth(plain(gs)) > room do
-    table.remove(gs)
-  end
-  while #gs == 1 and #gs[1] > 0 and api.nvim_strwidth(plain(gs)) > room do
-    table.remove(gs[1])
+  while #gs > 0 and api.nvim_strwidth(plain(gs)) > room do
+    table.remove(gs[#gs])
+    if #gs[#gs] == 0 then
+      table.remove(gs)
+    end
   end
   local parts = {}
   for _, g in ipairs(gs) do
