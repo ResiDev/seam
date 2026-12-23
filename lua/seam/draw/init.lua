@@ -128,9 +128,8 @@ local function set(buf, from, rows)
         if v[5] then
           opts.priority = v[5]
         end
-        if v[6] then
-          opts.hl_mode = v[6]
-        end
+        -- a type after a name in the code is on the ground of its line, a diff's green too
+        opts.hl_mode = v[6] or opts.virt_text_pos == 'inline' and 'combine' or nil
         api.nvim_buf_set_extmark(buf, M.ns, row0, v[1], opts)
       end
     end
