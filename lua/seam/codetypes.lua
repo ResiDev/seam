@@ -137,39 +137,6 @@ local function fn_rows(m, path, out, f, name, depth)
   end
 end
 
--- the function node declared on `line`
-local function fn_at(path, line)
-  local root, src = names.tree(path)
-  local l = require('seam.code').file(path).lines[line]
-  if not (root and l) then
-    return nil
-  end
-  local c = #l:match '^%s*'
-  local n = root:named_descendant_for_range(line - 1, c, line - 1, c)
-  while n and n:parent() and n:parent():type() ~= 'program' and n:parent():start() == line - 1 do
-    n = n:parent()
-  end
-  local function first(x)
-    if FN[x:type()] then
-      return x
-    end
-    -- a value is no function, whatever functions it holds, as in seam.written
-    if x:type() == 'variable_declarator' then
-      local v = field(x, 'value')
-      return fn_value(v) and v or nil
-    end
-    for ch in x:iter_children() do
-      if ch:named() then
-        local f = first(ch)
-        if f then
-          return f
-        end
-      end
-    end
-  end
-  return n and first(n), src
-end
-
 -- the declarator of value `name` on `line`
 local function value_at(path, line, name)
   local root, src = names.tree(path)
@@ -226,7 +193,7 @@ end
 ---@param name string
 ---@return seam.TRow[]
 function M.fn(m, path, line, name)
-  local f = fn_at(path, line)
+  local f = written.fn_at(path, line)
   local out = {}
   if f then
     fn_rows(m, path, out, f, name, 0)
