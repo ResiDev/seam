@@ -385,11 +385,11 @@ do
   eq({ rdoc.chunk_stats(repo, doc, listed.chunks[1]) }, numstat 'src/app/lib/a.ts', "a file member's + and - are git's for the file")
   eq({ rdoc.chunk_stats(repo, doc, listed.chunks[2]) }, { 0, 3 }, 'a file the range deleted: all of it removed')
   eq({ rdoc.chunk_stats(repo, doc, mixed.chunks[2]) }, { 2, 0 }, 'a new file: all of it added')
-  eq(rdoc.first_change(repo, doc, 'src/app/lib/a.ts'), 12, 'the first line of a file the range changed')
-  eq(rdoc.unread(repo, doc, 'src/app/old.ts'), 'deleted', 'a file the range deleted is known as deleted')
-  eq(rdoc.unread(repo, doc, 'src/app/new.ts'), nil, 'a file that is there has code to open')
-  eq(rdoc.unread(repo, doc, 'src/app/nope.ts'), 'not found', 'a path at neither end of the range is not found, not deleted')
-  eq(rdoc.unread(repo, doc, 'src/app'), 'a folder', 'a folder is no file')
+  eq(rdoc.first_change(repo, doc, { file = 'src/app/lib/a.ts' }), 12, 'the first line of a file the range changed')
+  eq(rdoc.unread(repo, doc, { file = 'src/app/old.ts' }), 'deleted', 'a file the range deleted is known as deleted')
+  eq(rdoc.unread(repo, doc, { file = 'src/app/new.ts' }), nil, 'a file that is there has code to open')
+  eq(rdoc.unread(repo, doc, { file = 'src/app/nope.ts' }), 'not found', 'a path at neither end of the range is not found, not deleted')
+  eq(rdoc.unread(repo, doc, { file = 'src/app' }), 'a folder', 'a folder is no file')
   eq(#rdoc.chunk_items(repo, doc, { file = 'src/app/nope.ts' }, false), 0, 'a path not found has no lines')
   eq(#rdoc.chunk_items(repo, doc, { file = 'src/app' }, false), 0, 'a folder has no lines')
   local folded = rdoc.chunk_items(repo, doc, listed.chunks[1], false)
@@ -416,7 +416,7 @@ do
   st.screen = nil
   eq(
     vim.tbl_map(function(sp)
-      return sp.chunk.file .. ':' .. (stops.lines_of(sp.chunk))
+      return sp.chunk.file .. ':' .. (rdoc.lines_now(repo, doc, sp.chunk))
     end, stops.list()),
     { 'src/app/lib/a.ts:12', 'src/app/lib/a.ts:11', 'src/app/new.ts:1' },
     'the walk: a file member a stop at its first changed line, a deleted file none'

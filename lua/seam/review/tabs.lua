@@ -36,7 +36,7 @@ local function chunk_place(ch, key)
   if rdoc.whole(ch) then
     return { path = ch.file, chunk = key }
   end
-  local s, e = ch.lines[1], ch.lines[2]
+  local s, e = rdoc.lines_now(st.root, active.doc(), ch)
   local orow = rindex.row(index.model(), ch.file, s, e, ch.label)
   return { path = ch.file, line = s, end_line = e, id = orow.kind == 'fn' and orow.id or nil, chunk = key }
 end
@@ -56,9 +56,9 @@ local function item_place(item)
     if first and rdoc.whole(first.chunk) then
       return { path = first.chunk.file }
     end
-    return first and first.chunk.lines and line_place(first.chunk.file, first.chunk.lines[1]) or nil
+    return first and first.chunk.lines and line_place(first.chunk.file, (rdoc.lines_now(st.root, active.doc(), first.chunk))) or nil
   elseif item.kind == 'thread_item' and item.thread and item.thread.file then
-    return line_place(item.thread.file, (rdoc.thread_range(item.thread)) or 1)
+    return line_place(item.thread.file, (rdoc.thread_range(item.thread, item.thread.file)) or 1)
   end
 end
 

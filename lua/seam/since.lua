@@ -1,6 +1,7 @@
 -- Choosing where the range of changes starts, `f` in the filter: a float with a row a place other branches were left at, the last worked
 -- on first, opening to the commits made here since. With the cursor on one of those,
--- the ones before it, which the range does not hold, are dim. `/` types one by name.
+-- the ones before it, which the range does not hold, are dim. Commits selected with `V` are a range
+-- alone, from the first of them to the last, whatever came after. `/` types one by name.
 local api = vim.api
 local draw = require 'seam.draw'
 local picker = require 'seam.picker'
@@ -49,6 +50,21 @@ function M.left_out(rows, at)
   if last > at then
     return at + 1, last
   end
+end
+
+--- The range of the commits in rows `s` to `e` alone; nil when there is none among them.
+---@param rows seam.SinceRow[]
+---@param s integer
+---@param e integer
+---@return seam.Range|nil
+function M.alone(rows, s, e)
+  local new, old
+  for i = s, e do
+    local c = rows[i] and rows[i].kind == 'commit' and rows[i].commit
+    new, old = new or c or nil, c or old
+  end
+  -- the first commit of all has none before it to name
+  return new and { from = old.from == refs.EMPTY and old.from or old.hash .. '^', to = new.hash } or nil
 end
 
 ---@class seam.SinceFloat
@@ -336,7 +352,7 @@ function M.open(root, range, done, closed)
     border = 'rounded',
     title = { { ' changes since ', 'SeamLabel' } },
     title_pos = 'left',
-    footer = { { ' <CR> show them   l h open and close   - close all   / type one   q back ', 'SeamLabel' } },
+    footer = { { ' <CR> show them   V <CR> the selected commits alone   l h open and close   - close all   / type one   q back ', 'SeamLabel' } },
     footer_pos = 'left',
     zindex = ZINDEX,
   })
@@ -352,15 +368,16 @@ function M.open(root, range, done, closed)
     P.open[T.places[1].from] = true
   end
   local function is_shown(x)
+    if range.to then
+      return x.kind == 'commit' and x.commit.hash == range.to
+    end
     return x.range.from == range.from
   end
   -- the range shown starts at a commit: open the place with the fewest that has it
   if not vim.iter(M.rows(T, {})):any(is_shown) then
     local best
     for _, pl in ipairs(T.places) do
-      if (not best or pl.n < best.n) and vim.iter(pl.commits):any(function(c)
-        return c.from == range.from
-      end) then
+      if (not best or pl.n < best.n) and vim.iter(M.rows({ places = { pl } }, { [pl.from] = true })):any(is_shown) then
         best = pl
       end
     end
@@ -376,6 +393,14 @@ function M.open(root, range, done, closed)
   map('<CR>', function()
     pick(current().range)
   end)
+  vim.keymap.set('x', '<CR>', function()
+    local a, b = vim.fn.line 'v', vim.fn.line '.'
+    api.nvim_feedkeys(vim.keycode '<Esc>', 'nx', false)
+    local some = M.alone(P.rows, math.min(a, b), math.max(a, b))
+    if some then
+      pick(some)
+    end
+  end, { buffer = p.buf, nowait = true, silent = true })
   map('l', open)
   map('<Right>', open)
   map('h', shut)

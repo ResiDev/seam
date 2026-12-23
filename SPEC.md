@@ -465,10 +465,15 @@ Open:
 ## What changed (git)
 
 A range of git, from a commit to the working tree, the files as seam reads
-them. By default from `HEAD`: what isn't committed yet. The range always
-ends at the working tree, so the code drawn is always the range's end and
-the diff can be drawn over it. To see another branch, check it out, or open
-seam in its worktree, and pick its start with `f`. Then:
+them. By default from `HEAD`: what isn't committed yet. Or to another commit
+(2026-12-23): it ended at the working tree always, so to read one commit of a
+branch it had to be checked out. A file at such an end is a version of it
+(`version.lua`), read by a key of its own, `git:<blob>:<path>`, or by its path
+where the disk has the same text, so that who uses what is still said. What
+changed is drawn from the two versions; the tree and the code screen are of
+the files on disk, and a line the range changed is marked there only while it
+still reads so. To see another branch, open seam in its worktree, and pick the
+start with `f`. Then:
 
 - **The range lives in the filter** (`F`), on its first row, above the
   rules: `changes  from HEAD  to the working tree`. `f` works from any row
@@ -1658,6 +1663,18 @@ has no code to open: `deleted`, `not found` at either end of the range,
 after the path in the pane, the name dim in the list. A file the range left
 alone has no lines either until `D` shows them all.
 
+**A section can be of its own commits** (2026-12-23). A review's `diff` is
+`{ from, to }`, no `to` being the working tree, and a section may have one of
+its own: a branch of many commits is then one review, a section a commit, read
+in order with nothing checked out. All of a section is in the version its
+range ends at (`doc.range`, `doc.key`): its files' diffs, the declarations and
+the words its steps name, its notes, its threads and their lines. A thread is
+found by its words in whatever version is drawn, and one of a section with a
+range of its own is not said again in the others, which have the same file. What
+leaves the review goes to the file on disk: `J` maps the line across what
+changed since (`version.now`), says so when the file is not there, and the
+range of the tree and the code screen becomes the section's.
+
 **Its words are its own.** Everything else seam shows it works out from the
 language server, treesitter or git. A review's prose, notes and messages
 are the one exception: written by the agent or by you, shown as the file
@@ -1726,8 +1743,9 @@ changed. The review's file keeps the lines as they were written.
 The words said of a step's lines are in the margin, level with the line
 (`review/margin.lua`), the one place that departs from the marks below: the
 code still reads straight down with nothing among its lines, and the words
-are there when a line raises a question. A note with no room keeps its mark
-and its window. What differs between two moments of a shape is lit
+are there when a line raises a question. On a line that wraps they are at
+the end of its last row. A note with no room keeps its mark and its window.
+What differs between two moments of a shape is lit
 (`review/story.lua`).
 
 **What it says of the code is marked, never drawn among it** (decided
@@ -1827,6 +1845,7 @@ lua/seam/
   review/inline.lua   threads written from code, on any screen that shows it: which thread and which lines the cursor is on, and a thread started, replied to, edited, deleted, labelled and accepted there
   review/compose.lua  the composer: a markdown buffer under the anchored line, or over a message being edited, growing as you type, its label, a dropped draft kept in register "
   review/refs.lua     a backticked reference in a review's prose: the one under the cursor, followed to the code it names (a float to choose when it names several), the cursor moved from one to the next
+  version.lua         a file as a commit has it: its text, the key code reads it by, where a line of it is on disk
   review/stops.lua    the review's members, each group's files or chunks, as the stops the code screen steps through with L H, in the order the review reads: one source of a walk, and the code screen opened on one
   review/picker.lua   gr, from any screen: the reviews in a float over it, the list left and the review under the cursor right
 ```

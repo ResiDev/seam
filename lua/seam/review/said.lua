@@ -107,10 +107,22 @@ function M.fn_of(m, path, s, e)
   return holds or first
 end
 
+-- a note of `chunk` on the file on disk; nil where its lines are not there, the chunk being of a
+-- commit whose lines have changed since
+local function on_disk(doc, chunk, it)
+  local key = require('seam.review.doc').key(doc, chunk)
+  if not it or key == it.path then
+    return it
+  end
+  local version = require 'seam.version'
+  local s, e = version.now(it.path, key, it.s), version.now(it.path, key, it.e)
+  return s and e and vim.tbl_extend('force', it, { s = s, e = e }) or nil
+end
+
 --- Everything the review says of `path` and where: every note on it, and the prose of each
 --- chunk on it, marked on the first line of the function the chunk is about and said of its
 --- head, its doc comment to where its body opens. Those that reach `range`, when given; in the
---- order of their lines.
+--- order of their lines, which are those of the file on disk.
 ---@param doc table|nil
 ---@param path string
 ---@param range? integer[]
@@ -126,7 +138,7 @@ function M.of_file(doc, path, range)
   local look = st.review and st.review.doc == doc and st.review.look or nil
   if look and look.file == path then
     for _, n in ipairs(look.notes or {}) do
-      local it = note_of(n, path)
+      local it = on_disk(doc, look, note_of(n, path))
       local k = it and (it.s .. ':' .. it.e .. '\0' .. it.text)
       if k and not seen[k] then
         seen[k] = true
@@ -140,7 +152,7 @@ function M.of_file(doc, path, range)
       for _, ch in ipairs(grp.chunks or {}) do
         if ch.file == path then
           for _, n in ipairs(ch.notes or {}) do
-            local it = note_of(n, path)
+            local it = on_disk(doc, ch, note_of(n, path))
             local k = it and (it.s .. ':' .. it.e .. '\0' .. it.text)
             if k and not seen[k] then
               seen[k] = true
@@ -152,8 +164,8 @@ function M.of_file(doc, path, range)
           -- a file its group lists is about no function: its group's words are on the group's
           -- row of the review, and marked nowhere in the file
           if (body or sum) and ch.lines ~= nil then
-            local cs = ch.lines and tonumber(ch.lines[1]) or 1
-            local ce = ch.lines and tonumber(ch.lines[2] or ch.lines[1]) or cs
+            local cs, ce = require('seam.review.doc').lines_now(st.root, doc, ch)
+            ce = ce or cs
             local fn = M.fn_of(m, path, cs, ce)
             local at = fn and fn.line or cs
             local it = prose[at]

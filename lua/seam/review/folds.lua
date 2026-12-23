@@ -170,7 +170,7 @@ function M.set_at(win, buf, want_folded, fallback_file)
     ids = m.envelope
   elseif m.kind == 'code' and m.lnum then
     local p = (m.at and m.at.path) or fallback_file
-    local c = p and rdoc.threads_at_line(b.doc, p, m.lnum)[1] or nil
+    local c = p and rdoc.threads_at_line(b.doc, p, m.lnum, m.key, m.sec_id)[1] or nil
     ids = { c and c.id }
   end
   local c = ids[1] and rdoc.thread_by_id(b.doc, ids[1])

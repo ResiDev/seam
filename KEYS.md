@@ -183,7 +183,7 @@ The code's head gives the cursor back to the code. In the pane, the pane's keys;
 
 ## The filter
 
-`F` opens it, on the tree, in the pane and on the code screen, and closes it (`design/mocks/filter-float.png`). It was the lens, on `gl`, which is now left to Vim and to your own keys. A float over the tree. Its first row is the range of changes, `changes  from HEAD  to the working tree`, always ending at the files as they are (to see another branch, check it out), what the signs, `gc`, `]c` `[c` and the diff follow; it is kept while seam is open. Then one row a rule: a folder or file picked, or a pattern typed. In each of contracts, built from and used by, a rule shows `only` what it holds, `hide`s it, or leaves the column be (`·`). It is kept in `.seams/lens.json` at the root of the repository. Each column it hides something from says how many on a line it already has, `+3 hidden  L filter`; nothing hidden gets a row.
+`F` opens it, on the tree, in the pane and on the code screen, and closes it (`design/mocks/filter-float.png`). It was the lens, on `gl`, which is now left to Vim and to your own keys. A float over the tree. Its first row is the range of changes, `changes  from HEAD  to the working tree`, ending at the files as they are unless commits were picked alone (below) or a review's section is of some, what the signs, `gc`, `]c` `[c` and the diff follow; it is kept while seam is open. Then one row a rule: a folder or file picked, or a pattern typed. In each of contracts, built from and used by, a rule shows `only` what it holds, `hide`s it, or leaves the column be (`·`). It is kept in `.seams/lens.json` at the root of the repository. Each column it hides something from says how many on a line it already has, `+3 hidden  L filter`; nothing hidden gets a row.
 
 | Key | Does |
 |---|---|
@@ -195,7 +195,7 @@ The code's head gives the cursor back to the code. In the pane, the pane's keys;
 | `a` | the picker: folders, or type a pattern and it lists what it matches as you type; `<CR>` on the pattern takes all it matches, on a folder or file just that; `<Tab>` picks several. A new rule does nothing until a column is turned |
 | `e` | edit this row's pattern; the panel lists what it matches as you type |
 | `d` | delete this row |
-| `f` | where the range starts, chosen from the list below |
+| `f` | where the range starts, or the commits it is of, chosen from the list below |
 | `x` | the range back to starting at HEAD |
 | `q` `<Esc>` `F` | close |
 
@@ -211,6 +211,7 @@ A pattern is a file name (`*.test.*`), a folder anywhere (`tests/`), a path (`pa
 | `l` `h` | open the row to its commits; close it, from a commit too |
 | `-` | close every row |
 | `<CR>` | the range starts here |
+| `V` `<CR>` | the commits selected, alone: the range ends at the newest of them, whatever came after and whatever is checked out |
 | `/` | type one: every branch, tag and commit by name, or any ref git knows (`HEAD~3`, a hash), taken as it is |
 | `q` `<Esc>` | back, nothing changed |
 

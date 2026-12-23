@@ -565,7 +565,9 @@ function M.thread_rows(t, width, indent)
   local lbl = t.label or 'note'
   local lbl_hl = M.LABEL_HL[lbl] or 'SeamRange'
   local s, e = rdoc.thread_range(t)
-  local at = t.file and { path = t.file, line = e or s or 1 } or nil
+  -- the place on disk to go to; its own lines can be of a commit
+  local ds, de = rdoc.thread_range(t, t.file)
+  local at = t.file and { path = t.file, line = de or ds or e or s or 1 } or nil
   local first_msg = t.messages and t.messages[1] and t.messages[1].text or ''
   local has_title = t.title and t.title ~= '' and t.title ~= first_msg
   local loc = rdoc.thread_loc(t, false)
@@ -677,7 +679,7 @@ function M.splice_code_rows(out, start_idx, path, doc, opts)
   require('seam.review.said').mark(out, start_idx, opts.said or {}, width)
   local by_line, ranges = {}, {}
   if doc and not opts.skip_threads then
-    by_line, ranges = rdoc.threads_for_file(doc, path, opts.range)
+    by_line, ranges = rdoc.threads_for_file(doc, path, opts.range, opts.key, opts.sec_id)
   elseif opts.highlight_range then
     ranges = { { c = { status = 'open' }, s = opts.highlight_range[1], e = opts.highlight_range[2] } }
   end

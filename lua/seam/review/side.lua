@@ -77,14 +77,14 @@ local function under()
     for _, c in ipairs(code.spans(buf, cur[1] - 1)) do
       if type(c[3]) == 'number' then
         local col = cur[2] < c[4] and -1 or (c[3] + math.min(cur[2] - c[4], c[5]))
-        local n = require('seam.names').near(m, meta.at.path, meta.lnum, col)
+        local n = require('seam.names').near(m, meta.at.path, meta.at.line, col)
         if n then
           return sc.name_row(m, { path = meta.at.path }, n)
         end
         break
       end
     end
-    return place_row(m, meta.at.path, meta.lnum)
+    return place_row(m, meta.at.path, meta.at.line)
   end
   for _, rf in ipairs(meta.refs or {}) do
     if cur[2] >= rf.s and cur[2] < rf.e then
@@ -107,7 +107,7 @@ local function under()
   local b = st.review
   local th = b and b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
   if th and th.file then
-    return place_row(m, th.file, rdoc.thread_range(th) or 1)
+    return place_row(m, th.file, rdoc.thread_range(th, th.file) or 1)
   end
 end
 

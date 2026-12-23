@@ -34,14 +34,17 @@ function M.get(doc, m)
             group = { g = #goal.groups + 1, title = grp.title or '?', entries = {} }
             goal.groups[group.g] = group
           end
-          local s = ch.lines and ch.lines[1] or 1
+          local s, e = 1, nil
+          if ch.lines then
+            s, e = rdoc.lines_now(st.root, doc, ch)
+          end
           local en = {
             n = goal.n,
             g = group.g,
             si = si,
             file = ch.file,
             s = s,
-            e = ch.lines and (ch.lines[2] or s) or math.huge,
+            e = ch.lines and (e or s) or math.huge,
             whole = not ch.lines,
             title = group.title,
             goal = goal.title,
@@ -136,7 +139,7 @@ function M.open_threads(doc, m)
         dir = dir:match '^(.+)/[^/]+$'
       end
       -- Match smallest enclosing function/component node if anchored to lines
-      local s, e = rdoc.thread_range(t)
+      local s, e = rdoc.thread_range(t, t.file)
       if s and by_file_nodes[t.file] then
         local best = nil
         for _, n in ipairs(by_file_nodes[t.file]) do
@@ -241,7 +244,8 @@ function M.chunk_row(m, chunk)
   if not chunk.lines then
     return { kind = 'file', path = chunk.file, key = 'f:' .. chunk.file }
   end
-  return M.row(m, chunk.file, chunk.lines[1], chunk.lines[2], chunk.label)
+  local s, e = rdoc.lines_now(st.root, st.review and st.review.doc, chunk)
+  return M.row(m, chunk.file, s, e, chunk.label)
 end
 
 return M

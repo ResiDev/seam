@@ -523,12 +523,7 @@ function M.show(doc, opts)
     st.reviews_cache = nil
     st.review = active.new_state(doc)
     active.watch()
-    local base = rdoc.base_ref(doc)
-    if base and base ~= '' then
-      st.range = { from = base }
-      st.diff = true
-      S().ask_changes()
-    end
+    active.show_range(doc)
   end
   if not (st.review and st.review.doc) then
     vim.notify('seam: no review loaded', vim.log.levels.WARN)

@@ -12,13 +12,18 @@
 -- read as a chunk too, `{ file, lines, label, summary, notes, step = … }`, its lines looked up
 -- from the declaration it names (`at`) each time the review is read, so an edit above them moves
 -- nothing. A section may have `data`: the shapes the steps change, each filled in at a few moments.
+--
+-- What a review is of is a range, its `diff`: from a commit to the working tree, or with `to` to
+-- another commit. A section may have one of its own, so that one review reads a branch commit by
+-- commit. The code, the lines and the notes of a section are then those of the commit its range ends
+-- at, read by the key of that version (seam.version), whatever is checked out.
 local changes = require 'seam.changes'
 local code = require 'seam.code'
 local diff = require 'seam.diff'
+local version = require 'seam.version'
 local where = require 'seam.review.where'
 local M = {}
 
-local old_cache = {}
 local diff_cache = {}
 local unread_cache = {}
 local stat_cache = {}
@@ -35,18 +40,10 @@ M.LABEL_META = {
 }
 
 function M.reset_cache()
-  old_cache = {}
+  version.reset()
   diff_cache = {}
   unread_cache = {}
   stat_cache = {}
-end
-
-local function lines_of(text)
-  local out = vim.split((text:gsub('\r\n', '\n')), '\n', { plain = true })
-  if out[#out] == '' then
-    out[#out] = nil
-  end
-  return out
 end
 
 --- A path's last part.
@@ -67,6 +64,74 @@ function M.base_ref(doc)
     return doc.base
   end
   return 'HEAD'
+end
+
+---@class seam.ReviewRange what a section of a review, or all of it, is of
+---@field from string
+---@field to string|nil a commit; nil is the working tree
+---@field own string|nil the section's id, when the range is its own
+
+-- by a section and all it has: its chunks, its shapes, its threads and what their messages bring.
+-- What is in none has the review's
+local ranges = setmetatable({}, { __mode = 'k' })
+
+local function ref(x)
+  return type(x) == 'string' and x ~= '' and x or nil
+end
+
+--- The range of a section, or of a chunk, a shape or a thread of one; the review's, with none.
+---@param doc table|nil
+---@param of? table
+---@return seam.ReviewRange
+function M.range(doc, of)
+  if of and ranges[of] then
+    return ranges[of]
+  end
+  return { from = M.base_ref(doc), to = doc and type(doc.diff) == 'table' and ref(doc.diff.to) or nil }
+end
+
+-- each section's range given to what it has, and what git is asked of the commits at their ends
+-- asked together
+local function add_ranges(doc, root)
+  local specs, by = {}, {}
+  local whole = M.range(doc)
+  local function give(x, r, path)
+    ranges[x] = r
+    if path then
+      specs[#specs + 1] = { r.from, path }
+      if r.to then
+        specs[#specs + 1] = { r.to, path }
+      end
+    end
+  end
+  for _, sec in ipairs(doc.sections) do
+    local own = type(sec.diff) == 'table' and sec.diff or nil
+    local r = own and { from = ref(own.from) or whole.from, to = ref(own.to) or whole.to, own = sec.id } or whole
+    by[sec.id] = r
+    give(sec, r)
+    for _, d in ipairs(type(sec.data) == 'table' and sec.data or {}) do
+      if type(d) == 'table' then
+        give(d, r, type(d.file) == 'string' and d.file or nil)
+      end
+    end
+    for _, grp in ipairs(sec.groups) do
+      for _, chunk in ipairs(grp.chunks) do
+        give(chunk, r, chunk.file)
+      end
+    end
+  end
+  for _, t in ipairs(doc.threads) do
+    local r = t.section and by[t.section] or whole
+    give(t, r, t.file)
+    for _, msg in ipairs(t.messages) do
+      for _, chunk in ipairs(type(msg.chunks) == 'table' and msg.chunks or {}) do
+        give(chunk, r, chunk.file)
+      end
+    end
+  end
+  if root then
+    version.together(root, specs)
+  end
 end
 
 local function normalize_chunk(chunk)
@@ -132,10 +197,78 @@ local function root_of(doc)
   return dir and vim.fs.dirname(dir) or nil
 end
 
+-- the key code reads `path` by at the end of the range `r`; nil where it is not there
+local function key_at(root, r, path)
+  if not r.to then
+    return path
+  end
+  local v = version.get(root, r.to, path)
+  return v and not v.why and version.key(path, v.blob, v.lines) or nil
+end
+
+--- The key code reads the file of a chunk, a shape or a thread by (seam.version): the path itself
+--- while its range ends at the working tree, or reads the same there. Nil where it is not there.
+---@param doc table|nil
+---@param of table
+---@return string|nil
+function M.key(doc, of)
+  local root = doc and root_of(doc)
+  if not (root and of.file) then
+    return of.file
+  end
+  return key_at(root, M.range(doc, of), of.file)
+end
+
+--- `chunk` made here of lines of the thread or shape `of`: of the range that is of, or, where a
+--- thread is on the file on disk alone, of the range to there.
+---@param doc table
+---@param chunk table
+---@param of table
+---@return table chunk
+function M.within(doc, chunk, of)
+  local r = M.range(doc, of)
+  ranges[chunk] = M.adrift(of) == false and M.key_of(of) == chunk.file and { from = r.from, own = r.own } or r
+  return chunk
+end
+
+--- The first line of a chunk in the version its range ends at: of its lines, else the first changed.
+---@param root string
+---@param doc table|nil
+---@param chunk table
+---@return integer
+function M.first_line(root, doc, chunk)
+  return chunk.lines and chunk.lines[1] or M.first_change(root, doc, chunk) or 1
+end
+
+--- Where a chunk's lines are in the file on disk, for what goes to it, its first line as
+--- `first_line` has it. Of lines not there any more, where they would be.
+---@param root string
+---@param doc table|nil
+---@param chunk table
+---@return integer line, integer|nil end_line nil for a chunk with no lines
+function M.lines_now(root, doc, chunk)
+  local key = M.key(doc, chunk)
+  local function now(l)
+    return (select(2, version.now(chunk.file, key, l)))
+  end
+  return now(M.first_line(root, doc, chunk)), chunk.lines and chunk.lines[2] and now(chunk.lines[2]) or nil
+end
+
+--- A chunk's place on disk, for its row's `at`; false for one with no file.
+---@param root string
+---@param doc table|nil
+---@param chunk table
+---@return { path: string, line: integer }|false
+function M.at(root, doc, chunk)
+  return chunk.file and { path = chunk.file, line = (M.lines_now(root, doc, chunk)) } or false
+end
+
 -- where a step's code and what is said of it are in the files as they are now. `missing` lists
 -- what is no longer there, as the review wrote it
 local function anchor_step(root, chunk)
   local step = chunk.step
+  local key = ranges[chunk] and key_at(root, ranges[chunk], step.file) or nil
+  local F = key and where.at(root, step.file, key)
   chunk.missing = nil
   local function lost(what)
     chunk.missing = chunk.missing or {}
@@ -143,7 +276,7 @@ local function anchor_step(root, chunk)
   end
   local s, e
   if step.at then
-    local found = where.find(root, step.file, step.at)
+    local found = where.find(F, step.at)
     if found then
       s, e = found.s, found.e
     else
@@ -154,8 +287,8 @@ local function anchor_step(root, chunk)
     e = tonumber(step.lines[2] or step.lines[1])
   end
   if s and type(step.from) == 'string' then
-    local first = where.line(root, step.file, step.from, s, e)
-    local last = first and (type(step.to) ~= 'string' and first or where.line(root, step.file, step.to, first, e))
+    local first = where.line(F, step.from, s, e)
+    local last = first and (type(step.to) ~= 'string' and first or where.line(F, step.to, first, e))
     if last then
       s, e = first, last
     else
@@ -169,16 +302,16 @@ local function anchor_step(root, chunk)
     return
   end
   for _, n in ipairs(type(step.notes) == 'table' and step.notes or {}) do
-    local l = type(n.on) == 'string' and where.line(root, step.file, n.on, s, e) or nil
+    local l = type(n.on) == 'string' and where.line(F, n.on, s, e) or nil
     if l and type(n.text) == 'string' then
-      local z = type(n.to) == 'string' and where.line(root, step.file, n.to, l, e) or l
+      local z = type(n.to) == 'string' and where.line(F, n.to, l, e) or l
       table.insert(chunk.notes, { line = l, lines = { l, z }, text = n.text })
     else
       lost(tostring(n.on))
     end
   end
   for name, text in pairs(type(step.names) == 'table' and step.names or {}) do
-    local l = where.name(root, step.file, name, s, e)
+    local l = where.name(F, name, s, e)
     if l then
       table.insert(chunk.notes, { line = l, text = text, name = name })
     else
@@ -205,33 +338,60 @@ local function add_steps(grp)
   grp.chunks = vim.list_extend(out, grp.chunks)
 end
 
--- where a thread's lines are now, the file keeping where they were: `{ s, e }`, or false when the
--- code it was on is not there any more. None for a thread where it was written
-local now = setmetatable({}, { __mode = 'k' })
+---@class seam.ThreadPlaces where a thread's lines are, looked up by what the first and the last of them
+--- read, in each version of its file asked for
+---@field root string
+---@field key string|nil the version it is of: the one its range ends at
+---@field at table<string, integer[]|false> by version; false where the code it was on is not there
 
--- a thread's lines looked up by what the first and the last of them read
+local places = setmetatable({}, { __mode = 'k' }) ---@type table<table, seam.ThreadPlaces>
+
+local function place_in(t, key)
+  local P = places[t]
+  if P.at[key] == nil then
+    local s = tonumber(t.lines[1])
+    local e = tonumber(t.lines[2]) or s
+    local from, to = t.from, t.to or t.from
+    if type(from) ~= 'string' or type(to) ~= 'string' or vim.trim(from) == '' then
+      -- no words to look for: where it was written
+      P.at[key] = { s, e }
+    else
+      local ns, ne = where.follow(where.at(P.root, t.file, key), s, e, from, to)
+      P.at[key] = ns and { ns, ne } or false
+    end
+  end
+  return P.at[key]
+end
+
+-- a thread's lines looked up in the version it is of. One started on the code on disk, of lines the
+-- version its range ends at has not, is of the file on disk
 local function follow_thread(root, t)
-  now[t] = nil
-  local l = t.file and type(t.lines) == 'table' and t.lines or nil
-  local from, to = t.from, t.to or t.from
-  if not (l and tonumber(l[1]) and type(from) == 'string' and type(to) == 'string' and vim.trim(from) ~= '') then
+  places[t] = nil
+  if not (t.file and type(t.lines) == 'table' and tonumber(t.lines[1])) then
     return
   end
-  local s = tonumber(l[1])
-  local e = tonumber(l[2]) or s
-  local ns, ne = where.follow(root, t.file, s, e, from, to)
-  if not ns then
-    now[t] = false
-  elseif ns ~= s or ne ~= e then
-    now[t] = { ns, ne }
+  local key = ranges[t] and key_at(root, ranges[t], t.file) or nil
+  places[t] = { root = root, key = key, at = {} }
+  if key ~= t.file and not (key and place_in(t, key)) and place_in(t, t.file) then
+    places[t].key = t.file
+  elseif key then
+    place_in(t, key)
   end
+end
+
+--- The key of the version of its file a thread is of; nil where it is not there, or on no line.
+---@param t table
+---@return string|nil
+function M.key_of(t)
+  return places[t] and places[t].key
 end
 
 --- Is the code a thread was started on gone, or changed past knowing? Its lines are then where it was.
 ---@param t table
 ---@return boolean
 function M.adrift(t)
-  return now[t] == false
+  local P = places[t]
+  return P ~= nil and P.key ~= nil and P.at[P.key] == false
 end
 
 --- The lines of every step and of every thread looked up in the files as they are now. `_anchored`
@@ -346,25 +506,26 @@ function M.whose_move(t)
   return 'you'
 end
 
---- Start/end line numbers of a thread in the file as it is now (or nil, nil if unanchored/general).
----@param t table
+--- A thread's first and last line in the version of its file it is of; with `key` in that one, where
+--- `t.file` is the file on disk. None for a thread on no line, nor where that version has not its code.
+---@param t table|nil
+---@param key? string
 ---@return integer|nil, integer|nil
-function M.thread_range(t)
-  if not t then
+function M.thread_range(t, key)
+  local s = t and type(t.lines) == 'table' and tonumber(t.lines[1])
+  if not s then
     return nil, nil
   end
-  local lines = now[t] or t.lines
-  if type(lines) == 'table' and lines[1] then
-    local s = tonumber(lines[1])
-    local e = tonumber(lines[2] or lines[1])
-    if s and e then
-      if e < s then
-        s, e = e, s
-      end
-      return s, e
-    end
+  local e = tonumber(t.lines[2]) or s
+  local P = places[t]
+  key = key or P and P.key
+  local at = P and key and place_in(t, key)
+  if at then
+    s, e = at[1], at[2]
+  elseif P and at == false and key ~= P.key then
+    return nil, nil
   end
-  return nil, nil
+  return math.min(s, e), math.max(s, e)
 end
 
 --- Format `file:s` or `file:s-e` (or `'general'` when unanchored).
@@ -438,6 +599,7 @@ local function normalize(data)
   for i, t in ipairs(data.threads) do
     normalize_thread(t, i)
   end
+  add_ranges(data, root_of(data))
   M.anchor(data)
 end
 
@@ -528,17 +690,21 @@ function M.moment(data, name)
   end
 end
 
---- Where a shape's type is declared, as the file is now.
+--- Where a shape's type is declared: `path` and `line` on disk, for what goes to it, and its lines
+--- in the version its section is of, read by `key`.
 ---@param doc table
 ---@param data seam.Data
----@return { path: string, line: integer, end_line: integer }|nil
+---@return { path: string, line: integer, end_line: integer, lines: integer[], key: string }|nil
 function M.data_place(doc, data)
   local root = root_of(doc)
-  if not (root and data.file and data.at) then
+  local key = root and type(data.file) == 'string' and data.at and M.key(doc, data)
+  local w = key and where.find(where.at(root, data.file, key), data.at)
+  if not w then
     return nil
   end
-  local w = where.find(root, data.file, data.at)
-  return w and { path = data.file, line = w.s, end_line = w.e } or nil
+  local _, line = version.now(data.file, key, w.s)
+  local _, last = version.now(data.file, key, w.e)
+  return { path = data.file, line = line, end_line = last, lines = { w.s, w.e }, key = key }
 end
 
 ---@class seam.Change what a step does to one shape
@@ -609,15 +775,16 @@ function M.problems(doc)
     out[#out + 1] = string.format(...)
   end
   local root = root_of(doc)
-  local function near(file, name)
-    local found = root and type(file) == 'string' and type(name) == 'string' and where.near(root, file, name)
+  local function near(of, name)
+    local key = root and type(of.file) == 'string' and type(name) == 'string' and M.key(doc, of)
+    local found = key and where.near(where.at(root, of.file, key), name)
     return found and (' (there is %s)'):format(found) or ''
   end
   for si, sec in ipairs(doc.sections or {}) do
     local at = 'section ' .. si
     for _, d in ipairs(M.data(sec)) do
       if (d.file or d.at) and not M.data_place(doc, d) then
-        say('%s, data %s: no declaration %s in %s%s', at, d.name or d.id, tostring(d.at), tostring(d.file), near(d.file, d.at))
+        say('%s, data %s: no declaration %s in %s%s', at, d.name or d.id, tostring(d.at), tostring(d.file), near(d, d.at))
       end
       if #(d.moments or {}) == 0 then
         say('%s, data %s: no moments, so nothing shows it filled in', at, d.name or d.id)
@@ -626,7 +793,7 @@ function M.problems(doc)
     for _, s in ipairs(M.steps(sec)) do
       for _, lost in ipairs(s.chunk.missing or {}) do
         local step = s.chunk.step
-        say('%s, step %d: not in %s: %s%s', at, s.chunk.n, step.file, lost, lost == step.at and near(step.file, step.at) or '')
+        say('%s, step %d: not in %s: %s%s', at, s.chunk.n, step.file, lost, lost == step.at and near(s.chunk, step.at) or '')
       end
       for _, c in ipairs(s.chunk.step.changes or {}) do
         local d = type(c.data) == 'string' and M.data_of(sec, c.data)
@@ -844,104 +1011,128 @@ function M.members_text(chunks)
   return table.concat(parts, ' · ')
 end
 
---- Lines of `path` at git ref `base` (cached, works for TS and non-TS files).
-function M.old_version(root, base, path)
-  local key = 'review:' .. base .. ':' .. path
-  local cached = old_cache[key]
-  if cached ~= nil then
-    return cached.lines, cached.vkey
+-- `path` at the start of the range `r`: its lines, none where it was not there, and their key
+local function before(root, r, path)
+  local v = version.get(root, r.from, path)
+  if not v or v.why then
+    return {}, nil
   end
-  local C = changes.get()
-  if C and C.root == root and C.range.from == base and C.old[path] then
-    local vk = changes.key(C, path, 'from')
-    old_cache[key] = { lines = C.old[path], vkey = vk }
-    return C.old[path], vk
+  local key = 'git:' .. v.blob .. ':' .. path
+  if not code.has(key) then
+    code.virtual(key, path, v.lines)
   end
-  local r = vim.system({ 'git', '-C', root, 'show', base .. ':./' .. path }, { text = false }):wait()
-  local lines = (r.code == 0 and r.stdout) and lines_of(r.stdout) or {}
-  local vkey = nil
-  if #lines > 0 then
-    if not code.has(key) then
-      code.virtual(key, path, lines)
-    end
-    vkey = key
+  return v.lines, key
+end
+
+-- why the file on disk has no lines to read; true when there is none
+local function disk_why(root, path)
+  local stt = vim.uv.fs_stat(root .. '/' .. path)
+  if not stt then
+    return true
+  elseif stt.type == 'directory' then
+    return 'a folder'
   end
-  old_cache[key] = { lines = lines, vkey = vkey }
-  return lines, vkey
+  local fd = io.open(root .. '/' .. path, 'rb')
+  local head = fd and fd:read(8000) or ''
+  if fd then
+    fd:close()
+  end
+  return head:find('\0', 1, true) and 'binary' or false
+end
+
+local function cache_key(root, r, path)
+  return table.concat({ root, r.from, r.to or '', path }, '|')
 end
 
 -- Why `path` has no lines to diff, or false: `deleted` by the range, `not found` at either end
 -- of it, `a folder`, `binary`. A review's `files` are written by an agent, so any path can be there.
-local function unread(root, base, path)
-  local ck = root .. '|' .. base .. '|' .. path
+local function unread(root, r, path)
+  local ck = cache_key(root, r, path)
   local hit = unread_cache[ck]
   if hit ~= nil then
     return hit
   end
-  local stt = vim.uv.fs_stat(root .. '/' .. path)
-  if not stt then
-    hit = #(M.old_version(root, base, path)) > 0 and 'deleted' or 'not found'
-  elseif stt.type == 'directory' then
-    hit = 'a folder'
+  if r.to then
+    local v = version.get(root, r.to, path)
+    hit = not v or v.why or false
   else
-    local fd = io.open(root .. '/' .. path, 'rb')
-    local head = fd and fd:read(8000) or ''
-    if fd then
-      fd:close()
-    end
-    hit = head:find('\0', 1, true) and 'binary' or false
+    hit = disk_why(root, path)
+  end
+  if hit == true then
+    hit = #(before(root, r, path)) > 0 and 'deleted' or 'not found'
   end
   unread_cache[ck] = hit
   return hit
 end
 
---- Why a path a review names has no code to open, or nil: `deleted`, `not found`, `a folder`,
---- `binary`.
+--- Why the file of a chunk has no code to show at the end of its range, or nil: `deleted`,
+--- `not found`, `a folder`, `binary`.
 ---@param root string
 ---@param doc table|nil
----@param path string
+---@param chunk table
 ---@return string|nil
-function M.unread(root, doc, path)
-  return unread(root, M.base_ref(doc), path) or nil
+function M.unread(root, doc, chunk)
+  return unread(root, M.range(doc, chunk), chunk.file) or nil
 end
 
---- Full unfolded diff items for `path` between `base` and working tree (cached).
-function M.file_items(root, base, path)
-  local ck = root .. '|' .. base .. '|' .. path
+--- Why the file of a chunk cannot be opened, as `unread` says it, or nil: of the file on disk, which
+--- is what opens, whatever commit its range ends at. One that commit has and the disk has not is
+--- `not on disk`.
+---@param root string
+---@param doc table|nil
+---@param chunk table
+---@return string|nil
+function M.unopened(root, doc, chunk)
+  local r = M.range(doc, chunk)
+  local why = unread(root, { from = r.from }, chunk.file)
+  if why and r.to and not vim.uv.fs_stat(root .. '/' .. chunk.file) and version.get(root, r.to, chunk.file) then
+    return 'not on disk'
+  end
+  return why or nil
+end
+
+--- Full unfolded diff items for the file of `chunk` over its range (cached), and the keys of the
+--- file at either end.
+---@param root string
+---@param doc table|nil
+---@param chunk table
+---@return seam.DiffItem[], string|nil, string|nil
+function M.file_items(root, doc, chunk)
+  local r, path = M.range(doc, chunk), chunk.file
+  local ck = cache_key(root, r, path)
   local hit = diff_cache[ck]
   if hit then
     return hit.items, hit.ka, hit.kb
   end
-  local why = unread(root, base, path)
+  local why = unread(root, r, path)
   if why and why ~= 'deleted' then
     diff_cache[ck] = { items = {} }
     return {}, nil, nil
   end
-  local A, ka = M.old_version(root, base, path)
-  local B = code.file(path).lines
-  local kb = #B > 0 and path or nil
-  local items = diff.items(A, B, { fold = false })
-  hit = { items = items, ka = ka, kb = kb }
+  local A, ka = before(root, r, path)
+  local kb = key_at(root, r, path)
+  local B = changes.lines(kb)
+  hit = { items = diff.items(A, B, { fold = false }), ka = ka, kb = #B > 0 and kb or nil }
   diff_cache[ck] = hit
-  return items, ka, kb
+  return hit.items, hit.ka, hit.kb
 end
 
--- A whole file between `base` and the working tree: the lines added and removed, counted as
+-- A whole file over the range `r`: the lines added and removed, counted as
 -- the tree counts a file's (seam.changes), so a file's row says the same on both; and the first
 -- line of it that changed. Cheap beside the laid-out diff, which a list of files does not need.
-local function file_stat(root, base, path)
-  local ck = root .. '|' .. base .. '|' .. path
+local function file_stat(root, r, path)
+  local ck = cache_key(root, r, path)
   local hit = stat_cache[ck]
   if hit then
     return hit
   end
-  local why = unread(root, base, path)
+  local why = unread(root, r, path)
   if why and why ~= 'deleted' then
     stat_cache[ck] = { add = 0, del = 0 }
     return stat_cache[ck]
   end
-  local B = code.file(path).lines
-  local a, b = table.concat((M.old_version(root, base, path)), '\n'), table.concat(B, '\n')
+  local B = changes.lines(key_at(root, r, path))
+  local a, b = table.concat((before(root, r, path)), '\n'), table.concat(B, '\n')
   hit = { add = 0, del = 0 }
   if a ~= b then
     local function text(t)
@@ -958,14 +1149,14 @@ local function file_stat(root, base, path)
   return hit
 end
 
---- The first line of `path` that the review's range changed, as the file is now: where the
---- cursor goes in a whole file. Nil where nothing changed, or the file is gone.
+--- The first line of a chunk's file that its range changed, as the file is at the end of it: where
+--- the cursor goes in a whole file. Nil where nothing changed, or the file is gone.
 ---@param root string
 ---@param doc table
----@param path string
+---@param chunk table
 ---@return integer|nil
-function M.first_change(root, doc, path)
-  return file_stat(root, M.base_ref(doc), path).first
+function M.first_change(root, doc, chunk)
+  return file_stat(root, M.range(doc, chunk), chunk.file).first
 end
 
 local function fold_items(items, ctx, keep_lines)
@@ -1014,8 +1205,7 @@ end
 --- file's whole diff, its unchanged runs folded. A chunk with no lines is the file's diff folded,
 --- and with `whole_file` every line of the file.
 function M.chunk_items(root, doc, chunk, whole_file, keep_lines)
-  local base = M.base_ref(doc)
-  local all, ka, kb = M.file_items(root, base, chunk.file)
+  local all, ka, kb = M.file_items(root, doc, chunk)
   if not chunk.lines then
     if whole_file then
       return all, ka, kb
@@ -1043,7 +1233,7 @@ function M.chunk_items(root, doc, chunk, whole_file, keep_lines)
     end
   end
   if #sliced == 0 then
-    local B = code.file(chunk.file).lines
+    local B = changes.lines(kb)
     for l = math.max(1, s), math.min(#B, e) do
       sliced[#sliced + 1] = { kind = 'same', b = l }
     end
@@ -1054,7 +1244,7 @@ end
 --- The lines a chunk added and removed: those its diff draws; with no lines, its whole file's.
 function M.chunk_stats(root, doc, chunk)
   if not chunk.lines then
-    local s = file_stat(root, M.base_ref(doc), chunk.file)
+    local s = file_stat(root, M.range(doc, chunk), chunk.file)
     return s.add, s.del
   end
   local items = M.chunk_items(root, doc, chunk, false)
@@ -1080,38 +1270,51 @@ function M.thread_by_id(doc, id)
   return nil
 end
 
+-- Is a thread another section's than `sec_id`, whose range is its own? The same file is then in
+-- many sections, a commit each, and a thread said of one of them is not said again in the rest.
+local function elsewhere(t, sec_id)
+  local r = ranges[t]
+  return sec_id ~= nil and t.section ~= nil and t.section ~= sec_id and r ~= nil and r.own ~= nil
+end
+
 --- Threads matching a file (and optional chunk line range), indexed by `end_line` (`by_line[e]`),
 --- plus multi-line `ranges` (`{ c, s, e }`) and `unlined`.
-function M.threads_for_file(doc, path, range)
-  local by_line, ranges, unlined = {}, {}, {}
+---@param doc table|nil
+---@param path string
+---@param range? integer[]
+---@param key? string the version of the file whose lines they are; the file on disk with none
+---@param sec_id? string the section they are asked for in
+function M.threads_for_file(doc, path, range, key, sec_id)
+  local by_line, spans, unlined = {}, {}, {}
   local rs = range and range[1] or nil
   local re = range and (range[2] or range[1]) or nil
   for _, t in ipairs(doc and doc.threads or {}) do
-    if t.file == path then
-      local s, e = M.thread_range(t)
+    if t.file == path and not elsewhere(t, sec_id) then
+      local s, e = M.thread_range(t, key or path)
       if s and e then
         local overlaps = not rs or (e >= math.max(1, rs - 2) and s <= re + 2)
         if overlaps then
           by_line[e] = by_line[e] or {}
           by_line[e][#by_line[e] + 1] = t
           if e > s then
-            ranges[#ranges + 1] = { c = t, s = s, e = e }
+            spans[#spans + 1] = { c = t, s = s, e = e }
           end
         end
-      elseif not rs then
+      elseif not rs and not t.lines then
         unlined[#unlined + 1] = t
       end
     end
   end
-  return by_line, ranges, unlined
+  return by_line, spans, unlined
 end
 
---- Threads covering `path:line` (exact line or range `[s, e]` containing `line`).
-function M.threads_at_line(doc, path, line)
+--- Threads covering `path:line` (exact line or range `[s, e]` containing `line`), `key` and `sec_id`
+--- as for `threads_for_file`.
+function M.threads_at_line(doc, path, line, key, sec_id)
   local out = {}
   for _, t in ipairs(doc and doc.threads or {}) do
-    if t.file == path then
-      local s, e = M.thread_range(t)
+    if t.file == path and not elsewhere(t, sec_id) then
+      local s, e = M.thread_range(t, key or path)
       if s and e and line >= s and line <= e then
         out[#out + 1] = t
       end
@@ -1120,36 +1323,33 @@ function M.threads_at_line(doc, path, line)
   return out
 end
 
+-- does the chunk hold the thread's lines, or lines near them? One with no lines holds its whole file
+local function holds(doc, chunk, t)
+  if not t.file or chunk.file ~= t.file then
+    return false
+  elseif not t.lines then
+    return true
+  end
+  local s, e = M.thread_range(t, M.key(doc, chunk) or t.file)
+  local l = chunk.lines
+  return s ~= nil and (not l or (e >= math.max(1, l[1] - 2) and s <= (l[2] or l[1]) + 2))
+end
+M.holds = holds
+
 --- Threads belonging to any file/range in `sec` (or explicitly tagged `t.section == sec.id`).
 function M.section_threads(doc, sec)
-  local seen, out = {}, {}
-  local file_ranges = {}
-  for _, entry in ipairs(M.section_chunks(sec)) do
-    local ch = entry.chunk
-    file_ranges[ch.file] = file_ranges[ch.file] or {}
-    -- a chunk with no lines is the whole file: every thread in it
-    file_ranges[ch.file][#file_ranges[ch.file] + 1] = ch.lines or false
-  end
+  local out = {}
+  local chunks = M.section_chunks(sec)
   for _, t in ipairs(doc and doc.threads or {}) do
-    local hit = false
     if t.section == sec.id then
-      hit = true
-    elseif t.file and file_ranges[t.file] then
-      local s, e = M.thread_range(t)
-      if not s then
-        hit = true
-      else
-        for _, r in ipairs(file_ranges[t.file]) do
-          if not r or (e >= math.max(1, r[1] - 2) and s <= (r[2] or r[1]) + 2) then
-            hit = true
-            break
-          end
+      out[#out + 1] = t
+    elseif t.file and not elsewhere(t, sec.id) then
+      for _, entry in ipairs(chunks) do
+        if holds(doc, entry.chunk, t) then
+          out[#out + 1] = t
+          break
         end
       end
-    end
-    if hit and not seen[t.id] then
-      seen[t.id] = true
-      out[#out + 1] = t
     end
   end
   return out
@@ -1167,16 +1367,10 @@ function M.section_of_thread(doc, t)
       end
     end
   end
-  if t.file then
-    local s, e = M.thread_range(t)
-    for si, sec in ipairs(doc.sections or {}) do
-      for _, entry in ipairs(M.section_chunks(sec)) do
-        local ch = entry.chunk
-        if ch.file == t.file then
-          if not ch.lines or not s or (e >= math.max(1, ch.lines[1] - 2) and s <= (ch.lines[2] or ch.lines[1]) + 2) then
-            return si
-          end
-        end
+  for si, sec in ipairs(doc.sections or {}) do
+    for _, entry in ipairs(M.section_chunks(sec)) do
+      if holds(doc, entry.chunk, t) then
+        return si
       end
     end
   end
@@ -1190,7 +1384,7 @@ end
 ---@return table[]
 function M.chunk_threads(doc, chunk)
   local out = {}
-  local by_line = M.threads_for_file(doc, chunk.file, chunk.lines)
+  local by_line = M.threads_for_file(doc, chunk.file, chunk.lines, M.key(doc, chunk), M.range(doc, chunk).own)
   local lines = vim.tbl_keys(by_line)
   table.sort(lines)
   for _, l in ipairs(lines) do
@@ -1240,7 +1434,7 @@ function M.section_stats(root, doc, sec)
       -- a file some group lists whole is counted once, its chunks' lines being among its own
       if whole[c.file] == true then
         whole[c.file] = 'counted'
-        local s = file_stat(root, M.base_ref(doc), c.file)
+        local s = file_stat(root, M.range(doc, c), c.file)
         add, del = add + s.add, del + s.del
       elseif not whole[c.file] then
         local a, d = M.chunk_stats(root, doc, c)
@@ -1306,6 +1500,12 @@ function M.add_thread(doc, anchor, text, opts)
     },
   }
   doc.threads[#doc.threads + 1] = t
+  for _, sec in ipairs(doc.sections or {}) do
+    if t.section and sec.id == t.section then
+      ranges[t] = ranges[sec]
+    end
+  end
+  ranges[t] = ranges[t] or M.range(doc)
   local root = root_of(doc)
   if root then
     -- its file read now, so that it changing is seen

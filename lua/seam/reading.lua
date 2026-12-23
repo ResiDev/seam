@@ -717,13 +717,16 @@ end
 -- ticks older than this are dropped as the next is made
 local KEEP = 90 * 24 * 3600
 
--- what a file was and is: git's blob at the range's start, and its text now
+-- what a file was and is: git's blob at the range's start, and its text at the end, git's name for
+-- that too when the end is a commit
 local function mark(C, path)
   C.read_marks = C.read_marks or {}
   local k = C.read_marks[path]
   if not k then
     local now = 'gone'
-    if (C.files[path] or (C.others[path] or {}).state) ~= 'gone' then
+    if C.range.to then
+      now = C.ends[path] or 'gone'
+    elseif (C.files[path] or (C.others[path] or {}).state) ~= 'gone' then
       local s = vim.uv.fs_stat(C.root .. '/' .. path)
       -- a submodule is a folder: opened as a file is, and then not read
       local f = s and s.type == 'file' and s.size < 2e6 and io.open(C.root .. '/' .. path, 'rb')

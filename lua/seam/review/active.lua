@@ -267,6 +267,20 @@ function M.prompt_new(cb)
   end)
 end
 
+--- The range the tree and the code screen show from now on: the review's, or that of what is gone to
+--- in it, `of`, a section's own. The diff is on.
+---@param doc table
+---@param of? table a section, or a chunk, a shape or a thread of one
+function M.show_range(doc, of)
+  local r, now = rdoc.range(doc, of), st.range
+  if of and now and now.from == r.from and now.to == r.to then
+    return
+  end
+  st.range = { from = r.from, to = r.to }
+  st.diff = true
+  S().ask_changes()
+end
+
 --- Ensure an active review exists before creating a thread from normal Seam:
 --- if one is active, runs `cb(doc)` immediately; else the reviews float, `cb` once one is chosen.
 ---@param cb fun(doc: table)
@@ -296,12 +310,7 @@ function M.choose(path)
     b.sec_cursors = {}
     b.pane_mode = 'Explain'
     b.nav_stack = {}
-    local base = rdoc.base_ref(doc)
-    if base and base ~= '' then
-      st.range = { from = base }
-      st.diff = true
-      S().ask_changes()
-    end
+    M.show_range(doc)
   else
     -- the same review chosen again: what its file says now
     rdoc.sync(st.review.doc)

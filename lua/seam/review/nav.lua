@@ -252,8 +252,8 @@ function M.thread_in_changes(th)
   end
   local si = rdoc.section_of_thread(b.doc, th)
   if not si then
-    local s, e = rdoc.thread_range(th)
-    stops.open_code(th.file, e or s or 1)
+    local s, e = rdoc.thread_range(th, th.file)
+    stops.open_code(th.file, e or s or 1, nil, nil, nil, nil, th)
     return
   end
   push_nav()
@@ -267,11 +267,10 @@ function M.thread_in_changes(th)
   local sec = b.doc.sections[si]
   if sec then
     b.chunk_folds = b.chunk_folds or {}
-    local s, e = rdoc.thread_range(th)
     local key
     for _, entry in ipairs(rdoc.section_chunks(sec)) do
       local ch = entry.chunk
-      if ch.file == th.file and (not ch.lines or not s or (e >= ch.lines[1] - 2 and s <= (ch.lines[2] or ch.lines[1]) + 2)) then
+      if rdoc.holds(b.doc, ch, th) then
         b.chunk_folds[folds.sec_key(sec, entry.group, entry.ci)] = false
         key = key or ('chunk:%s:%d:%s'):format(entry.group.id, entry.ci, ch.file)
       end
@@ -355,7 +354,7 @@ function M.enter()
       return
     end
     b.sec_idx, b.goal_key = item.si, item.key
-    stops.open_code(place.path, place.line, place.end_line)
+    stops.open_code(place.path, place.line, place.end_line, nil, nil, nil, item.data)
     return
   end
   if item.kind == 'chunk' or item.kind == 'group' then
@@ -364,7 +363,7 @@ function M.enter()
     if item.kind == 'group' then
       -- the first member there is code of: a deleted file has none
       for i, c in ipairs(item.group.chunks) do
-        if not rdoc.unread(st.root, b.doc, c.file) then
+        if not rdoc.unopened(st.root, b.doc, c) then
           ci = i
           break
         end
@@ -450,16 +449,18 @@ function M.enter_from_pane()
     refs.follow(ref)
     return
   end
-  local _, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
+  local th, anchor = inline.target_at(st.rwin.pane, st.rbuf.pane)
   if anchor and anchor.file then
-    local why = rdoc.unread(st.root, b.doc, anchor.file)
+    local of = m.chunk and m.chunk.file == anchor.file and m.chunk or { file = anchor.file }
+    local why = rdoc.unopened(st.root, b.doc, of)
     if why then
       vim.notify(('seam: %s is %s: no code to open'):format(rdoc.basename(anchor.file), why), vim.log.levels.INFO)
       return
     end
+    -- the row's own place is on disk; the anchor's lines are of the version the section is of
     local s = anchor.lines and anchor.lines[1] or 1
     local e = anchor.lines and (anchor.lines[2] or s) or s
-    stops.open_code(anchor.file, e or s)
+    stops.open_code(anchor.file, m.at and m.at.path == anchor.file and m.at.line or e, nil, nil, nil, nil, m.chunk and of or th or of)
   end
 end
 

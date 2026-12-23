@@ -113,7 +113,7 @@ end
 function M.range(r)
   local g = changes.range()
   if not changes.is_default(g) then
-    r:add('   changes ', 'SeamLabel'):add(changes.name(g), 'SeamRange'):add(' → ', 'SeamLabel'):add('now', 'SeamRange')
+    r:add('   changes ', 'SeamLabel'):add(changes.name(g), 'SeamRange'):add(' → ', 'SeamLabel'):add(changes.end_name(g), 'SeamRange')
   end
   return r
 end
@@ -441,7 +441,10 @@ function M.rows(buf, m, o, rows)
         or all > at and ('  putting %d changed files in order…'):format(all)
         or reading.hidden() > 0 and ('  the filter hides all %d changed files, F shows it'):format(reading.hidden())
         or changes.refused() and '  ' .. changes.refused()
-        or '  nothing changed from ' .. changes.name(changes.range()) .. ' to the working tree',
+        or '  nothing changed from '
+          .. changes.name(changes.range())
+          .. ' to '
+          .. (changes.range().to and changes.end_name(changes.range()) or 'the working tree'),
       'SeamLabel'
     )
     -- the range most often starts at HEAD, and what an agent did is committed

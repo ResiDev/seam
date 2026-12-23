@@ -292,11 +292,94 @@ local function reviews(dir, from)
   write(dir, '.reviews/broken.json', { '{ "title": "Broken", "sections": [' })
 end
 
+-- a review of a branch commit by commit: a section each, whose range is that commit's. The third
+-- changes what the first two did, so no commit but the last has the lines that are on disk
+local function commits(dir)
+  local function commit(text)
+    M.git(dir, 'add', 'src')
+    M.git(dir, 'commit', '-qm', text)
+    return M.git(dir, 'rev-parse', 'HEAD')
+  end
+  local store = vim.deepcopy(BASE['src/store.ts'])
+  local from = M.git(dir, 'rev-parse', 'HEAD')
+  vim.list_extend(store, { '', 'export function has(id: string): boolean {', '  return find(id) !== undefined;', '}' })
+  write(dir, 'src/store.ts', store)
+  local one = commit 'Ask for a card'
+  store[13] = '  cards.set(card.id, { ...card });'
+  write(dir, 'src/store.ts', store)
+  write(dir, 'src/brief.ts', { "import { has } from './store';", '', 'export const brief = (id: string) => has(id);' })
+  local two = commit 'Keep a copy'
+  store[13] = '  cards.set(card.id, structuredClone(card));'
+  for i, l in ipairs { '// The cards there are.', '// Kept in memory.', '' } do
+    table.insert(store, i, l)
+  end
+  store[#store - 2] = 'export function holds(id: string): boolean {'
+  write(dir, 'src/store.ts', store)
+  os.remove(dir .. '/src/brief.ts')
+  local three = commit 'Clone it instead'
+  local function group(id, title, files)
+    return { id = id, title = title, body = 'Why.', files = files }
+  end
+  local review = {
+    title = 'Commit by commit',
+    status = 'open',
+    diff = { from = from },
+    sections = {
+      { id = 'one', title = 'Ask for a card', diff = { from = from, to = one }, groups = { group('one-a', 'You can ask', { 'src/store.ts' }) } },
+      {
+        id = 'two',
+        title = 'Keep a copy',
+        diff = { from = one, to = two },
+        groups = {
+          group('two-a', 'A copy is kept', { 'src/store.ts', 'src/brief.ts' }),
+          {
+            id = 'two-b',
+            title = 'How it is kept',
+            steps = { { title = 'It is copied', file = 'src/store.ts', at = 'save', notes = { { on = '{ ...card }', text = 'a shallow one' } } } },
+          },
+        },
+      },
+      {
+        id = 'three',
+        title = 'Clone it instead',
+        diff = { from = two, to = three },
+        groups = { group('three-a', 'All of it is copied', { 'src/store.ts', 'src/brief.ts' }) },
+      },
+    },
+    threads = {
+      {
+        id = 1,
+        status = 'open',
+        label = 'question',
+        title = 'Is a shallow copy enough?',
+        file = 'src/store.ts',
+        lines = { 13, 13 },
+        from = 'cards.set(card.id, { ...card });',
+        section = 'two',
+        messages = { { author = 'agent', text = 'Is it?' } },
+      },
+      {
+        id = 2,
+        status = 'open',
+        label = 'question',
+        title = 'Is find enough?',
+        file = 'src/store.ts',
+        lines = { 17, 17 },
+        from = 'export function find(id: string): Card | undefined {',
+        section = 'one',
+        messages = { { author = 'agent', text = 'Is it?' } },
+      },
+    },
+  }
+  write(dir, '.reviews/commits.json', { vim.json.encode(review) })
+end
+
 --- The repository made at `dir`, two commits and the working tree edited.
 --- `kind`: 'none' has nothing committed, 'one' a single commit and nothing changed, 'merge' is
---- stopped in the middle of a merge, 'detached' has no branch; else as above.
+--- stopped in the middle of a merge, 'detached' has no branch, 'commits' has three more commits, nothing
+--- changed since, and a review of them one by one; else as above.
 ---@param dir string
----@param kind? 'none'|'one'|'merge'|'detached'
+---@param kind? 'none'|'one'|'merge'|'detached'|'commits'
 function M.make(dir, kind)
   vim.fn.mkdir(dir, 'p')
   M.git(dir, 'init', '-q', '-b', 'main')
@@ -319,7 +402,9 @@ function M.make(dir, kind)
   write(dir, 'src/later.ts', { 'export const later = 2;' })
   M.git(dir, 'add', 'src/later.ts')
   M.git(dir, 'commit', '-qm', 'the second')
-  if kind == 'merge' then
+  if kind == 'commits' then
+    return commits(dir)
+  elseif kind == 'merge' then
     M.git(dir, 'checkout', '-q', 'left')
     write(dir, 'src/store.ts', edited('src/store.ts', { [13] = '  cards.set(card.id, { ...card });' }))
     M.git(dir, 'commit', '-qam', 'theirs')

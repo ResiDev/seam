@@ -1,7 +1,8 @@
 -- Where a review's words are in the code as it is now. A review names a declaration
 -- (`sendMessage`, `sendMessage.handler`) and quotes a line of it; the lines are looked up in the
--- file each time it is read, so an edit above them moves nothing. Read off the file on disk
--- with treesitter, never off the index, which can be older than the file.
+-- file each time it is read, so an edit above them moves nothing. Read off the file on disk, or
+-- off the version of it a review's range ends at (seam.version), with treesitter, never off the
+-- index, which can be older than the file.
 local M = {}
 
 local cache = {}
@@ -25,8 +26,21 @@ function M.changed(root, path)
   return hit ~= nil and hit.stamp ~= stamp_of(full)
 end
 
--- the file's lines and tree, read again only when it changed on disk
-local function read(root, path)
+---@class seam.Text a file to look things up in
+---@field path string
+---@field lines string[]
+
+--- The text of `path` to look things up in, read again only when it changed on disk; with the
+--- `key` of another version of it (seam.version), that one. Nil where there is no file.
+---@param root string
+---@param path string
+---@param key? string
+---@return seam.Text|nil
+function M.at(root, path, key)
+  if key and key ~= path then
+    cache[key] = cache[key] or { path = path, lines = require('seam.code').file(key).lines, found = {} }
+    return cache[key]
+  end
   local full = root .. '/' .. path
   local stamp = stamp_of(full)
   if not stamp then
@@ -40,7 +54,7 @@ local function read(root, path)
   if not ok then
     return nil
   end
-  hit = { stamp = stamp, lines = lines, found = {} }
+  hit = { path = path, stamp = stamp, lines = lines, found = {} }
   cache[full] = hit
   return hit
 end
@@ -55,13 +69,13 @@ local function lang_of(path)
   return ft and vim.treesitter.language.get_lang(ft) or ft
 end
 
-local function root_of(F, path)
+local function root_of(F)
   if F.root == nil then
     F.root = false
     -- seam.code adds the parsers' folder to the runtimepath as it loads
     require 'seam.code'
     F.text = table.concat(F.lines, '\n')
-    local ok, parser = pcall(vim.treesitter.get_string_parser, F.text, lang_of(path) or '')
+    local ok, parser = pcall(vim.treesitter.get_string_parser, F.text, lang_of(F.path) or '')
     if ok and parser then
       local okp, trees = pcall(parser.parse, parser)
       F.root = okp and trees and trees[1] and trees[1]:root() or false
@@ -130,14 +144,12 @@ local function whole(node)
   return node
 end
 
---- The lines `at` takes in `path` as it is now: a declaration's name, or one inside another,
+--- The lines `at` takes in `F`: a declaration's name, or one inside another,
 --- `outer.inner`. Nil when the file has none of that name.
----@param root string
----@param path string
+---@param F seam.Text|nil
 ---@param at string
 ---@return seam.Where|nil
-function M.find(root, path, at)
-  local F = read(root, path)
+function M.find(F, at)
   if not F then
     return nil
   end
@@ -145,7 +157,7 @@ function M.find(root, path, at)
     return F.found[at] or nil
   end
   F.found[at] = false
-  local node = named(root_of(F, path), vim.split(at, '.', { plain = true }), F.text)
+  local node = named(root_of(F), vim.split(at, '.', { plain = true }), F.text)
   if node then
     local sr, _, er, ec = whole(node):range()
     F.found[at] = { s = sr + 1, e = ec == 0 and er or er + 1 }
@@ -153,14 +165,12 @@ function M.find(root, path, at)
   return F.found[at] or nil
 end
 
---- The name of a declaration in `path` whose last part is that of `at`, for one that is not
+--- The name of a declaration in `F` whose last part is that of `at`, for one that is not
 --- there as written: `M.thread` for `thread`.
----@param root string
----@param path string
+---@param F seam.Text|nil
 ---@param at string
 ---@return string|nil
-function M.near(root, path, at)
-  local F = read(root, path)
+function M.near(F, at)
   local want = at:match '[^.]+$'
   local function look(node, outer)
     for child in node:iter_children() do
@@ -175,7 +185,7 @@ function M.near(root, path, at)
       end
     end
   end
-  local top = F and want and root_of(F, path)
+  local top = F and want and root_of(F)
   return top and look(top, nil) or nil
 end
 
@@ -186,14 +196,12 @@ end
 
 --- The first line from `s` to `e` that holds `text` as written, its blanks aside. A line of code
 --- before a comment.
----@param root string
----@param path string
+---@param F seam.Text|nil
 ---@param text string
 ---@param s? integer
 ---@param e? integer
 ---@return integer|nil
-function M.line(root, path, text, s, e)
-  local F = read(root, path)
+function M.line(F, text, s, e)
   text = vim.trim(text or '')
   if not F or text == '' then
     return nil
@@ -214,15 +222,13 @@ end
 --- aside: where they were while they still read so, else the one other place the file has them,
 --- as many lines apart, or, the lines between them more or fewer now, the one place each is. Nil
 --- when they are nowhere, or in several places and nothing says which.
----@param root string
----@param path string
+---@param F seam.Text|nil
 ---@param s integer
 ---@param e integer
 ---@param from string
 ---@param to string
 ---@return integer|nil s, integer|nil e
-function M.follow(root, path, s, e, from, to)
-  local F = read(root, path)
+function M.follow(F, s, e, from, to)
   if not F then
     return nil
   end
@@ -253,14 +259,12 @@ function M.follow(root, path, s, e, from, to)
 end
 
 --- The first line of code from `s` to `e` that uses the name `name`, a whole word.
----@param root string
----@param path string
+---@param F seam.Text|nil
 ---@param name string
 ---@param s? integer
 ---@param e? integer
 ---@return integer|nil
-function M.name(root, path, name, s, e)
-  local F = read(root, path)
+function M.name(F, name, s, e)
   if not F or name == '' then
     return nil
   end

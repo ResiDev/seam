@@ -1,4 +1,4 @@
--- What changed from a commit, `from`, to the working tree, the files as
+-- What changed from a commit, `from`, to the working tree, or to another commit, `to`, the files as
 -- seam reads them: each file new, changed or gone, and its lines then,
 -- asked of git in the background; each declaration of a file new, gone or
 -- changed by its text under treesitter, a changed function's signature or
@@ -6,6 +6,7 @@
 -- git said `st.changes`.
 local code = require 'seam.code'
 local st = require 'seam.state'
+local version = require 'seam.version'
 local written = require 'seam.written'
 local M = {}
 
@@ -13,7 +14,8 @@ local M = {}
 M.env = nil
 
 ---@class seam.Range
----@field from string a ref; the range always ends at the working tree
+---@field from string a ref
+---@field to? string a commit the range ends at, whatever is checked out; the working tree with none
 ---@field name? string what the screens call that ref, when it was not picked by it
 
 ---@class seam.Changes
@@ -26,8 +28,10 @@ M.env = nil
 ---@field files table<string, 'new'|'changed'|'gone'> the TypeScript files that changed
 ---@field list string[] the same, sorted
 ---@field old table<string, string[]> a file's lines at `from`
+---@field new table<string, string[]> a file's lines at `to`, where that is a commit
 ---@field others table<string, { state: 'new'|'changed'|'gone', add: integer, del: integer, binary: boolean|nil }> the files that changed and are not TypeScript, which the tree has no rows for; their lines at `from` asked for as one is drawn
 ---@field blobs table<string, string> git's name for what each file was at `from`
+---@field ends table<string, string> and for what it is at `to`, where that is a commit
 ---@field decls table<string, seam.FileDecls> what changed in each file, as asked
 ---@field stats table<string, integer[]>|nil a file's lines added and removed, as asked
 ---@field dirstats table<string, integer[]>|nil a folder's, summed
@@ -42,18 +46,33 @@ end
 ---@param r seam.Range
 ---@return boolean
 function M.is_default(r)
-  return r.from == 'HEAD'
+  return r.from == 'HEAD' and not r.to
 end
 
 --- What the screens call where the range starts.
 ---@param r seam.Range
 ---@return string
 function M.name(r)
-  return r.name or (#r.from == 40 and r.from:match '^%x+$' and r.from:sub(1, 7)) or r.from
+  return r.name or M.short(r.from)
+end
+
+--- A ref as the screens say it: a commit's whole name cut to seven, what follows it kept, `a1b2c3d^`.
+---@param ref string
+---@return string
+function M.short(ref)
+  local hash, rest = ref:match '^(%x+)(.*)$'
+  return hash and #hash == 40 and hash:sub(1, 7) .. rest or ref
+end
+
+--- What the screens call where the range ends.
+---@param r seam.Range
+---@return string
+function M.end_name(r)
+  return r.to and M.short(r.to) or 'now'
 end
 
 local function key_of(r)
-  return r.from
+  return r.to and (r.from .. '\n' .. r.to) or r.from
 end
 
 -- the answer being gathered: what git said before is the one shown until this one is whole
@@ -105,34 +124,6 @@ function M.is_ts(path)
   return path:match '%.[cm]?tsx?$' ~= nil and not path:match '%.d%.[cm]?tsx?$'
 end
 
-local function lines_of(text)
-  local out = vim.split((text:gsub('\r\n', '\n')), '\n', { plain = true })
-  if out[#out] == '' then
-    out[#out] = nil
-  end
-  return out
-end
-
--- the blobs `git cat-file --batch` gave, in the order asked; false for one missing
-local function blobs(out, n)
-  local res, i = {}, 1
-  for k = 1, n do
-    local nl = out:find('\n', i, true)
-    if not nl then
-      break
-    end
-    local size = tonumber(out:sub(i, nl - 1):match '^%x+ blob (%d+)$')
-    if size then
-      res[k] = out:sub(nl + 1, nl + size)
-      i = nl + size + 2
-    else
-      res[k] = false
-      i = nl + 1
-    end
-  end
-  return res
-end
-
 -- a file not TypeScript is drawn up to so many bytes
 M.BIG = 1e6
 
@@ -174,7 +165,8 @@ end
 function M.ask(root, done, gate)
   local r = vim.deepcopy(M.range())
   ---@type seam.Changes
-  local C = { root = root, range = r, key = key_of(r), pending = true, files = {}, others = {}, blobs = {}, list = {}, old = {}, decls = {} }
+  local C =
+    { root = root, range = r, key = key_of(r), pending = true, files = {}, others = {}, blobs = {}, ends = {}, list = {}, old = {}, new = {}, decls = {} }
   asking = C
   local function land()
     if asking ~= C then
@@ -204,11 +196,17 @@ function M.ask(root, done, gate)
   end
   local function texts()
     local specs, at = {}, {}
+    local function want(ref, path, of)
+      -- `./`: seam can be on a folder of the repository, and its paths are from there
+      specs[#specs + 1] = ref .. ':./' .. path
+      at[#at + 1] = { of, path }
+    end
     for path, s in pairs(C.files) do
       if s ~= 'new' then
-        -- `./`: seam can be on a folder of the repository, and its paths are from there
-        specs[#specs + 1] = r.from .. ':./' .. path
-        at[#at + 1] = { C.old, path }
+        want(r.from, path, C.old)
+      end
+      if r.to and s ~= 'gone' then
+        want(r.to, path, C.new)
       end
     end
     if #specs == 0 then
@@ -218,9 +216,9 @@ function M.ask(root, done, gate)
       if asking ~= C then
         return
       end
-      for k, text in pairs(blobs(res.stdout or '', #specs)) do
-        if text then
-          at[k][1][at[k][2]] = lines_of(text)
+      for k, o in pairs(version.objects(res.stdout or '', #specs)) do
+        if o then
+          at[k][1][at[k][2]] = version.lines_of(o.text)
         end
       end
       finish()
@@ -228,6 +226,10 @@ function M.ask(root, done, gate)
   end
   -- the files git does not hold are new, `args` those it is asked for; then the lines there were
   local function new_ones(args)
+    if r.to then
+      -- between two commits there are none
+      return texts()
+    end
     git(root, vim.list_extend({ 'ls-files', '--others', '--exclude-standard', '-z' }, args), nil, function(u)
       if asking ~= C then
         return
@@ -244,7 +246,8 @@ function M.ask(root, done, gate)
   end
   local STATE = { A = 'new', D = 'gone' }
   -- each file's state and blob, then each one's lines added and removed
-  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '--relative', '-z', r.from, '--' }
+  local args = { 'diff', '--raw', '--numstat', '--abbrev=40', '--no-renames', '--relative', '-z', r.from }
+  vim.list_extend(args, { r.to or '--', r.to and '--' or nil })
   git(root, args, nil, function(res)
     if asking ~= C then
       return
@@ -265,10 +268,11 @@ function M.ask(root, done, gate)
     local parts = vim.split(res.stdout or '', '\0', { plain = true })
     local i = 1
     while i < #parts do
-      local blob, s = parts[i]:match '^:%d+ %d+ (%x+) %x+ (%a)'
+      local blob, now, s = parts[i]:match '^:%d+ %d+ (%x+) (%x+) (%a)'
       if blob then
         local path = parts[i + 1]
         C.blobs[path] = s ~= 'A' and blob or nil
+        C.ends[path] = r.to and s ~= 'D' and now or nil
         if M.is_ts(path) then
           C.files[path] = STATE[s] or 'changed'
         else
@@ -288,8 +292,14 @@ function M.ask(root, done, gate)
   end)
 end
 
---- The key code reads a file's version by, at `from` or at `to`, the
---- working tree: there the file itself; nil where it is not there.
+-- the lines of a file that is not TypeScript, asked for as it is drawn
+local function other_lines(C, blob)
+  local r = vim.system({ 'git', '-C', C.root, 'cat-file', 'blob', blob or '' }, { env = M.env }):wait(5000)
+  return r.code == 0 and version.lines_of(r.stdout or '') or nil
+end
+
+--- The key code reads a file's version by, at `from` or at `to`: the file itself for the working
+--- tree, and for a commit it reads the same in; nil where it is not there.
 ---@param C seam.Changes
 ---@param path string
 ---@param side 'from'|'to'
@@ -298,15 +308,20 @@ function M.key(C, path, side)
   local other = C.others[path]
   local s = C.files[path] or other and other.state
   if side == 'to' then
-    return s ~= 'gone' and path or nil
+    if s == 'gone' then
+      return nil
+    elseif not (s and C.range.to) then
+      return path
+    end
+    C.new[path] = C.new[path] or other and other_lines(C, C.ends[path])
+    return C.new[path] and version.key(path, C.ends[path], C.new[path])
   end
   if not s then
     -- unchanged: the same at both ends, so the working tree's
     return path
   end
   if other and other.state ~= 'new' and not C.old[path] then
-    local r = vim.system({ 'git', '-C', C.root, 'cat-file', 'blob', C.blobs[path] or '' }, { env = M.env }):wait(5000)
-    C.old[path] = r.code == 0 and lines_of(r.stdout or '') or nil
+    C.old[path] = other_lines(C, C.blobs[path])
   end
   local lines = C.old[path]
   if not lines then

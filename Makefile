@@ -28,6 +28,7 @@ spec:
 	nvim --headless --clean -l tests/uses.lua
 	nvim --headless --clean -l tests/review.lua
 	nvim --headless --clean -l tests/story.lua
+	nvim --headless --clean -l tests/range.lua
 	nvim --headless --clean -l tests/lookup.lua
 	nvim --headless --clean -l tests/target.lua
 	nvim --headless --clean -l tests/held.lua

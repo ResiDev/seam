@@ -154,8 +154,7 @@ local function member_row(doc, m, chunk, indent, w, base)
   local ca, cd = rdoc.chunk_stats(st.root, doc, chunk)
   local s = stat_text(ca, cd)
   local stop = w - MARK - 2 - #s - 2 -- where the names must end
-  local line = chunk.lines and chunk.lines[1] or rdoc.first_change(st.root, doc, chunk.file) or 1
-  local r = row({ at = { path = chunk.file, line = line } }):add(indent)
+  local r = row({ at = rdoc.at(st.root, doc, chunk) }):add(indent)
   local name = rdoc.basename(chunk.file)
   local room = math.max(12, stop - r.w)
   local after
@@ -163,7 +162,7 @@ local function member_row(doc, m, chunk, indent, w, base)
     add_chunk_label(r, m, chunk, room)
     after = name
   else
-    local why = rdoc.unread(st.root, active.doc(), chunk.file)
+    local why = rdoc.unread(st.root, doc, chunk)
     r:add(trunc(name, room), why == 'deleted' and 'SeamGone' or why and 'SeamLabel' or 'SeamText')
     after = (chunk.file:match '^(.*/)' or ''):sub(#base + 1)
   end
@@ -213,7 +212,7 @@ local function add_step(out, rows, item, sec, doc, indent, w)
   end
   local room = w - MARK - 1 - (a + d > 0 and #stat_text(a, d) + 2 or 0)
   M.add_wrapped(out, rows, item, indent .. num, 'SeamTitle', chunk.label or '', chunk.missing and not chunk.lines and 'SeamGone' or 'SeamText', pad, room)
-  out[first].meta.at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or 1 }
+  out[first].meta.at = rdoc.at(st.root, doc, chunk)
   add_stats(out[first], w, a, d, moves)
   for _, c in ipairs(rdoc.step_changes(sec, chunk)) do
     local r = row({ at = out[first].meta.at }):add(pad)
@@ -485,7 +484,7 @@ function M.section()
         local stat_str = (ca > 0 and ('+' .. ca) or '') .. (cd > 0 and ((ca > 0 and ' ' or '') .. '-' .. cd) or '')
         local badge = mark and (' ' .. mark) or ''
         local lbl = chunk.label or rdoc.basename(chunk.file)
-        local cr = row { at = { path = chunk.file, line = chunk.lines and chunk.lines[1] or rdoc.first_change(st.root, doc, chunk.file) or 1 } }
+        local cr = row { at = rdoc.at(st.root, doc, chunk) }
         cr:add '      '
         local bw = api.nvim_strwidth(badge)
         local room = math.max(12, w - 8 - #stat_str - bw)

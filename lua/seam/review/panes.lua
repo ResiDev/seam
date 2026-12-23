@@ -5,6 +5,7 @@
 local api = vim.api
 local active = require 'seam.review.active'
 local changed = require 'seam.views.changed'
+local changes = require 'seam.changes'
 local draw = require 'seam.draw'
 local folds = require 'seam.review.folds'
 local index = require 'seam.index'
@@ -37,11 +38,6 @@ function M.restore_view(saved_view)
   end)
 end
 
--- where a chunk starts: its first line; with no lines, the first its file's diff changed
-local function first_line(doc, chunk)
-  return chunk.lines and chunk.lines[1] or (doc and rdoc.first_change(st.root, doc, chunk.file)) or 1
-end
-
 -- a group's words over its chunks, a bar down their left: markdown, its fenced code as written
 local function add_group_body(out, body, pw)
   rdraw.add_markdown(out, body, pw, '  ', nil, { prefix = '▎ ', hl = 'SeamTitle' })
@@ -50,13 +46,13 @@ end
 -- a listed file with no code to show, said after its path: deleted by the range, not found,
 -- a folder, binary
 local function add_gone(r, chunk)
-  local why = not chunk.lines and rdoc.unread(st.root, active.doc(), chunk.file)
+  local why = not chunk.lines and rdoc.unread(st.root, active.doc(), chunk)
   if why then
     r:add('  ' .. why, why == 'deleted' and 'SeamSignDelete' or 'SeamLabel')
   end
 end
 
-local function keep_lines_for(doc, chunk, said, skip_threads, highlight_range)
+local function keep_lines_for(doc, chunk, said, skip_threads, highlight_range, sec_id)
   local keep = {}
   require('seam.review.said').keep(said, keep)
   if highlight_range then
@@ -65,7 +61,7 @@ local function keep_lines_for(doc, chunk, said, skip_threads, highlight_range)
     end
   end
   if not skip_threads then
-    local by_line, ranges = rdoc.threads_for_file(doc, chunk.file, chunk.lines)
+    local by_line, ranges = rdoc.threads_for_file(doc, chunk.file, chunk.lines, rdoc.key(doc, chunk), sec_id)
     for l in pairs(by_line) do
       keep[l] = true
     end
@@ -86,7 +82,7 @@ local function add_folded_chunk_bar(out, doc, ch, ci, total, key, default_folded
     chunk_key = key,
     default_folded = default_folded == true,
     chunk = ch,
-    at = { path = ch.file, line = first_line(doc, ch) },
+    at = rdoc.at(st.root, doc, ch),
   }, extra_meta or {})
   local r = row(fm)
   r:add('  ▸ ', 'SeamTitle')
@@ -129,7 +125,7 @@ local function add_place(out, doc, ch, ci, key, meta, pw, bar)
     chunk_key = key,
     default_folded = true,
     chunk = ch,
-    at = { path = ch.file, line = first_line(doc, ch) },
+    at = rdoc.at(st.root, doc, ch),
   }, meta)
   local num = ('%d  '):format(ci)
   -- the file by its name, as a thread's place is said; an `index` file with its folder
@@ -160,7 +156,7 @@ local function add_place(out, doc, ch, ci, key, meta, pw, bar)
   end
   if ch.label then
     last:add(loc, 'SeamLabel')
-    local why = rdoc.unread(st.root, doc, ch.file)
+    local why = rdoc.unread(st.root, doc, ch)
     if why then
       last:add('  ' .. why, why == 'deleted' and 'SeamSignDelete' or 'SeamLabel')
     end
@@ -203,7 +199,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     chunk = chunk,
     chunk_key = opts.chunk_key,
     default_folded = opts.default_folded,
-    at = { path = chunk.file, line = first_line(doc, chunk) },
+    at = rdoc.at(st.root, doc, chunk),
   }
   h:add('  ▾ ', 'SeamLabel')
   if total and total > 1 then
@@ -246,7 +242,7 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
     out[#out + 1] = row()
   end
 
-  local keep = keep_lines_for(doc, chunk, list, opts.skip_threads, opts.highlight_range)
+  local keep = keep_lines_for(doc, chunk, list, opts.skip_threads, opts.highlight_range, sec and sec.id)
   local items, ka, kb = rdoc.chunk_items(st.root, doc, chunk, opts.whole_file, keep)
   local start_idx = #out + 1
   if #items == 0 then
@@ -270,7 +266,27 @@ local function add_chunk_block(out, doc, sec, grp, chunk, idx, total, opts)
       width = pw,
       indent = '       ',
       range = (not opts.whole_file) and chunk.lines or nil,
+      key = kb,
+      sec_id = sec and sec.id or nil,
     })
+  end
+end
+
+-- a section's range at the end of its head, when it is its own
+local function add_own_range(h, doc, sec)
+  local r = rdoc.range(doc, sec)
+  if r.own then
+    M.add_range(h, r)
+  end
+end
+
+--- What a range is from and to, at the end of a head; nothing for HEAD to the working tree.
+---@param h table a row
+---@param r seam.ReviewRange
+function M.add_range(h, r)
+  if not changes.is_default(r) then
+    h:add('   ', 'SeamLabel'):add(changes.short(r.from), 'SeamRange'):add(' → ', 'SeamLabel')
+    h:add(changes.end_name(r), r.to and 'SeamRange' or 'SeamLabel')
   end
 end
 
@@ -314,10 +330,7 @@ function M.head()
       h:add('   ' .. rdraw.move_count('waiting', mc.waiting) .. ' waiting', 'SeamRange')
     end
   end
-  local base = rdoc.base_ref(doc)
-  if base and base ~= 'HEAD' then
-    h:add('   ', 'SeamLabel'):add(base:sub(1, 7), 'SeamRange'):add(' → now', 'SeamLabel')
-  end
+  M.add_range(h, rdoc.range(doc))
   if doc.status == 'closed' then
     h:add('   ✓ closed', 'SeamSignAdd')
   end
@@ -353,7 +366,8 @@ function M.thread(th, keep_view)
   local lbl = th.label or 'note'
   local lbl_hl = rdraw.LABEL_HL[lbl] or 'SeamRange'
   local s, e = rdoc.thread_range(th)
-  local at = th.file and { path = th.file, line = e or s or 1 } or nil
+  local ds, de = rdoc.thread_range(th, th.file)
+  local at = th.file and { path = th.file, line = de or ds or e or s or 1 } or nil
   -- its chunks: the anchor's lines when no message brings them, and each message's places to
   -- look (`place`), a line each until opened
   local tkeys = folds.thread_keys(th)
@@ -422,11 +436,11 @@ function M.thread(th, keep_view)
   -- If anchored and no message attaches its own chunk covering the anchor, render the live diff chunk right here!
   if th.file and s and not folds.covers_anchor(th) then
     local ctx_pad = 4
-    local anchor_chunk = {
+    local anchor_chunk = rdoc.within(doc, {
       file = th.file,
       lines = { math.max(1, s - ctx_pad), (e or s) + ctx_pad },
       label = e and e > s and ('anchored L' .. s .. '-' .. e) or ('anchored L' .. s),
-    }
+    }, th)
     local akey = th.id .. ':anchor'
     if folds.chunk_folded(akey, false) then
       add_folded_chunk_bar(out, doc, anchor_chunk, nil, nil, akey, false, {
@@ -573,6 +587,7 @@ function M.told(sec, grp, keep_view)
   if not grp then
     rdraw.add_open(h, stats.moves, '   ')
   end
+  add_own_range(h, doc, sec)
   local t = row():add(' '):add(' Overview ', 'SeamTab')
   local steps = rdoc.steps(sec, grp)
   t:add(('   ·   %s   ·   J on a row goes to it'):format(plural(#steps, 'step')), 'SeamLabel')
@@ -684,6 +699,7 @@ function M.overview(sec, keep_view)
     h:add(' -' .. stats.del, 'SeamSignDelete')
   end
   rdraw.add_open(h, stats.moves, '   ')
+  add_own_range(h, doc, sec)
 
   local t = row():add ' '
   t:add(stats.lined > 0 and ' All Chunks ' or ' All Files ', 'SeamTab')

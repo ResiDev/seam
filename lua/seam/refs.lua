@@ -9,7 +9,7 @@ local api = vim.api
 local M = {}
 
 -- the tree with nothing in it, which the first commit is compared with
-local EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+M.EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 -- how far back the commits go, and how many branches are asked where they were left
 local COMMITS, BRANCHES = 3000, 300
 
@@ -151,7 +151,7 @@ function M.timeline(root)
   for line in git(root, { 'log', '--first-parent', '-n', tostring(COMMITS), '--format=%H%x09%P%x09%cr%x09%s' }):gmatch '[^\n]+' do
     local hash, parents, when, subject = line:match '^(.-)\t(.-)\t(.-)\t(.*)$'
     if hash then
-      commits[#commits + 1] = { hash = hash, from = parents:match '^%x+' or EMPTY, when = when, subject = subject, n = #commits + 1 }
+      commits[#commits + 1] = { hash = hash, from = parents:match '^%x+' or M.EMPTY, when = when, subject = subject, n = #commits + 1 }
     end
   end
   if #commits == 0 then
@@ -186,7 +186,7 @@ function M.timeline(root)
     most = math.max(most, p.n)
   end
   if #commits < COMMITS and most < #commits then
-    places[#places + 1] = { from = EMPTY, names = {}, commits = commits, n = #commits, when = '' }
+    places[#places + 1] = { from = M.EMPTY, names = {}, commits = commits, n = #commits, when = '' }
   end
   return { commits = commits, places = places, branches = branches, tags = tags, head = head }
 end

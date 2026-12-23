@@ -7,7 +7,14 @@ local changes = require 'seam.changes'
 local code = require 'seam.code'
 local diff = require 'seam.diff'
 local draw = require 'seam.draw'
+local version = require 'seam.version'
 local M = {}
+
+-- where line `b` of the range's end is in `path` as it is, the code shown here: nil when it is not
+-- there, the range ending at a commit whose lines have changed since; and where it would be
+local function now(C, path, b)
+  return version.now(path, changes.key(C, path, 'to'), b)
+end
 
 --- The lines of `path` as it is that the range changed: each `add`, `change` or, the line after lines removed,
 --- `delete`; and the lines where each change starts, in order.
@@ -22,11 +29,14 @@ function M.marks(path)
   local got = C.marks[path]
   if not got then
     local by, starts = {}, {}
-    local B = changes.lines(path)
+    local B = changes.lines(changes.key(C, path, 'to'))
     for _, h in ipairs(diff.text_hunks(changes.lines(changes.key(C, path, 'from')), B)) do
-      starts[#starts + 1] = math.min(h.b, math.max(1, #B))
+      starts[#starts + 1] = select(2, now(C, path, math.min(h.b, math.max(1, #B))))
       for l = h.b, h.b + h.nb - 1 do
-        by[l] = h.na == 0 and 'add' or 'change'
+        local at = now(C, path, l)
+        if at then
+          by[at] = h.na == 0 and 'add' or 'change'
+        end
       end
       if h.nb == 0 then
         by[starts[#starts]] = by[starts[#starts]] or 'delete'
@@ -119,18 +129,18 @@ function M.diff_of(path, name)
   -- the range marks is lit
   if not items then
     A, a0, b0 = changes.lines(changes.key(C, path, 'from')), 0, 0
-    items = diff.items(A, changes.lines(path))
+    items = diff.items(A, changes.lines(changes.key(C, path, 'to')))
   end
   for _, it in ipairs(items) do
     if it.kind == 'del' then
-      local b, a = it.b + b0, it.a + a0
+      local a, _, b = it.a + a0, now(C, path, it.b + b0)
       out.del[b] = out.del[b] or {}
       table.insert(out.del[b], { a = a, text = A[a] or '', spans = it.spans, start = it.start })
     elseif it.kind == 'add' then
-      local b = it.b + b0
-      out.add[b] = it.spans or true
-      if it.start then
-        out.start[b] = true
+      local b = now(C, path, it.b + b0)
+      if b then
+        out.add[b] = it.spans or true
+        out.start[b] = it.start and true or nil
       end
     end
   end

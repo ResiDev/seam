@@ -145,8 +145,9 @@ end
 
 -- one declaration's rows; with `C` as the range changed it, `how` (M.how)
 local function declaration(out, C, path, d, how)
-  local now, items = outside(path, d.to), {}
   local ka = C and changes.key(C, path, 'from') or nil
+  local kb = C and changes.key(C, path, 'to') or path
+  local now, items = outside(kb, d.to), {}
   if C and how then
     local was = outside(ka, d.from)
     items = vim.list_slice((diff.items(was.text, now.text)))
@@ -178,7 +179,7 @@ local function declaration(out, C, path, d, how)
     end
   end
   local first = #out + 1
-  local indent = changed.lines(out, list, ka, path, path, 0, 0)
+  local indent = changed.lines(out, list, ka, kb, path, 0, 0)
   used.lift(out, first)
   -- in a new file all of them are, and the file says so
   if C and d.state == 'new' and C.files[path] ~= 'new' then
@@ -238,7 +239,7 @@ local function file(out, C, path, here, sh)
       return { name = d.name, kind = d.kind, to = d }
     end, changes.decls_of(path))
   end
-  local by, lines = { t = {}, v = {}, f = {} }, changes.lines(path)
+  local by, lines = { t = {}, v = {}, f = {} }, changes.lines(C and changes.key(C, path, 'to') or path)
   for _, d in ipairs(list) do
     local k = outline.DECL_KEY[d.kind]
     if d.to and outline.takes(sh, d.kind, lines[d.to.line]) or not d.to and sh[k] then

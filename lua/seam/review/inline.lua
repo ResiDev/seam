@@ -20,11 +20,12 @@ local function review_pane(buf)
   return st.rbuf ~= nil and buf == st.rbuf.pane
 end
 
-local function snippet_at(path, line)
-  if not (path and line) then
+-- line `line` as the file reads by `key`: its path, or the version of it a row is of
+local function snippet_at(key, line)
+  if not (key and line) then
     return nil
   end
-  local f = code.file(path)
+  local f = code.file(key)
   local s = f and f.lines and f.lines[line]
   return s and vim.trim(s) or nil
 end
@@ -88,7 +89,7 @@ function M.target_at(win, buf, fallback_file)
   if active.on_thread() and review_pane(buf) then
     local active_th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
     if meta.kind == 'code' and meta.at and meta.at.path and meta.lnum then
-      local snip = snippet_at(meta.at.path, meta.lnum)
+      local snip = snippet_at(meta.key or meta.at.path, meta.lnum)
       return active_th, {
         file = meta.at.path,
         lines = { meta.lnum, meta.lnum },
@@ -127,9 +128,12 @@ function M.target_at(win, buf, fallback_file)
   end
 
   local path = (meta.at and meta.at.path) or fallback_file
-  local line = meta.lnum or (meta.at and meta.at.line)
+  local line, key = meta.lnum or (meta.at and meta.at.line), meta.key
+  if not meta.lnum and meta.chunk and meta.chunk.file == path then
+    line, key = rdoc.first_line(st.root, b.doc, meta.chunk), rdoc.key(b.doc, meta.chunk)
+  end
   if path and line then
-    local existing = rdoc.threads_at_line(b.doc, path, line)
+    local existing = rdoc.threads_at_line(b.doc, path, line, key, meta.sec_id)
     local open_c
     for _, c in ipairs(existing) do
       if (c.status or 'open') == 'open' then
@@ -137,7 +141,7 @@ function M.target_at(win, buf, fallback_file)
         break
       end
     end
-    local snip = snippet_at(path, line)
+    local snip = snippet_at(key or path, line)
     return open_c or existing[1],
       {
         file = path,
@@ -289,13 +293,14 @@ function M.visual_compose(win, buf, fallback_file)
   local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
   api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
   active.ensure(function()
-    local file, min_l, max_l, buf_from, buf_to, sec_id, group_id
+    local file, key, min_l, max_l, buf_from, buf_to, sec_id, group_id
     for l = r_start, r_end do
       local m = draw.meta(buf, l)
       if m.kind == 'code' and m.lnum then
         local p = (m.at and m.at.path) or fallback_file
         if p and (not file or file == p) then
           file = p
+          key = key or m.key
           min_l = min_l and math.min(min_l, m.lnum) or m.lnum
           max_l = max_l and math.max(max_l, m.lnum) or m.lnum
           buf_from = buf_from or l
@@ -318,8 +323,8 @@ function M.visual_compose(win, buf, fallback_file)
       anchor = {
         file = file,
         lines = { min_l, max_l },
-        from = snippet_at(file, min_l),
-        to = snippet_at(file, max_l),
+        from = snippet_at(key or file, min_l),
+        to = snippet_at(key or file, max_l),
         section = sec_id or (sec and sec.id or nil),
         group = group_id,
       },

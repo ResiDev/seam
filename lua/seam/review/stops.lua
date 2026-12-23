@@ -22,11 +22,15 @@ local trunc = draw.trunc
 ---@param label string|nil the chunk's, which may name the function
 ---@param stop integer|nil the stop it is, for `L` `H`
 ---@param whole boolean|nil the file itself, whatever function `line` sits in: a chunk with no lines
-function M.open_code(path, line, end_line, label, stop, whole)
+---@param of table|nil the chunk, shape, thread or section gone from: the changes shown are its range's
+function M.open_code(path, line, end_line, label, stop, whole, of)
   if not path then
     return
   end
   local b = st.review
+  if of and b and b.doc then
+    active.show_range(b.doc, of)
+  end
   if screen.valid() then
     b.return_pane = screen.in_pane()
     b.return_pane_view = api.nvim_win_call(st.rwin.pane, vim.fn.winsaveview)
@@ -49,17 +53,6 @@ function M.open_code(path, line, end_line, label, stop, whole)
   end
 end
 
---- Where a chunk is on the code screen: its lines; with none, its file's first changed line.
----@param ch table
----@return integer line, integer|nil end_line
-function M.lines_of(ch)
-  if ch.lines then
-    return ch.lines[1], ch.lines[2]
-  end
-  local doc = active.doc()
-  return doc and rdoc.first_change(st.root, doc, ch.file) or 1, nil
-end
-
 --- The code screen on a chunk: the function its lines sit in, else its file; with no lines its
 --- file, on the first line the review's range changed. A file the range deleted has no code to
 --- show, which is said.
@@ -67,14 +60,14 @@ end
 ---@param stop integer|nil the stop it is, for `L` `H`
 ---@return boolean opened
 function M.open_chunk(ch, stop)
-  local why = rdoc.unread(st.root, active.doc(), ch.file)
+  local why = rdoc.unopened(st.root, active.doc(), ch)
   if why then
-    local said = why == 'deleted' and 'is deleted: its lines are in the pane' or ('is %s: no code to open'):format(why)
+    local said = (why == 'deleted' or why == 'not on disk') and ('is %s: its lines are in the pane'):format(why) or ('is %s: no code to open'):format(why)
     vim.notify(('seam: %s %s'):format(rdoc.basename(ch.file), said), vim.log.levels.INFO)
     return false
   end
-  local s, e = M.lines_of(ch)
-  M.open_code(ch.file, s, e, ch.label, stop, rdoc.whole(ch))
+  local s, e = rdoc.lines_now(st.root, active.doc(), ch)
+  M.open_code(ch.file, s, e, ch.label, stop, rdoc.whole(ch), ch)
   return true
 end
 
@@ -101,7 +94,7 @@ function M.list()
       if not rdoc.is_prose_group(grp) then
         code_gi = code_gi + 1
         for ci, ch in ipairs(grp.chunks or {}) do
-          if ch.file and not rdoc.unread(st.root, doc, ch.file) then
+          if ch.file and not rdoc.unopened(st.root, doc, ch) then
             out[#out + 1] = {
               si = si,
               code_gi = code_gi,
@@ -188,7 +181,7 @@ function M.walk()
   local stops = {}
   for i, sp in ipairs(M.list()) do
     local ch = sp.chunk
-    local s, e = M.lines_of(ch)
+    local s, e = rdoc.lines_now(st.root, active.doc(), ch)
     stops[i] = {
       place = { path = ch.file, line = s, end_line = e, chunk = sp.key },
       label = ch.label or rdoc.basename(ch.file),

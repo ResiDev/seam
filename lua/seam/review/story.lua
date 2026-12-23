@@ -107,7 +107,7 @@ local function add_steps(out, sec, steps, width)
       out[#out + 1] = row():add('    ' .. step.runs, 'SeamLabel')
     end
     runs = step.runs or runs
-    local meta = { goto_key = s.key, at = s.chunk.lines and { path = s.chunk.file, line = s.chunk.lines[1] } or { path = s.chunk.file, line = 1 } }
+    local meta = { goto_key = s.key, at = rdoc.at(st.root, active.doc(), s.chunk) }
     local r = row(meta):add(('   %2d  '):format(s.chunk.n), 'SeamTitle')
     r:add(s.chunk.label or '', 'SeamBold')
     local place = step_place(s.chunk)
@@ -229,7 +229,7 @@ function M.data(sec, data, width)
     end
     out[#out + 1] = r
     for _, s in ipairs(by) do
-      out[#out + 1] = row({ goto_key = s.key, at = s.chunk.lines and { path = s.chunk.file, line = s.chunk.lines[1] } or false })
+      out[#out + 1] = row({ goto_key = s.key, at = s.chunk.lines and rdoc.at(st.root, doc, s.chunk) or false })
         :add('    after step ', 'SeamLabel')
         :add(tostring(s.chunk.n), 'SeamTitle')
         :add('  ' .. (s.chunk.label or ''), 'SeamLabel')
@@ -244,7 +244,7 @@ function M.data(sec, data, width)
     out[#out + 1] = row()
     out[#out + 1] = row({ kind = 'chunk_head', at = { path = place.path, line = place.line } }):add('  Its type in the code', 'SeamSection')
     out[#out + 1] = row()
-    M.add_code(out, doc, sec, nil, { file = place.path, lines = { place.line, place.end_line }, notes = {} }, width)
+    M.add_code(out, doc, sec, nil, rdoc.within(doc, { file = place.path, lines = place.lines, notes = {} }, data), width)
   end
   out[#out + 1] = row()
   return { h, row(), t }, out
@@ -259,20 +259,20 @@ end
 function M.add_code(out, doc, sec, grp, chunk, width, whole)
   local folds = require 'seam.review.folds'
   local said = require 'seam.review.said'
-  local file = code.file(chunk.file)
-  local n = #file.lines
+  local key = rdoc.key(doc, chunk)
+  local n = key and #code.file(key).lines or 0
   if not chunk.lines or n == 0 then
     return nil
   end
-  local s, e = whole and 1 or code.doc_start(chunk.file, chunk.lines[1]), whole and n or math.min(chunk.lines[2], n)
+  local s, e = whole and 1 or code.doc_start(key, chunk.lines[1]), whole and n or math.min(chunk.lines[2], n)
   local items = {}
   for l = s, e do
     items[#items + 1] = { kind = 'same', b = l }
   end
   local first = #out + 1
-  changed.lines(out, items, nil, chunk.file, chunk.file, 0, 0)
+  changed.lines(out, items, nil, key, chunk.file, 0, 0)
   local new = {}
-  for _, it in ipairs((rdoc.file_items(st.root, rdoc.base_ref(doc), chunk.file))) do
+  for _, it in ipairs((rdoc.file_items(st.root, doc, chunk))) do
     if it.kind == 'add' and it.b then
       new[it.b] = true
     end
@@ -295,6 +295,8 @@ function M.add_code(out, doc, sec, grp, chunk, width, whole)
     width = width,
     indent = '       ',
     range = not whole and { s, e } or nil,
+    key = key,
+    sec_id = sec and sec.id or nil,
   })
   require('seam.review.margin').put(out, first, list, width)
   for i = first, #out do
@@ -314,7 +316,7 @@ end
 ---@return integer|nil the row the pane opens at, its top when nil
 function M.step(out, sec, grp, chunk, width, whole)
   local doc = active.doc()
-  local at = chunk.lines and { path = chunk.file, line = chunk.lines[1] } or false
+  local at = chunk.lines and rdoc.at(st.root, doc, chunk) or false
   if not whole then
     out[#out + 1] = row()
     if chunk.summary and chunk.summary ~= '' then

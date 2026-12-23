@@ -16,6 +16,7 @@ local index = require 'seam.index'
 local outline = require 'seam.outline'
 local st = require 'seam.state'
 local tv = require 'seam.typesview'
+local version = require 'seam.version'
 local written = require 'seam.written'
 local M = {}
 
@@ -279,7 +280,9 @@ end
 
 --- Rows of laid-out lines: an added or unchanged line numbered, as code;
 --- a removed one unnumbered on red; a fold. Lines a0 + i of the version at
---- `from` (`ka`) and b0 + i of the one at `to` (`kb`), `path` the file gf goes to.
+--- `from` (`ka`) and b0 + i of the one at `to` (`kb`), `path` the file gf goes to. Where the one at
+--- `to` is not what is on disk, a row's `key` is the version its `lnum` is a line of, and its `at`
+--- where that line is on disk, or would be.
 ---@param out table[]
 ---@param items seam.DiffItem[]
 ---@param ka string|nil
@@ -302,14 +305,18 @@ function M.lines(out, items, ka, kb, path, a0, b0)
   local used = require 'seam.used'
   local m = kb == path and index.model() or nil
   local by = m and used.lines(m, path) or {}
+  local other = kb ~= path and kb or nil
+  local function at(l)
+    return { path = path, line = select(2, version.now(path, other, l)) }
+  end
   for _, it in ipairs(items) do
     if it.kind == 'fold' then
       out[#out + 1] = row():add(string.rep(' ', gw - 1) .. '  ⋯ ' .. (it.said or plural(it.n, 'line') .. ' unchanged'), 'SeamLabel')
     elseif it.kind == 'del' then
-      out[#out + 1] = M.del_row(A[a0 + it.a] or '', it.spans, gw + 3, { path = path, line = math.max(1, b0 + it.b - 1) }, it.start)
+      out[#out + 1] = M.del_row(A[a0 + it.a] or '', it.spans, gw + 3, at(math.max(1, b0 + it.b - 1)), it.start)
     else
       local l = b0 + it.b
-      local r = row { kind = 'code', lnum = l, change = it.start, at = { path = path, line = l } }
+      local r = row { kind = 'code', lnum = l, change = it.start, key = other, at = at(l) }
       r:add(string.format(' %' .. gw .. 'd  ', l), 'SeamGutter')
       local start = r.b
       code.add(r, kb, l)
@@ -485,14 +492,16 @@ function M.block_diff(d, lines)
     return lines
   end
   local A = changes.lines(changes.key(C, d.path, 'from'))
+  local kb = changes.key(C, d.path, 'to')
   local added, before = {}, {}
   local b0 = dc.to and dc.to.s - 1 or 0
   local a0 = dc.from and dc.from.s - 1 or 0
-  for _, it in ipairs(diff.items(diff.part(A, dc.from), diff.part(changes.lines(d.path), dc.to))) do
-    if it.kind == 'add' then
-      added[b0 + it.b] = true
+  for _, it in ipairs(diff.items(diff.part(A, dc.from), diff.part(changes.lines(kb), dc.to))) do
+    local on, near = version.now(d.path, kb, b0 + it.b)
+    if it.kind == 'add' and on then
+      added[on] = true
     elseif it.kind == 'del' and M.removed() then
-      local at = b0 + it.b
+      local at = near
       before[at] = before[at] or {}
       table.insert(before[at], { id = 'd' .. (a0 + it.a), names = {}, kind = 'del', text = A[a0 + it.a] or '' })
     end
@@ -654,12 +663,15 @@ function M.draw(out, x, m, ctx)
   local function words(start_idx, range)
     if doc then
       local said = require 'seam.review.said'
+      local key = changes.key(C, path, 'to')
       local fo = require('seam.review.folds').opts()
       require('seam.review.draw').splice_code_rows(out, start_idx, path, doc, {
         width = ctx and ctx.width or 80,
         indent = '       ',
         range = range,
-        said = said.on() and said.of_file(doc, path, range) or nil,
+        key = key,
+        -- what it says is of the lines on disk
+        said = key == path and said.on() and said.of_file(doc, path, range) or nil,
         all_open = fo.all_open,
         folded = fo.folded,
       })
