@@ -529,8 +529,8 @@ seam in its worktree, and pick its start with `f`. Then:
   hides, and the bar counts that. `x` ticks a file as read, kept in
   `stdpath('state')/seam/read/`, one file a repo, by its path, git's blob at
   the range's start and a hash of its text now, so a file changed since is
-  to be read again; ticks go after 90 days. On a long range the list is worked out in
-  pieces of 60 ms, the bar saying how far it is.
+  to be read again; ticks go after 90 days. The list is worked out ahead while you are
+  idle; asked for before that is done, a long range's in pieces of 12 ms, the bar saying how far it is.
 - **The Tests tab** (a trial, 2026-12-22) says what tests a function: the
   tests by their titles that call it, or that call a helper of their own file
   that does; in one line, how many are only set up with it by a helper of
@@ -1582,7 +1582,7 @@ lua/seam/
   views/tests.lua   the Tests view, on a function, a file and a test file; with the diff, the tests changed
   views/testkeys.lua the Tests tab's keys in the pane: a test opened and closed, or all of them
   reading.lua       the reading list: the changed files in parts and in order, what is only comments, the ticks of what is read
-  warm.lua          the range's changes worked out ahead while you are idle: what the server said of each function read, the first changed files parsed and diffed, a few at a time
+  warm.lua          the range's changes worked out ahead while you are idle: what the server said of each function read, the reading list put in order, the first files in it diffed, a piece at a time
   tail.lua          the rest of a view too long to draw at once, a folder's diff: drawn under what is there while you are idle, as it is scrolled to, as ]c asks
   views/changed.lua the diff on D: Code with the diff on a function, a type, a file or a folder; a type's own lines; a function's line as it was
   codediff.lua      the range's changes on the code shown: its changed lines numbered in the signs' colours, or with the diff on drawn inline; ]c [c

@@ -479,6 +479,30 @@ local KEYS = {
   end,
 }
 
+-- what a version of a file imports: each name, and the path it is from
+local function imports(key, path)
+  local f = M.read(key, path)
+  if not f.imports then
+    f.imports = {}
+    local text = table.concat(code.file(key).lines, '\n')
+    for list, spec in text:gmatch 'import%s+([^;\'"]-)%s+from%s+[\'"]([^\'"]+)[\'"]' do
+      for w in list:gmatch '[%a_$][%w_$]*' do
+        f.imports[w] = spec
+      end
+    end
+  end
+  return f.imports
+end
+
+--- The tests of `path`, a changed test file, at both ends of the range; none where it is not there.
+---@param C seam.Changes
+---@param path string
+---@return seam.Test[] from, seam.Test[] to
+function M.both(C, path)
+  local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
+  return ka and M.read(ka, path).tests or {}, kb and M.read(kb, path).tests or {}
+end
+
 --- Every test in the range's changed test files, paired with what it was:
 --- by its titles, else by its body, else by its own title; in its own file
 --- first, then across them. Made once a range.
@@ -506,9 +530,7 @@ function M.changed(C)
   for _, path in ipairs(C.list) do
     if index.is_test(path) then
       by[path] = {}
-      local ka, kb = changes.key(C, path, 'from'), changes.key(C, path, 'to')
-      local G = ka and vim.list_slice(M.read(ka, path).tests) or {}
-      local N = kb and vim.list_slice(M.read(kb, path).tests) or {}
+      local G, N = M.both(C, path)
       for _, key in ipairs(KEYS) do
         G, N = match(G, N, key)
       end
@@ -533,7 +555,29 @@ function M.changed(C)
       return (a.to or a.from).line < (b.to or b.from).line
     end)
   end
-  C.tests = by
+  -- each test that changed by what it is now and by what it was
+  local now, was = {}, {}
+  for _, list in pairs(by) do
+    for _, c in ipairs(list) do
+      if c.state then
+        now[c.to or false], was[c.from or false] = c, c
+      end
+    end
+  end
+  -- the test files as they were, with those of their tests that changed
+  local from = {}
+  for path in pairs(by) do
+    local key = changes.key(C, path, 'from')
+    if key then
+      from[#from + 1] = {
+        imports = imports(key, path),
+        tests = vim.tbl_filter(function(t)
+          return was[t] ~= nil
+        end, M.read(key, path).tests),
+      }
+    end
+  end
+  C.tests, C.tests_now, C.tests_was, C.tests_from = by, now, was, from
   return by
 end
 
@@ -563,21 +607,6 @@ function M.changed_in(C, path)
   return out
 end
 
--- what a version of a file imports: each name, and the path it is from
-local function imports(key, path)
-  local f = M.read(key, path)
-  if not f.imports then
-    f.imports = {}
-    local text = table.concat(code.file(key).lines, '\n')
-    for list, spec in text:gmatch 'import%s+([^;\'"]-)%s+from%s+[\'"]([^\'"]+)[\'"]' do
-      for w in list:gmatch '[%a_$][%w_$]*' do
-        f.imports[w] = spec
-      end
-    end
-  end
-  return f.imports
-end
-
 --- The tests the range changed that call `id` now, or where none does, call
 --- what calls it; and those that named it at the range's start. One further
 --- off, or only set up with it by what many tests share, is not about it.
@@ -591,14 +620,7 @@ function M.changed_of(m, C, id)
     return C.tests_of[id]
   end
   local by, out, seen = M.changed(C), {}, {}
-  local now, was = {}, {}
-  for _, list in pairs(by) do
-    for _, c in ipairs(list) do
-      if c.state then
-        now[c.to or false], was[c.from or false] = c, c
-      end
-    end
-  end
+  local now, was = C.tests_now, C.tests_was
   local function put(c)
     if c and not seen[c] then
       seen[c] = true
@@ -624,14 +646,14 @@ function M.changed_of(m, C, id)
   end
   local n = m.graph.nodes[id]
   local module = n.path:match '([^/]+)%.[^/]*$'
-  for path in pairs(by) do
-    local key = changes.key(C, path, 'from')
-    local spec = key and imports(key, path)[n.name]
+  local word = module .. '.' .. n.name
+  local dotted = n.kind == 'value' and '%f[%w_$]' .. vim.pesc(word) .. '%f[^%w_$]'
+  for _, f in ipairs(C.tests_from) do
+    local spec = f.imports[n.name]
     -- by its own name, from its own file; or by its module's, `api.decks.list`
     local own = spec and (spec:match '[^/]+$' or ''):gsub('%.[jt]sx?$', '') == (module == 'index' and n.path:match '([^/]+)/[^/]+$' or module)
-    local dotted = n.kind == 'value' and '%f[%w_$]' .. vim.pesc(module .. '.' .. n.name) .. '%f[^%w_$]'
-    for _, t in ipairs(key and (own or dotted) and M.read(key, path).tests or {}) do
-      if was[t] and ((own and names(t.text, n.name)) or (dotted and t.text:find(dotted))) then
+    for _, t in ipairs((own or dotted) and f.tests or {}) do
+      if (own and names(t.text, n.name)) or (dotted and t.text:find(word, 1, true) and t.text:find(dotted)) then
         put(was[t])
       end
     end
