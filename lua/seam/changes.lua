@@ -292,11 +292,14 @@ function M.key(C, path, side)
   return k
 end
 
---- A version's lines: at `from` or at `to`, by its key; empty where it is not there.
+-- the lines of a file that is not there, the same table each time: seam.diff knows versions by theirs
+local NONE = {}
+
+--- A version's lines: at `from` or at `to`, by its key; empty where it is not there. For reading only.
 ---@param key string|nil
 ---@return string[]
 function M.lines(key)
-  return key and code.file(key).lines or {}
+  return key and code.file(key).lines or NONE
 end
 
 ---------------------------------------------------------------- declarations
