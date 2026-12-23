@@ -639,11 +639,13 @@ function M.back(count)
 end
 
 --- Restore the code screen after temporarily opening a full-screen thread from it.
+---@return boolean shown false when it was left since, and there is none to go back to
 function M.resume()
   if not (st.code and st.code.trail and #st.code.trail > 0) then
-    return
+    return false
   end
   show()
+  return true
 end
 
 --- The screen drawn again, the cursor kept (tracking source line across overlay changes).

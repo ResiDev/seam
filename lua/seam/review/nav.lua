@@ -198,8 +198,9 @@ function M.leave_pane()
     if ret == 'code' then
       b.level = 'overview'
       b.tab = 'threads'
-      require('seam.screen_code').resume()
-      return
+      if require('seam.screen_code').resume() then
+        return
+      end
     end
     if ret == 'tree' then
       b.level = 'overview'
