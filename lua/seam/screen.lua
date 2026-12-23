@@ -427,7 +427,7 @@ function M.open(root)
   st.filter = filter.load(root)
   if st.loaded_root ~= root then
     st.models, st.names, st.hues, st.cur, st.outline, st.view, st.opens, st.ptype = {}, {}, nil, nil, nil, nil, nil, nil
-    st.range, st.changes = nil, nil
+    st.range, st.changes, st.review = nil, nil, nil
     st.loaded_root = root
   end
   code.root = root
