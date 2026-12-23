@@ -491,11 +491,12 @@ end
 --- Where a file is, after its name in a head: its folder, or that it is in none.
 ---@param h table the row
 ---@param path string
-function M.file_in(h, path)
+---@param room? integer the folder's columns
+function M.file_in(h, path, room)
   local dir = path:match '^(.*/)'
   h:add(dir and '   file in ' or '   file at the top of the repo', 'SeamLabel')
   if dir then
-    draw.path(h, dir)
+    draw.path(h, dir, nil, room and room - #'   file in ')
   end
 end
 
@@ -508,6 +509,13 @@ end
 ---@param sv seam.ViewState
 function M.pane_head(buf, m, o, x, sv)
   local h = row():add ' '
+  local win = vim.fn.bufwinid(buf)
+  local W = win > 0 and api.nvim_win_get_width(win) or vim.o.columns - M.width(o) - 1
+  -- a path in the room its head has left, `after` it whole while the file's name leaves the room
+  local function path_then(path, line, after)
+    draw.path(h, path, line, W - 1 - h.w - api.nvim_strwidth(after))
+    h:add(trunc(after, W - 1 - h.w), 'SeamLabel')
+  end
   local shown, display = views.shown(x, sv)
   -- what the view counts of the row, in place of what the row says of itself
   local count = shown and shown.count and shown.count(m, x)
@@ -516,40 +524,37 @@ function M.pane_head(buf, m, o, x, sv)
     fn_name(h, node, 60)
     h.h[#h.h + 1] = { 1, h.b, 'SeamBold', 80 }
     h:add('   ' .. node.kind .. ' in ', 'SeamLabel')
-    draw.path(h, node.path, math.max(1, node.line))
-    if x.note then
-      h:add('   ' .. x.note, 'SeamLabel')
-    end
+    local after = x.note and ('   ' .. x.note) or ''
     if count then
-      h:add('   ' .. count, 'SeamLabel')
+      after = after .. '   ' .. count
     elseif WORDS[o.order] and x.used then
-      h:add(o.order == 'used' and ('   used by ' .. x.used) or ('   built from ' .. x.calls), 'SeamLabel')
+      after = after .. (o.order == 'used' and ('   used by ' .. x.used) or ('   built from ' .. x.calls))
     end
+    path_then(node.path, math.max(1, node.line), after)
   elseif x and x.kind == 'test' then
     h:add(trunc(x.name, math.max(30, vim.o.columns - M.width(o) - #x.path - 40)), 'SeamBold'):add('   test in ', 'SeamLabel')
     draw.path(h, x.path, x.line)
     h:add(count and ('   ' .. count) or '', 'SeamLabel')
   elseif x and x.kind == 'other' then
     h:add(M.name(m, x), 'SeamBold'):add('   file in ', 'SeamLabel')
-    draw.path(h, x.path:match '^(.*/)' or '')
-    h:add(count and ('   ' .. count) or '', 'SeamLabel')
+    path_then(x.path:match '^(.*/)' or '', nil, count and ('   ' .. count) or '')
   elseif x and x.kind == 'file' then
     h:add(M.name(m, x), 'SeamBold')
-    M.file_in(h, x.path)
-    h:add(count and ('   ' .. count) or (', ' .. draw.plural(#outline.functions(m, x.path), 'function')), 'SeamLabel')
+    local after = count and ('   ' .. count) or (', ' .. draw.plural(#outline.functions(m, x.path), 'function'))
+    M.file_in(h, x.path, W - 1 - h.w - api.nvim_strwidth(after))
+    h:add(trunc(after, W - 1 - h.w), 'SeamLabel')
   elseif x and x.kind == 'type' then
     local s0 = h.b
     code.add_name(h, x.path, x.line, x.name, 'SeamTypeBold', 60)
     h.h[#h.h + 1] = { s0, h.b, 'SeamBold', 80 }
     h.meta.tv = { key = 'head', id = 1, names = { { s = s0, e = h.b, name = x.name } }, chain = {} }
     h:add('   ' .. x.decl_kind .. ' in ', 'SeamLabel')
-    draw.path(h, x.path, x.line)
     local f = m.flows and m.flows[x.name]
-    if count then
-      h:add('   ' .. count, 'SeamLabel')
-    elseif f then
-      h:add(('   %s return one · %d take one'):format(draw.plural(#f.gives, 'function'), #require('seam.types').takers(f)), 'SeamLabel')
-    end
+    path_then(
+      x.path,
+      x.line,
+      count and ('   ' .. count) or f and ('   %s return one · %d take one'):format(draw.plural(#f.gives, 'function'), #require('seam.types').takers(f)) or ''
+    )
   elseif x and x.kind == 'name' then
     M.name_head(h, x.n)
   elseif x and x.kind == 'gone' then
@@ -590,7 +595,7 @@ function M.pane_head(buf, m, o, x, sv)
   local why = row()
   local G = rindex.active(m)
   if G and #G.goals > 0 and x then
-    for _, p in ipairs(lit.why(G, m, x, vim.o.columns - M.width(o) - 3)) do
+    for _, p in ipairs(lit.why(G, m, x, W - 2)) do
       why:add(p[1], p[2])
     end
   end

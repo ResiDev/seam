@@ -272,15 +272,25 @@ end
 ---@param r table
 ---@param path string
 ---@param line? integer
-function M.path(r, path, line)
+---@param room? integer the columns it has: past them its first folders are `…`, the file and its line kept
+function M.path(r, path, line, room)
+  local tail = line and (':' .. line) or ''
+  if room and api.nvim_strwidth(path .. tail) > room then
+    local short = path
+    while short:find('/.', 1) and api.nvim_strwidth('…/' .. short .. tail) > room do
+      short = short:gsub('^[^/]*/', '', 1)
+    end
+    r:add('…/' .. short .. tail, 'SeamPath')
+    return
+  end
   local pkg = index.pkg_of(index.model(), path)
   if pkg ~= '.' then
     local prefix = pkg:match '^(.*/)' or ''
     r:add(prefix, 'SeamPath')
     r:add(pkg:match '[^/]+$', theme.hue(pkg).name)
-    r:add(path:sub(#pkg + 1) .. (line and (':' .. line) or ''), 'SeamPath')
+    r:add(path:sub(#pkg + 1) .. tail, 'SeamPath')
   else
-    r:add(path .. (line and (':' .. line) or ''), 'SeamPath')
+    r:add(path .. tail, 'SeamPath')
   end
 end
 
