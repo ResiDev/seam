@@ -197,6 +197,15 @@ check('the row under the last thread', function()
   press('gr', 'x')
 end)
 
+check('into the pane while it is hidden', function()
+  on 'store.ts'
+  press('J', 'gp')
+  local was = table.concat(c:screen(), '\n')
+  local is = press '<C-w>l'
+  expect(was == is, 'the code has the screen still', is)
+  press('gp', 'K')
+end)
+
 check('a folder of a repository', function()
   c:open(dir .. '/src')
   has(press 'gc', 'store.ts +5 -1', 'a file against what it was')
