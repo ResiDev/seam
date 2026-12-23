@@ -120,12 +120,7 @@ function M.rows(x)
     return {}
   end
   local got, asking = lookup.told(e.at.path, e.at, e.n, function()
-    -- drawn again when the pane still shows the name
-    local pane = require 'seam.pane'
-    local x2 = pane.wins() and pane.subject()
-    if x2 and x2.key == x.key then
-      pane.redraw()
-    end
+    require('seam.pane').landed(x.key)
   end)
   if not got then
     local why = asking and 'asking the TypeScript server' or got == false and 'the TypeScript server says nothing of it' or 'no TypeScript server to ask'

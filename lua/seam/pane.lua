@@ -162,6 +162,15 @@ function M.redraw()
   vim.cmd 'redrawstatus'
 end
 
+--- What the row `key` asked the server for has come: the pane drawn again, if it still shows that row.
+---@param key string
+function M.landed(key)
+  local x = M.wins() and M.subject()
+  if x and x.key == key then
+    M.redraw()
+  end
+end
+
 local function shown_again(x)
   M.show(x)
   require('seam.screen').paint()
