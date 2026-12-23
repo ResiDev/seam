@@ -9,8 +9,6 @@ local M = {}
 M.st = st
 M.index = index.index
 M.filter_changed = screen.filter_changed
-M.open_filter = screen.open_filter
-M.close = screen.close
 
 local function repo_root()
   local buf = api.nvim_buf_get_name(0)

@@ -256,37 +256,20 @@ function M.toggle_chunks()
   if not (b and b.doc) then
     return false
   end
+  local keys, sec = {}, active.section()
   if active.on_thread() then
-    local th = b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil
-    local keys = M.thread_keys(th)
-    if #keys == 0 then
-      return false
+    keys = M.thread_keys(b.thread_id and rdoc.thread_by_id(b.doc, b.thread_id) or nil)
+  elseif sec then
+    for _, entry in ipairs(rdoc.section_chunks(sec)) do
+      keys[#keys + 1] = { key = M.sec_key(sec, entry.group, entry.ci), default_folded = false }
     end
-    local any_folded = false
-    for _, tk in ipairs(keys) do
-      if M.chunk_folded(tk.key, tk.default_folded) then
-        any_folded = true
-        break
-      end
-    end
-    return M.all_chunks(not any_folded)
   end
-  local sec = active.section()
-  if not sec then
+  if #keys == 0 then
     return false
   end
-  local chunks = rdoc.section_chunks(sec)
-  if #chunks == 0 then
-    return false
-  end
-  local any_folded = false
-  for _, entry in ipairs(chunks) do
-    if M.chunk_folded(M.sec_key(sec, entry.group, entry.ci), false) then
-      any_folded = true
-      break
-    end
-  end
-  return M.all_chunks(not any_folded)
+  return M.all_chunks(not vim.iter(keys):any(function(k)
+    return M.chunk_folded(k.key, k.default_folded)
+  end))
 end
 
 --- `zR` `zM`: every thread open under its code, or its envelope; open, the section's chunks are

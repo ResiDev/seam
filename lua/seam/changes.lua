@@ -458,18 +458,6 @@ function M.decl(C, path, name)
   return d and d.state and d or nil
 end
 
---- How many declarations of `path` changed.
----@param C seam.Changes
----@param path string
----@return integer
-function M.count(C, path)
-  local n = 0
-  for _, d in ipairs((M.file(C, path) or { list = {} }).list) do
-    n = n + (d.state and 1 or 0)
-  end
-  return n
-end
-
 ---------------------------------------------------------------- lines added and removed
 
 -- how many lines it takes to get text `b` from text `a`: added, removed
@@ -540,84 +528,6 @@ function M.decl_stat(d)
     d.stat = { M.counted(d.from and d.from.text or '', d.to and d.to.text or '') }
   end
   return d.stat[1], d.stat[2]
-end
-
----------------------------------------------------------------- uses at `from`
-
--- is `n` inside an import, or an export's list of names?
-local function in_import(n)
-  local p = n:parent()
-  while p and p:type() ~= 'program' do
-    if p:type() == 'import_statement' or p:type() == 'export_clause' then
-      return true
-    end
-    p = p:parent()
-  end
-  return false
-end
-
-local DECL = { function_declaration = true, generator_function_declaration = true, variable_declarator = true, class_declaration = true }
-
--- is `n` the name of a declaration at the top of its file?
-local function own(n)
-  local p = n:parent()
-  local nm = p and DECL[p:type()] and p:field('name')[1]
-  if not (nm and nm:id() == n:id()) then
-    return false
-  end
-  local q = p:parent()
-  while q and q:type() ~= 'program' do
-    if q:type() == 'statement_block' or q:type() == 'class_body' then
-      return false
-    end
-    q = q:parent()
-  end
-  return true
-end
-
---- Where `name` was named at `from` in `path`: each identifier of that name
---- outside the imports and its own declaration, in a file that imports it
---- or is `home`, its own. Each `{ line, col }`, 1-based.
----@param C seam.Changes
----@param path string
----@param name string
----@param home string
----@return { line: integer, col: integer }[]
-function M.named_at_from(C, path, name, home)
-  local key = M.key(C, path, 'from')
-  local lines = M.lines(key)
-  local text = table.concat(lines, '\n')
-  if not key or not text:find(name, 1, true) then
-    return {}
-  end
-  local root, src = code.tree(key)
-  if not root then
-    return {}
-  end
-  local found, imported = {}, path == home
-  local stack = { root }
-  while #stack > 0 do
-    local n = table.remove(stack)
-    local t = n:type()
-    if (t == 'identifier' or t == 'shorthand_property_identifier') and vim.treesitter.get_node_text(n, src) == name then
-      if in_import(n) then
-        imported = imported or n:parent():type() == 'import_specifier'
-      elseif not own(n) then
-        local r, c = n:start()
-        found[#found + 1] = { line = r + 1, col = c + 1 }
-      end
-    end
-    for i = n:named_child_count() - 1, 0, -1 do
-      stack[#stack + 1] = n:named_child(i)
-    end
-  end
-  if not imported then
-    return {}
-  end
-  table.sort(found, function(a, b)
-    return a.line < b.line or (a.line == b.line and a.col < b.col)
-  end)
-  return found
 end
 
 return M

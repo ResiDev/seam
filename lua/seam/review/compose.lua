@@ -53,7 +53,6 @@ end
 ---  text?: string,
 ---  hint?: string,
 ---  on_save: fun(text: string, label_kind?: string),
----  on_cancel?: fun(),
 ---}
 function M.open(opts)
   if active and not active.done then
@@ -101,18 +100,12 @@ function M.open(opts)
   end
 
   local state = {
-    opts = opts,
-    win = win,
-    buf = buf,
-    cbuf = cbuf,
-    cwin = 0,
     shown = 1,
     covers = covers,
     label_kind = cur_label,
     done = false,
     asked = nil,
     mark_id = nil,
-    hl_ids = {},
   }
   active = state
 
@@ -120,7 +113,7 @@ function M.open(opts)
     local f = math.max(1, opts.highlight_rows[1])
     local t = math.min(api.nvim_buf_line_count(buf), opts.highlight_rows[2])
     for l = f, t do
-      state.hl_ids[#state.hl_ids + 1] = api.nvim_buf_set_extmark(buf, ns, l - 1, 0, {
+      api.nvim_buf_set_extmark(buf, ns, l - 1, 0, {
         line_hl_group = 'SeamLit',
         priority = 110,
       })
@@ -220,20 +213,25 @@ function M.open(opts)
       zindex = 60,
     })
   )
-  state.cwin = cwin
   vim.wo[cwin].wrap = true
   vim.wo[cwin].linebreak = true
   vim.wo[cwin].winhighlight = 'NormalFloat:SeamCompose,EndOfBuffer:SeamCompose'
 
-  if opts.text and opts.text ~= '' then
-    local th = api.nvim_win_text_height(cwin, {}).all
-    local h = math.max(1, math.min(12, th))
-    if h ~= state.shown then
-      local next_cfg = place(h)
-      if next_cfg and api.nvim_win_is_valid(cwin) then
-        api.nvim_win_set_config(cwin, next_cfg)
-      end
+  local function resize(h)
+    local next_cfg = place(h)
+    if next_cfg and api.nvim_win_is_valid(cwin) then
+      api.nvim_win_set_config(cwin, next_cfg)
     end
+  end
+  -- as tall as what is written in it, 12 rows at most
+  local function fit()
+    local h = math.max(1, math.min(12, api.nvim_win_text_height(cwin, {}).all))
+    if h ~= state.shown then
+      resize(h)
+    end
+  end
+  if opts.text and opts.text ~= '' then
+    fit()
   end
 
   local function close(save, body)
@@ -258,17 +256,10 @@ function M.open(opts)
     if save then
       if body ~= '' then
         opts.on_save(body, state.label_kind)
-      elseif opts.on_cancel then
-        opts.on_cancel()
       end
-    else
-      if body ~= '' then
-        vim.fn.setreg('"', body)
-        vim.notify('seam: draft cancelled (saved in unnamed register)', vim.log.levels.INFO)
-      end
-      if opts.on_cancel then
-        opts.on_cancel()
-      end
+    elseif body ~= '' then
+      vim.fn.setreg('"', body)
+      vim.notify('seam: draft cancelled (saved in unnamed register)', vim.log.levels.INFO)
     end
     local due = waiting
     waiting = {}
@@ -288,10 +279,7 @@ function M.open(opts)
     vim.keymap.set({ 'n', 'i' }, '<C-l>', function()
       local idx = vim.fn.index(labels, state.label_kind) + 1
       state.label_kind = labels[(idx % #labels) + 1]
-      local next_cfg = place(state.shown)
-      if next_cfg and api.nvim_win_is_valid(cwin) then
-        api.nvim_win_set_config(cwin, next_cfg)
-      end
+      resize(state.shown)
     end, ko)
   end
   vim.keymap.set('n', 'q', function()
@@ -313,13 +301,7 @@ function M.open(opts)
       if state.done or not api.nvim_win_is_valid(cwin) then
         return
       end
-      local h = math.max(1, math.min(12, api.nvim_win_text_height(cwin, {}).all))
-      if h ~= state.shown then
-        local next_cfg = place(h)
-        if next_cfg and api.nvim_win_is_valid(cwin) then
-          api.nvim_win_set_config(cwin, next_cfg)
-        end
-      end
+      fit()
     end,
   })
 

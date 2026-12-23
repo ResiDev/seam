@@ -298,17 +298,14 @@ function M.path(r, path, line, room)
 end
 
 --- What the filter keeps out of a column, said on a line already there: `n`
---- in red, `+n hidden` unless `what` words it, and the key that shows why.
+--- in red, `+n hidden`, and the key that shows why.
 --- Nothing when it hides nothing.
 ---@param r table
 ---@param n integer
----@param what? string
----@param gap? string
 ---@return table
-function M.hidden(r, n, what, gap)
+function M.hidden(r, n)
   if n > 0 then
-    r:add(gap or '   ')
-    r:add(what or ('+' .. n .. ' hidden'), 'SeamFilterHidden'):add('  F filter', 'SeamLabel')
+    r:add('   '):add('+' .. n .. ' hidden', 'SeamFilterHidden'):add('  F filter', 'SeamLabel')
   end
   return r
 end

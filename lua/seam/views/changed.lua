@@ -452,15 +452,15 @@ end
 
 --- A type opened in place with the diff on (seam.views.types' block),
 --- its own lines marked: an added one `+`, the removed ones put back where
---- they were, `-`; `changed` set on the block when the type changed.
+--- they were, `-`.
 ---@param d table the declaration: its path, name, line
 ---@param lines table[] the block's lines, by source line
----@return table[] lines, boolean changed
+---@return table[] lines
 function M.block_diff(d, lines)
   local C = changes.get()
   local dc = C and changes.decl(C, d.path, d.name)
   if not dc then
-    return lines, false
+    return lines
   end
   local A = changes.lines(changes.key(C, d.path, 'from'))
   local added, before = {}, {}
@@ -489,7 +489,7 @@ function M.block_diff(d, lines)
   for at = (last or 0) + 1, (last or 0) + 2 do
     vim.list_extend(out, before[at] or {})
   end
-  return out, true
+  return out
 end
 
 ---------------------------------------------------------------- a function as it was

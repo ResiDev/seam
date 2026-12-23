@@ -18,12 +18,6 @@ function M.new()
   return { rules = {} }
 end
 
---- The same way in every column.
----@param way? seam.Way
-function M.all(way)
-  return { contracts = way, built = way, used = way }
-end
-
 local SPECIAL = {}
 for c in ([[.^$~[]*+?=@{}()|<>%&\]]):gmatch '.' do
   SPECIAL[c] = true
@@ -223,42 +217,26 @@ function M.apply(filter, m)
     return id and id:match '^(.-):%d+:'
   end
   m.contracts = {}
-  local hidden_files = {}
   for _, e in ipairs(m.exports) do
     e.all_uses = e.all_uses or e.uses
     e.all_deps = e.all_deps or e.deps
-    local uses, files, hidden = {}, {}, {}
+    local uses, deps = {}, {}
     for _, u in ipairs(e.all_uses) do
       if visible(u.path, 'used') then
         uses[#uses + 1] = u
-        files[u.path] = true
-      else
-        hidden[u.path] = true
       end
     end
-    local deps, names, hidden_deps = {}, {}, {}
     for _, d in ipairs(e.all_deps) do
       local p = id_path(d.target)
       if not p or visible(p, 'built') then
         deps[#deps + 1] = d
-        names[d.name] = true
-      else
-        hidden_deps[p] = true
       end
     end
     e.uses, e.deps = uses, deps
-    e.nusers, e.nbuilt = vim.tbl_count(files), vim.tbl_count(names)
-    e.hidden_users, e.hidden_dep_files = vim.tbl_count(hidden), vim.tbl_count(hidden_deps)
-    if #e.all_uses > 0 then
-      if visible(e.path, 'contracts') then
-        m.contracts[#m.contracts + 1] = e
-      else
-        hidden_files[e.path] = true
-      end
+    if #e.all_uses > 0 and visible(e.path, 'contracts') then
+      m.contracts[#m.contracts + 1] = e
     end
   end
-  -- the files whose contracts the contracts column leaves out
-  m.hidden_files = vim.tbl_count(hidden_files)
 end
 
 --- Every file the index knows: where contracts live and where they are used.

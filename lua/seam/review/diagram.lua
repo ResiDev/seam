@@ -31,18 +31,6 @@ function M.dia()
   return dia or nil
 end
 
---- Is `text` markdown with a Mermaid fence in it?
----@param text string|nil
----@return boolean
-function M.has(text)
-  for _, l in ipairs(vim.split(text or '', '\n', { plain = true })) do
-    if l:match '^%s*```%s*mermaid%s*$' then
-      return true
-    end
-  end
-  return false
-end
-
 --- The rows of a Mermaid source drawn `width` columns wide at most, each started by `mk()`;
 --- nil when there is no picture of it to draw.
 ---@param src string[] the fence's lines

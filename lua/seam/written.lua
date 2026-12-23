@@ -1,17 +1,11 @@
 -- What a file has written, asked of its treesitter tree: a function's
 -- signature as written, and the types the file declares.
 local code = require 'seam.code'
+local scope = require 'seam.scope'
 local tv = require 'seam.typesview'
 local M = {}
 
-local FN = {
-  function_declaration = true,
-  generator_function_declaration = true,
-  arrow_function = true,
-  function_expression = true,
-  ['function'] = true,
-  method_definition = true,
-}
+local FN, text, field, annotation = scope.FN, scope.text, scope.field, scope.annotation
 
 local TYPE = {
   type_alias_declaration = 'type',
@@ -20,14 +14,6 @@ local TYPE = {
   abstract_class_declaration = 'class',
   enum_declaration = 'enum',
 }
-
-local function text(n, src)
-  return vim.treesitter.get_node_text(n, src)
-end
-
-local function field(n, f)
-  return n and n:field(f)[1]
-end
 
 -- the first function at or under `n`, depth first
 local function first_fn(n)
@@ -49,19 +35,11 @@ local function first_fn(n)
   end
 end
 
--- a type annotation's text without its colon
-local function annotation(n, src)
-  return n and vim.trim((text(n, src):gsub('^:%s*', ''))) or nil
-end
-
---- The signature written for the function declared on `line` of `path`:
---- its type parameters, its parameters with their types where written,
---- and its return where written. Nil when no function starts there.
+--- The function declared on `line` of `path`: its node, and the file's text.
 ---@param path string
 ---@param line integer
----@return seam.TSig|nil
--- the function declared on `line` of `path`, its node and the file's text
-local function fn_at(path, line)
+---@return any|nil node, string|nil src
+function M.fn_at(path, line)
   local root, src = code.tree(path)
   local l = code.file(path).lines[line]
   if not root or not l then
@@ -81,7 +59,7 @@ end
 ---@param line integer
 ---@return integer|nil, integer|nil
 function M.sig_end(path, line)
-  local f = fn_at(path, line)
+  local f = M.fn_at(path, line)
   local b = f and field(f, 'body')
   if not b then
     return nil
@@ -90,8 +68,14 @@ function M.sig_end(path, line)
   return r + 1, c
 end
 
+--- The signature written for the function declared on `line` of `path`:
+--- its type parameters, its parameters with their types where written,
+--- and its return where written. Nil when no function starts there.
+---@param path string
+---@param line integer
+---@return seam.TSig|nil
 function M.fn(path, line)
-  local f, src = fn_at(path, line)
+  local f, src = M.fn_at(path, line)
   if not f then
     return nil
   end

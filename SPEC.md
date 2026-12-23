@@ -115,16 +115,10 @@ view: `D` turns the diff on in Code and Types (What changed, below).
   fields. Used by on a changed function (who used it at the range's start)
   went too. Size added little the flow does not show.
 
-- **Beside the tree, every view a tab; on the code screen, two tabs and the
-  others aside** (decided 2026-11-01). Beside the tree the head has all the
-  tabs the row has, Code, Types and Map, the one shown
-  lit (`design/mocks/keys-tree-a.png`, its Changed tab now the diff on `D`);
-  `<Tab>` steps through them. On the code screen, where the code is read, the head has the two
-  tabs, Code and Types, the one shown lit (`design/mocks/tabs-aside.png`). An aside view shown
-  is named after them, lit, a gap between, and the two tabs both dim; its
-  display after it. A row with neither Code nor Types shows the
-  first aside view it has, named in the head; every row has one or the
-  other (a folder has Types, a row gone has Code), so this is a fallback.
+- **Every view a tab.** Beside the tree and on the code screen the head has
+  all the tabs the row has, the one shown lit
+  (`design/mocks/keys-tree-a.png`, its Changed tab now the diff on `D`);
+  `<Tab>` steps through them.
 - **The pane never says the left over again.** On the code screen, the
   cursor on no name, or on the function's own, the pane is about the code
   the left is showing: its tabs are the Map and Types, the Map first, what
@@ -1537,10 +1531,10 @@ lua/seam/
   theme.lua         highlight groups, hues
   filter.lua          the filter: patterns, what it hides, .seams/lens.json
   tree.lua          paths to rows: compaction, folding, the package bar
-  code.lua          a code pane: copied lines, copied captures painted in view, enclosing function
+  code.lua          a code pane: copied lines, copied captures painted in view
   draw/init.lua     rows, putting them in a buffer, the pieces both screens share
   outline.lua       the tree as data: folders, files, functions, the calls under each, the orders, reveal
-  views.lua         the pane's views, a registry: the two tabs and the views aside, which rows each has, its displays, how it draws, what is under its cursor for the foot
+  views.lua         the pane's views, a registry: each a tab, which rows each has, its displays, how it draws, what is under its cursor for the foot
   views/code.lua    the Code view: a function, a file, a type's declaration, each call underlined where it lives
   views/types.lua   the Types view: a line a function, takes → name → gives; a type's; types opened in place
   views/held.lua    the view you came from (prototype): the buffer held, its name, shown itself in the pane's window and given back
@@ -1589,7 +1583,7 @@ lua/seam/
   views/codetypes.lua the code screen's types display: the function's line, its values, the functions inside; with the diff, a line as it was
   views/map.lua     the Map view: folder and type on a function, a folder, a file and a type, what each side holds, T's names only, its head's count
   map/canvas.lua    a grid of lines joining into box characters, text and what it stands for over them, laid out as rows as wide as what is on them
-  map/data.lua      the Map's facts from the graph and the flows: what a function calls and reaches, the calls across an edge, the names from src/, a type's makers and takers, the names taken from libraries and the function each use is in
+  map/data.lua      the Map's facts from the graph and the flows: what a function calls, the calls across an edge, the names from src/, a type's makers and takers, the names taken from libraries and the function each use is in
   map/flow.lua      the flow: calls above under their heads, a line down into the row, on to its callers below, each side in columns, groups closed to fit
   map/both.lua      folder with T off, names only: calls left, callers right, each side by folder and file, groups closed to fit
   map/fold.lua      which of the Map's groups close to a line so a side fits the pane: the fewest names first, never one opened with l, reopening any that fits after

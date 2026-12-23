@@ -8,9 +8,9 @@ local api = vim.api
 local code = require 'seam.code'
 local draw = require 'seam.draw'
 local index = require 'seam.index'
-local outline = require 'seam.outline'
 local st = require 'seam.state'
 local tv = require 'seam.typesview'
+local type_decl = require('seam.names').type_decl
 local types = require 'seam.types'
 local written = require 'seam.written'
 local M = {}
@@ -38,25 +38,6 @@ local function width(s)
 end
 
 ---------------------------------------------------------------- what is a type
-
--- the type `name` means in `path`: one the file declares, else the repo's
--- of that name, the one in `path` first
-local function resolve(m, name, path)
-  local t = written.type_in(path, name)
-  if t then
-    return t
-  end
-  local f = m.flows and m.flows[name]
-  if not f then
-    return nil
-  end
-  for _, e in ipairs(f.decls) do
-    if e.path == path then
-      return e
-    end
-  end
-  return f.decls[1]
-end
 
 local function is_type(m, path)
   return function(name)
@@ -91,7 +72,7 @@ local function block(C, d, doc)
   local b = { decl = d, lines = lines }
   -- with the diff on, its own lines as the range changed them
   if C.diff then
-    b.lines, b.changed = C.diff(d, lines)
+    b.lines = C.diff(d, lines)
   end
   C.blocks[key] = b
   return b
@@ -255,7 +236,7 @@ local function lay(C, lines, key, chain, seen)
     open = C.open,
     defaults = C.defaults,
     resolve = function(name, l, k)
-      local d = resolve(C.m, name, l.path or C.path)
+      local d = type_decl(C.m, name, l.path or C.path)
       return d and block(C, d, C.top_keys[k] ~= nil) or nil
     end,
   }, #chain, chain, seen)
@@ -303,7 +284,7 @@ end
 
 -- a function's line, opened as written when it is, and the types opened
 -- under it; `top` its own types, open by default and written out unbarred
-local function fn_rows(out, C, f, cols, kept, top)
+local function fn_rows(out, C, f, cols, top)
   local node, key = f.node, f.key
   local wkey = key .. '|w'
   local is_written = tv.is_open(C.open, nil, wkey)
@@ -325,11 +306,7 @@ local function fn_rows(out, C, f, cols, kept, top)
   r:add ' '
   typed(r, is_written and open or tv.cut(f.takes, cols.pw), C.known, names, C.lit)
   r:to(o + 1 + cols.pw):add(' → ', 'SeamLabel')
-  if kept then
-    r:add(node.name, 'SeamText')
-  else
-    code.add_name(r, node.path, node.line, node.name, 'SeamName', cols.nw)
-  end
+  code.add_name(r, node.path, node.line, node.name, 'SeamName', cols.nw)
   r:to(o + 1 + cols.pw + 3 + cols.nw):add(' → ', 'SeamLabel')
   typed(r, cols.gw and tv.cut(f.gives, cols.gw) or f.gives, C.known, names, C.lit)
   local line = { id = 'l', names = {}, path = node.path }
@@ -377,12 +354,12 @@ local function fn_rows(out, C, f, cols, kept, top)
 end
 
 -- functions a line each, a blank line between
-local function fn_list(out, C, fs, cols, kept)
+local function fn_list(out, C, fs, cols)
   for i, f in ipairs(fs) do
     if i > 1 then
       out[#out + 1] = row()
     end
-    fn_rows(out, C, f, cols, kept)
+    fn_rows(out, C, f, cols)
   end
 end
 
@@ -402,7 +379,7 @@ local function fn_view(out, C, id)
     return
   end
   local cols = columns(C, { f }, C.width)
-  fn_rows(out, C, f, cols, false, true)
+  fn_rows(out, C, f, cols, true)
 end
 
 local function a(name)
@@ -460,10 +437,6 @@ end
 
 --- A function as its line writes it, under the key `key`, nil without a signature.
 M.fn_of = fn_of
---- The columns for a list of functions.
-M.columns = columns
---- A function's line, and the types opened under it.
-M.fn_rows = fn_rows
 --- Text coloured as a signature is.
 M.typed = typed
 --- The layout of lines in a block, the types open under them (seam.typesview).
@@ -496,7 +469,7 @@ function M.at_cursor(win, m, path)
     local s = (api.nvim_buf_get_lines(buf, cur[1] - 1, cur[1], false)[1] or ''):find(meta.at.name, 1, true)
     n = s and cur[2] >= s - 1 and cur[2] < s - 1 + #meta.at.name and { name = meta.at.name } or nil
   end
-  local d = n and path and resolve(m, n.name, path)
+  local d = n and path and type_decl(m, n.name, path)
   if d then
     return { kind = 'type', name = n.name, decl = d }
   elseif meta.value then

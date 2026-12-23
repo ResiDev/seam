@@ -66,12 +66,7 @@ function M.draw(out, x, m, ctx)
   local said, asking
   if not t and n.at then
     said, asking = lookup.value(path, n.at, function()
-      -- drawn again when the pane still shows the name
-      local pane = require 'seam.pane'
-      local x2 = pane.wins() and pane.subject()
-      if x2 and x2.key == x.key then
-        pane.redraw()
-      end
+      require('seam.pane').landed(x.key)
     end)
     t = said and said.type
   end

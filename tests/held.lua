@@ -30,7 +30,7 @@ local views = require 'seam.views'
 pane.DELAY = 0
 
 local function tab_names()
-  return vim.tbl_map(views.label, views.tabs(pane.subject()))
+  return vim.tbl_map(views.label, views.of(pane.subject()))
 end
 local function pane_buf()
   return api.nvim_win_get_buf(st.owin.pane)

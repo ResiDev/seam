@@ -163,23 +163,7 @@ function M.made(s, filter)
     e.deps = e.deps or {}
     e.members = e.members or {}
     e.pkg = M.pkg_of(m, e.path)
-    local seen, nf = {}, 0
-    for _, u in ipairs(e.uses) do
-      if not seen[u.path] then
-        seen[u.path] = true
-        nf = nf + 1
-      end
-    end
-    e.nusers = nf
-    local names, nn = {}, 0
-    for _, dp in ipairs(e.deps) do
-      if not names[dp.name] then
-        names[dp.name] = true
-        nn = nn + 1
-      end
-    end
-    e.nbuilt = nn
-    if nf > 0 then
+    if #e.uses > 0 then
       m.contracts[#m.contracts + 1] = e
     end
   end

@@ -7,7 +7,6 @@ local api = vim.api
 local active = require 'seam.review.active'
 local arrange = require 'seam.arrange'
 local draw = require 'seam.draw'
-local rdraw = require 'seam.review.draw'
 local folds = require 'seam.review.folds'
 local held = require 'seam.views.held'
 local index = require 'seam.index'
@@ -161,6 +160,15 @@ function M.redraw()
   M.show(M.subject(), true)
   require('seam.screen').paint()
   vim.cmd 'redrawstatus'
+end
+
+--- What the row `key` asked the server for has come: the pane drawn again, if it still shows that row.
+---@param key string
+function M.landed(key)
+  local x = M.wins() and M.subject()
+  if x and x.key == key then
+    M.redraw()
+  end
 end
 
 local function shown_again(x)
@@ -333,7 +341,7 @@ end
 ---@return (string|string[])[]
 function M.view_hints(x)
   local out = {}
-  if views.can_step(x, st.view) then
+  if views.can_step(x) then
     out[#out + 1] = '<Tab>'
   end
   local v = views.shown(x, st.view)
@@ -701,58 +709,13 @@ function M.keys(buf)
     if not w then
       return
     end
-    local pf = pane_file()
-    active.ensure(function()
-      local _, anchor, cur = inline.target_at(w.pane, st.obuf.pane, pf)
-      if not (anchor and anchor.file) then
-        vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
-        return
-      end
-      inline.compose(w.pane, st.obuf.pane, { force_new = true, anchor = anchor, anchor_row = cur })
-    end)
+    inline.start(w.pane, st.obuf.pane, pane_file())
   end, o(buf))
   vim.keymap.set('x', 'c', function()
     local w = M.wins()
-    if not w then
-      return
+    if w then
+      inline.visual_compose(w.pane, st.obuf.pane, pane_file())
     end
-    local v1 = vim.fn.line 'v'
-    local v2 = vim.fn.line '.'
-    local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
-    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    local pf = pane_file()
-    active.ensure(function()
-      local file, min_l, max_l, buf_from, buf_to
-      for l = r_start, r_end do
-        local m = draw.meta(st.obuf.pane, l)
-        if m.kind == 'code' and m.lnum then
-          local p = (m.at and m.at.path) or pf
-          if p and (not file or file == p) then
-            file = p
-            min_l = min_l and math.min(min_l, m.lnum) or m.lnum
-            max_l = max_l and math.max(max_l, m.lnum) or m.lnum
-            buf_from = buf_from or l
-            buf_to = l
-          end
-        end
-      end
-      if not (file and min_l and max_l) then
-        vim.notify('seam: select one or more code lines to anchor a range thread', vim.log.levels.INFO)
-        return
-      end
-      local fl = require('seam.code').file(file).lines
-      inline.compose(w.pane, st.obuf.pane, {
-        force_new = true,
-        anchor = {
-          file = file,
-          lines = { min_l, max_l },
-          from = fl[min_l] and vim.trim(fl[min_l]) or nil,
-          to = fl[max_l] and vim.trim(fl[max_l]) or nil,
-        },
-        anchor_row = buf_to,
-        highlight_rows = { buf_from, buf_to },
-      })
-    end)
   end, o(buf))
   vim.keymap.set('n', 'r', function()
     local w = M.wins()
@@ -811,25 +774,8 @@ function M.keys(buf)
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
     vim.keymap.set('n', k[1], function()
       local w = M.wins()
-      if not w then
-        return
-      end
-      local n = api.nvim_buf_line_count(st.obuf.pane)
-      local cur = api.nvim_win_get_cursor(w.pane)[1]
-      local cur_cid = rdraw.thread_on(draw.meta(st.obuf.pane, cur))
-      local i = cur + k[2]
-      while i >= 1 and i <= n do
-        local m = draw.meta(st.obuf.pane, i)
-        local id = rdraw.thread_on(m)
-        if id and id ~= cur_cid then
-          while m.kind == 'thread' and i > 1 and draw.meta(st.obuf.pane, i - 1).thread_id == m.thread_id do
-            i = i - 1
-          end
-          api.nvim_win_set_cursor(w.pane, { i, 0 })
-          vim.cmd 'normal! zz'
-          return
-        end
-        i = i + k[2]
+      if w then
+        inline.step_thread(w.pane, st.obuf.pane, k[2])
       end
     end, o(buf))
   end

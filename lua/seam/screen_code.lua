@@ -10,7 +10,6 @@ local code = require 'seam.code'
 local code_view = require 'seam.views.code'
 local draw = require 'seam.draw'
 local odraw = require 'seam.draw.outline'
-local rdraw = require 'seam.review.draw'
 local folds = require 'seam.review.folds'
 local hints = require 'seam.hints'
 local index = require 'seam.index'
@@ -886,51 +885,36 @@ local function o(buf)
   return { buffer = buf, nowait = true, silent = true }
 end
 
+local function open_thread(id)
+  top().cursor = here()
+  require('seam.review.nav').open_thread(id, { return_to = 'code' })
+end
+
+-- `J` and `<CR>`: the thread whose row the cursor is on, else where `J` goes, else the thread on the line
+local function follow(j)
+  local meta = draw.meta(st.cbuf.code, api.nvim_win_get_cursor(st.cwin.code)[1])
+  if meta.kind == 'thread' and meta.thread_id then
+    return open_thread(meta.thread_id)
+  end
+  local t = j and j_target()
+  if t then
+    return M.go(t)
+  end
+  local e, line = top(), meta.lnum or (meta.at and meta.at.line)
+  if active.doc() and e and e.path and line then
+    local cs = require('seam.review.doc').threads_at_line(active.doc(), e.path, line)
+    if cs[1] then
+      open_thread(cs[1].id)
+    end
+  end
+end
+
 local function code_keys(buf)
   vim.keymap.set('n', 'J', function()
-    local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
-    local meta = draw.meta(st.cbuf.code, cur)
-    if meta.kind == 'thread' and meta.thread_id then
-      top().cursor = here()
-      require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
-      return
-    end
-    local t = j_target()
-    if t then
-      M.go(t)
-      return
-    end
-    if st.review and st.review.doc then
-      local e = top()
-      local line = meta.lnum or (meta.at and meta.at.line)
-      if e and e.path and line then
-        local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
-        if cs[1] then
-          top().cursor = here()
-          require('seam.review.nav').open_thread(cs[1].id, { return_to = 'code' })
-        end
-      end
-    end
+    follow(true)
   end, o(buf))
   vim.keymap.set('n', '<CR>', function()
-    local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
-    local meta = draw.meta(st.cbuf.code, cur)
-    if meta.kind == 'thread' and meta.thread_id then
-      top().cursor = here()
-      require('seam.review.nav').open_thread(meta.thread_id, { return_to = 'code' })
-      return
-    end
-    if st.review and st.review.doc then
-      local e = top()
-      local line = meta.lnum or (meta.at and meta.at.line)
-      if e and e.path and line then
-        local cs = require('seam.review.doc').threads_at_line(st.review.doc, e.path, line)
-        if cs[1] then
-          top().cursor = here()
-          require('seam.review.nav').open_thread(cs[1].id, { return_to = 'code' })
-        end
-      end
-    end
+    follow(false)
   end, o(buf))
   vim.keymap.set('n', 'K', function()
     M.back(vim.v.count1)
@@ -1019,18 +1003,11 @@ local function code_keys(buf)
   vim.keymap.set('n', 'gb', function()
     require('seam.review.screen').resume()
   end, o(buf))
-  local function active_doc()
-    return active.doc()
-  end
-
   local function code_target()
-    local doc = active_doc()
     local e = top()
-    if not (doc and e and e.path) then
-      return nil, nil, nil
+    if e and e.path then
+      return inline.target_at(st.cwin.code, st.cbuf.code, e.path)
     end
-    local c, anchor, cur = inline.target_at(st.cwin.code, st.cbuf.code, e.path)
-    return c, anchor, cur
   end
 
   vim.keymap.set('n', 'c', function()
@@ -1038,18 +1015,7 @@ local function code_keys(buf)
     if not (e and e.path) then
       return
     end
-    active.ensure(function()
-      local _, anchor, cur = inline.target_at(st.cwin.code, st.cbuf.code, e.path)
-      if not anchor then
-        vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
-        return
-      end
-      inline.compose(st.cwin.code, st.cbuf.code, {
-        force_new = true,
-        anchor = anchor,
-        anchor_row = cur,
-      })
-    end)
+    inline.start(st.cwin.code, st.cbuf.code, e.path)
   end, o(buf))
   vim.keymap.set('n', 'r', function()
     local c, anchor, cur = code_target()
@@ -1069,51 +1035,16 @@ local function code_keys(buf)
     if not (e and e.path) then
       return
     end
-    local v1 = vim.fn.line 'v'
-    local v2 = vim.fn.line '.'
-    local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
-    api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-    active.ensure(function()
-      local file, min_l, max_l, buf_from, buf_to
-      for l = r_start, r_end do
-        local m = draw.meta(st.cbuf.code, l)
-        if m.kind == 'code' and m.lnum then
-          local p = (m.at and m.at.path) or e.path
-          if p and (not file or file == p) then
-            file = p
-            min_l = min_l and math.min(min_l, m.lnum) or m.lnum
-            max_l = max_l and math.max(max_l, m.lnum) or m.lnum
-            buf_from = buf_from or l
-            buf_to = l
-          end
-        end
-      end
-      if not (file and min_l and max_l) then
-        vim.notify('seam: select one or more code lines to anchor a range thread', vim.log.levels.INFO)
-        return
-      end
-      local fl = code.file(file).lines
-      inline.compose(st.cwin.code, st.cbuf.code, {
-        force_new = true,
-        anchor = {
-          file = file,
-          lines = { min_l, max_l },
-          from = fl[min_l] and vim.trim(fl[min_l]) or nil,
-          to = fl[max_l] and vim.trim(fl[max_l]) or nil,
-        },
-        anchor_row = buf_to,
-        highlight_rows = { buf_from, buf_to },
-      })
-    end)
+    inline.visual_compose(st.cwin.code, st.cbuf.code, e.path)
   end, o(buf))
   vim.keymap.set('n', 'e', function()
-    if not active_doc() then
+    if not active.doc() then
       return
     end
     inline.edit_at(st.cwin.code, st.cbuf.code)
   end, o(buf))
   vim.keymap.set('n', 'd', function()
-    if not active_doc() then
+    if not active.doc() then
       return
     end
     inline.delete_at(st.cwin.code, st.cbuf.code)
@@ -1136,24 +1067,24 @@ local function code_keys(buf)
   end, o(buf))
   -- za: the thread under the cursor, or on its line, open in the code, or folded
   vim.keymap.set('n', 'za', function()
-    if not active_doc() then
+    if not active.doc() then
       return
     end
     local e = top()
     folds.toggle_at(st.cwin.code, st.cbuf.code, e and e.path or nil)
   end, o(buf))
   vim.keymap.set('n', 'zM', function()
-    if active_doc() then
+    if active.doc() then
       folds.all_threads(false)
     end
   end, o(buf))
   vim.keymap.set('n', 'zR', function()
-    if active_doc() then
+    if active.doc() then
       folds.all_threads(true)
     end
   end, o(buf))
   vim.keymap.set('n', 'zn', function()
-    if active_doc() then
+    if active.doc() then
       require('seam.review.said').toggle()
     end
   end, o(buf))
@@ -1165,24 +1096,7 @@ local function code_keys(buf)
   end
   for _, k in ipairs { { ']t', 1 }, { '[t', -1 } } do
     vim.keymap.set('n', k[1], function()
-      local b = st.cbuf.code
-      local n = api.nvim_buf_line_count(b)
-      local cur = api.nvim_win_get_cursor(st.cwin.code)[1]
-      local cur_cid = rdraw.thread_on(draw.meta(b, cur))
-      local i = cur + k[2]
-      while i >= 1 and i <= n do
-        local m = draw.meta(b, i)
-        local id = rdraw.thread_on(m)
-        if id and id ~= cur_cid then
-          while m.kind == 'thread' and i > 1 and draw.meta(b, i - 1).thread_id == m.thread_id do
-            i = i - 1
-          end
-          api.nvim_win_set_cursor(st.cwin.code, { i, 0 })
-          vim.cmd 'normal! zz'
-          return
-        end
-        i = i + k[2]
-      end
+      inline.step_thread(st.cwin.code, st.cbuf.code, k[2])
     end, o(buf))
   end
   S().goto_keys(buf)

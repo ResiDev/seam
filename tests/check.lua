@@ -94,7 +94,7 @@ if os.getenv 'SEAM_FILTER' then
   st.filter = {
     rules = {
       { path = 'packages/', cols = { contracts = 'only', used = 'only' } },
-      { pattern = '*.test.*', cols = require('seam.filter').all 'hide' },
+      { pattern = '*.test.*', cols = { contracts = 'hide', built = 'hide', used = 'hide' } },
       { pattern = 'tests/', cols = { used = 'hide' } },
       { pattern = '/(fixtures|examples)/', cols = { built = 'hide' } },
     },
@@ -189,7 +189,7 @@ local function check_tree()
   local shown, display = V.shown(x, st.view)
   local tabs_of = vim.tbl_map(function(v)
     return v.name
-  end, V.tabs(x))
+  end, V.of(x))
   local want_tabs = x and x.kind == 'gone' and 'Code' or x and ((x.kind ~= 'dir' and 'Code     ' or '') .. 'Types') or ''
   if x and x.kind == 'dir' and table.concat(tabs_of, ' ') == 'Code Types' then
     want_tabs = 'Code     Types'
@@ -215,9 +215,6 @@ local function check_tree()
     fail(('the row has the tabs %q, not %q'):format(table.concat(tabs_of, '     '), want_tabs))
   end
   local want = want_tabs
-  if shown and not V.is_tab(shown) then
-    want = want .. '        ' .. shown.name
-  end
   local ds = shown and V.displays(shown, x) or {}
   if shown and shown.list then
     want = want .. '    ' .. table.concat(ds, ' · ')
@@ -444,7 +441,7 @@ do
       fail '<Tab> did not show the Types view'
     end
     local V = require 'seam.views'
-    for _ = 2, #V.tabs(tree_screen.subject()) do
+    for _ = 2, #V.of(tree_screen.subject()) do
       key '<Tab>'
     end
     check_tree()
@@ -455,7 +452,7 @@ do
     -- beside the tree every view is a tab: <Tab> through them all comes round
     -- to Code
     where = 'tree <Tab> round'
-    local n = #V.tabs(tree_screen.subject())
+    local n = #V.of(tree_screen.subject())
     for _ = 1, n do
       key '<Tab>'
     end
@@ -541,15 +538,15 @@ do
   end
   -- ?: every key, closed by ? or <Esc>
   where = 'tree ?'
-  local hints = require 'seam.hints'
+  local keylist = require 'seam.keylist'
   key '?'
-  if not hints.is_open() then
+  if not keylist.is_open() then
     fail '? opened no keys'
   end
   key '?'
   key '?'
   key '<Esc>'
-  if hints.is_open() or api.nvim_get_current_win() ~= st.owin.tree then
+  if keylist.is_open() or api.nvim_get_current_win() ~= st.owin.tree then
     fail '? or <Esc> did not close the keys back to the tree'
   end
   -- the filter over the tree: a folder hidden from contracts leaves it, the cursor kept
@@ -665,9 +662,9 @@ do
   type_in('e', 'tests/')
   expect(last().pattern == 'tests/', 'e did not edit it: ' .. tostring(last().pattern))
   st.filter.rules = {
-    { path = 'packages/', cols = L.all 'only' },
+    { path = 'packages/', cols = { contracts = 'only', built = 'only', used = 'only' } },
     { pattern = '**/src/**', cols = { contracts = 'only' } },
-    { pattern = '*.test.*', cols = L.all 'hide' },
+    { pattern = '*.test.*', cols = { contracts = 'hide', built = 'hide', used = 'hide' } },
     { pattern = [[/\.(test|spec)\./]], cols = { built = 'hide', used = 'only' } },
   }
   seam.filter_changed()
@@ -680,7 +677,7 @@ do
   expect(not r[3].cols.contracts and r[3].cols.built == 'hide', 'C did not clear contracts alone')
   key 'B'
   expect(not filter_any(r[1].cols), 'B did not clear built from')
-  r[3].cols = L.all 'hide'
+  r[3].cols = { contracts = 'hide', built = 'hide', used = 'hide' }
   key 'X'
   expect(not filter_any(r[3].cols) and #r == 4, 'X did not clear every column, keeping the rules')
   key 'q'
@@ -837,7 +834,7 @@ do
         fail 'J did not put the function on the code screen'
       end
       -- every name on its first lines, each kind answering
-      local root, s = names.tree(c.path), st.code.s
+      local s = st.code.s
       local src = code.file(c.path).lines
       for l = s, math.min(s + 40, c.end_line or s) do
         for at in (src[l] or ''):gmatch '()[%a_$][%w_$]*' do
@@ -919,7 +916,7 @@ do
       end
       -- <Tab> in the code flips the pane's tabs, or from a view aside back
       local V = require 'seam.views'
-      local was, can = (V.shown(screen_code.subject(), st.view) or {}).name, V.can_step(screen_code.subject(), st.view)
+      local was, can = (V.shown(screen_code.subject(), st.view) or {}).name, V.can_step(screen_code.subject())
       key '<Tab>'
       if can and (V.shown(screen_code.subject(), st.view) or {}).name == was then
         fail '<Tab> in the code did not step the pane'
@@ -975,7 +972,7 @@ local views = require 'seam.views'
 local foot = require 'seam.foot'
 local contracts = {}
 for _, c in pairs(st.models[st.cur].byid) do
-  if c.nusers and c.nusers > 0 then
+  if #c.uses > 0 then
     contracts[#contracts + 1] = c
   end
 end

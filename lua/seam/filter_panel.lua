@@ -2,6 +2,7 @@
 -- `only` or `hide`. c b u turn a column, Space all three. Rules come from a
 -- picker: folders, files, or a pattern typed and its matches listed live.
 local L = require 'seam.filter'
+local plural = require('seam.draw').plural
 local M = {}
 local api = vim.api
 local ns = api.nvim_create_namespace 'seam.filter'
@@ -21,15 +22,10 @@ api.nvim_set_hl(0, 'SeamFilterHide', { default = true, fg = '#c45c5c' })
 api.nvim_set_hl(0, 'SeamFilterOff', { default = true, link = 'Comment' })
 api.nvim_set_hl(0, 'SeamFilterAction', { default = true, link = 'Function' })
 api.nvim_set_hl(0, 'SeamFilterPattern', { default = true, link = 'Special' })
-api.nvim_set_hl(0, 'SeamFilterHead', { default = true, link = 'Title' })
 
 local W = 100
 local COUNT_END, MARK = 50, { contracts = 57, built = 68, used = 79 }
 local MAX_MATCHES = 10
-
-local function plural(n, word)
-  return n .. ' ' .. word .. (n == 1 and '' or 's')
-end
 
 -- a row: chunks placed at columns, then turned into a line and its marks
 local function line()

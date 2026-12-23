@@ -97,7 +97,7 @@ function M.list()
   local out = {}
   for si, sec in ipairs(doc and doc.sections or {}) do
     local code_gi = 0
-    for gi, grp in ipairs(sec.groups or {}) do
+    for _, grp in ipairs(sec.groups or {}) do
       if not rdoc.is_prose_group(grp) then
         code_gi = code_gi + 1
         for ci, ch in ipairs(grp.chunks or {}) do

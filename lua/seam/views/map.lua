@@ -241,7 +241,7 @@ end
 
 -- what each side of the folder and type displays is to the row, over it:
 -- above or left, below or right
-local function side_labels(x, m)
+local function side_labels(x)
   if x.kind == 'type' then
     return { 'made by', 'taken by' }
   end
@@ -292,7 +292,7 @@ local function names_display(x, m, ctx, top, bottom, centre)
   local rl, rr = both.rooms(need(left), need(right), w, cw)
   local L = both.side(left, rl, { budget = budget(ctx), open = s.open, all = st.map.all, by_name = st.map.by_name, side = 'left' })
   local R = both.side(right, rr, { budget = budget(ctx), open = s.open, all = st.map.all, by_name = st.map.by_name, side = 'right' })
-  return both.draw(L, R, centre, side_labels(x, m))
+  return both.draw(L, R, centre, side_labels(x))
 end
 
 -- what a type's head stands for: the first type of the repo it names
@@ -485,7 +485,7 @@ local function flow_display(x, m, ctx, C, by, top, bottom, centre_name)
     groups(top, true),
     centre,
     groups(bottom, false),
-    { width = ctx.width - 2, height = budget(ctx), open = s.open, all = st.map.all, labels = side_labels(x, m) }
+    { width = ctx.width - 2, height = budget(ctx), open = s.open, all = st.map.all, labels = side_labels(x) }
   )
 end
 

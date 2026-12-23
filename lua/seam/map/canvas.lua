@@ -100,14 +100,6 @@ function C:v(x, y0, y1, hl)
   end
 end
 
-function C:box(x, y, w, h, hl)
-  hl = hl or 'SeamMapBox'
-  self:h(x, x + w - 1, y, hl)
-  self:h(x, x + w - 1, y + h - 1, hl)
-  self:v(x, y, y + h - 1, hl)
-  self:v(x + w - 1, y, y + h - 1, hl)
-end
-
 --- The character at a cell, text over a line, a space where nothing is.
 function C:at(x, y)
   local t = self.txt[y] and self.txt[y][x]

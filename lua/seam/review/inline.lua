@@ -264,50 +264,93 @@ function M.compose(win, buf, opts)
   }
 end
 
---- Visual-mode `c`: start a new range-anchored thread across selected code lines in `win` / `buf`.
+--- `c`: a thread on the code line under the cursor in `win`, a review picked first when none is on.
+---@param win integer
+---@param buf integer
+---@param file string|nil the file of a row that names none
+function M.start(win, buf, file)
+  active.ensure(function()
+    local _, anchor, cur = M.target_at(win, buf, file)
+    if not anchor then
+      vim.notify('seam: move cursor onto a code line to start a thread', vim.log.levels.INFO)
+      return
+    end
+    M.compose(win, buf, { force_new = true, anchor = anchor, anchor_row = cur })
+  end)
+end
+
+--- `c` in visual mode: the same on the code lines selected.
+---@param win integer
+---@param buf integer
+---@param fallback_file string|nil the file of a row that names none
 function M.visual_compose(win, buf, fallback_file)
   local v1 = vim.fn.line 'v'
   local v2 = vim.fn.line '.'
   local r_start, r_end = math.min(v1, v2), math.max(v1, v2)
   api.nvim_feedkeys(api.nvim_replace_termcodes('<Esc>', true, false, true), 'nx', false)
-
-  local file, min_l, max_l, buf_from, buf_to, sec_id, group_id
-  for l = r_start, r_end do
-    local m = draw.meta(buf, l)
-    if m.kind == 'code' and m.lnum then
-      local p = (m.at and m.at.path) or fallback_file
-      if p and (not file or file == p) then
-        file = p
-        min_l = min_l and math.min(min_l, m.lnum) or m.lnum
-        max_l = max_l and math.max(max_l, m.lnum) or m.lnum
-        buf_from = buf_from or l
-        buf_to = l
-        sec_id = sec_id or m.sec_id
-        group_id = group_id or m.group_id
+  active.ensure(function()
+    local file, min_l, max_l, buf_from, buf_to, sec_id, group_id
+    for l = r_start, r_end do
+      local m = draw.meta(buf, l)
+      if m.kind == 'code' and m.lnum then
+        local p = (m.at and m.at.path) or fallback_file
+        if p and (not file or file == p) then
+          file = p
+          min_l = min_l and math.min(min_l, m.lnum) or m.lnum
+          max_l = max_l and math.max(max_l, m.lnum) or m.lnum
+          buf_from = buf_from or l
+          buf_to = l
+          sec_id = sec_id or m.sec_id
+          group_id = group_id or m.group_id
+        end
       end
     end
-  end
 
-  if not (file and min_l and max_l) then
-    vim.notify('seam: select one or more code lines to anchor a range thread', vim.log.levels.INFO)
-    return
-  end
+    if not (file and min_l and max_l) then
+      vim.notify('seam: select one or more code lines to anchor a range thread', vim.log.levels.INFO)
+      return
+    end
 
-  local sec = active.section()
-  local anchor = {
-    file = file,
-    lines = { min_l, max_l },
-    from = snippet_at(file, min_l),
-    to = snippet_at(file, max_l),
-    section = sec_id or (sec and sec.id or nil),
-    group = group_id,
-  }
-  M.compose(win, buf, {
-    force_new = true,
-    anchor = anchor,
-    anchor_row = buf_to,
-    highlight_rows = { buf_from, buf_to },
-  })
+    -- off the review's own screen the section last read there says nothing of these lines
+    local sec = review_pane(buf) and active.section()
+    M.compose(win, buf, {
+      force_new = true,
+      anchor = {
+        file = file,
+        lines = { min_l, max_l },
+        from = snippet_at(file, min_l),
+        to = snippet_at(file, max_l),
+        section = sec_id or (sec and sec.id or nil),
+        group = group_id,
+      },
+      anchor_row = buf_to,
+      highlight_rows = { buf_from, buf_to },
+    })
+  end)
+end
+
+--- `]t` `[t` beside code: the cursor on the head of the next thread in `win`, or with `d` -1 the one before.
+---@param win integer
+---@param buf integer
+---@param d integer
+function M.step_thread(win, buf, d)
+  local n = api.nvim_buf_line_count(buf)
+  local cur = api.nvim_win_get_cursor(win)[1]
+  local cur_cid = rdraw.thread_on(draw.meta(buf, cur))
+  local i = cur + d
+  while i >= 1 and i <= n do
+    local m = draw.meta(buf, i)
+    local id = rdraw.thread_on(m)
+    if id and id ~= cur_cid then
+      while m.kind == 'thread' and i > 1 and draw.meta(buf, i - 1).thread_id == m.thread_id do
+        i = i - 1
+      end
+      api.nvim_win_set_cursor(win, { i, 0 })
+      vim.cmd 'normal! zz'
+      return
+    end
+    i = i + d
+  end
 end
 
 local function own_message_at(win, buf)

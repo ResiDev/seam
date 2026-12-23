@@ -32,7 +32,6 @@ function M.setup()
   s('SeamGoalNumOff', { fg = '#737aa2' })
   -- the Changes tab: a goal's title over what changed, the file, the folder, each a step down
   s('SeamGoalTitle', { fg = '#eef1ff', bold = true })
-  s('SeamGoalFile', { fg = '#8189b0' })
   s('SeamGoalDir', { fg = '#565f89' })
   -- a value's type after its name, dim and upright; a value's later uses, their lines and the names on them
   s('SeamVirt', { fg = '#737aa2' })
@@ -102,7 +101,6 @@ function M.setup()
   s('SeamShowT', { fg = ty, bold = true })
   s('SeamShowV', { fg = api.nvim_get_hl(0, { name = '@variable', link = false }).fg, bold = true })
   s('SeamMapLine', { fg = '#565f89' })
-  s('SeamMapBox', { link = 'SeamSep' })
   for i, h in ipairs(HUES) do
     s('SeamHue' .. i, { fg = h, bold = true })
     s('SeamBar' .. i, { fg = h })

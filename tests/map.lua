@@ -1,6 +1,6 @@
--- The Map as data, on a graph written by hand: what a function calls and
--- reaches, the folders and files the Map names, the calls across an edge;
--- both ways, by folder and file; the flow; what a type's takers give.
+-- The Map as data, on a graph written by hand: what a function calls,
+-- the folders and files the Map names, the calls across an edge; both ways,
+-- by folder and file; the flow.
 --   nvim -l tests/map.lua
 -- Exits 0 when nothing failed.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
@@ -87,9 +87,6 @@ local m = {
 eq(data.calls(m, RUN), { A, B, C, D, E }, 'run calls each once, in the order first written')
 local callers, tests = data.callers(m, RUN)
 eq({ callers, tests }, { { A1, MAIN }, { TEST } }, 'who calls run: tests apart')
-eq(data.reach(m, RUN), 10, 'run reaches every function under it, itself not counted')
-eq(data.reach(m, A1), 10, 'a1 reaches run and all it reaches, a1 not counted')
-eq(data.reach(m, B), 1, 'b reaches c')
 eq(data.where(m, 'pa/src/st/s.ts', RUN), 'st/', 'a folder in the same package from its src/')
 eq(data.where(m, 'pa/src/top.ts', RUN), 'pa/src/ files', "the package's top")
 eq(data.where(m, 'pb/src/x.ts', RUN), 'pb/src/', 'another package from its name')
@@ -401,36 +398,5 @@ eq(texts(rows), {
 rows = flow.draw(tops, { segs = c 'mid' }, bots, { width = 80, height = 17, open = { ['left:b/'] = true } })
 expect(has(rows, 'b2') and not has(rows, '▸'), 'a group opened by hand stays open', texts(rows))
 
--- a type's flow: In makes Model by mk; Model taken by tk1 giving Out, tk2
--- giving Model back, tk3 a boolean; Out taken by o1 giving In
-local function sig(params, ret)
-  local ps = {}
-  for i, t in ipairs(params) do
-    ps[i] = { name = 'p' .. i, type = t }
-  end
-  return { params = ps, ret = ret, text = '' }
-end
-local MK, TK1, TK2, TK3, O1 =
-  id('pa/src/t.ts', 1, 'mk'), id('pa/src/t.ts', 2, 'tk1'), id('pa/src/t.ts', 3, 'tk2'), id('pa/src/t.ts', 4, 'tk3'), id('pa/src/t.ts', 5, 'o1')
-local tm = {
-  graph = index.graph { node(MK), node(TK1), node(TK2), node(TK3), node(O1) },
-  sigs = {
-    [MK] = sig({ 'In' }, 'Model'),
-    [TK1] = sig({ 'Model' }, 'Out'),
-    [TK2] = sig({ 'Model' }, 'Model'),
-    [TK3] = sig({ 'Model' }, 'boolean'),
-    [O1] = sig({ 'Out' }, 'In'),
-  },
-  flows = {
-    Model = { gives = { MK, TK2 }, takes = { { id = TK1 }, { id = TK2 }, { id = TK3 } }, decls = {} },
-    Out = { gives = { TK1 }, takes = { { id = O1 } }, decls = {} },
-    In = { gives = { O1 }, takes = { { id = MK } }, decls = {} },
-  },
-  ispkg = { pa = true },
-  pkgsorted = { 'pa' },
-  pkgcache = {},
-}
-eq({ data.gives(tm, TK1) }, { 'Out', true }, 'tk1 gives Out, a repo type')
-eq({ data.gives(tm, TK3) }, { 'boolean', false }, 'tk3 gives a boolean')
 io.stdout:write(('map: %d checks, %d failures\n'):format(checks, #failures))
 os.exit(#failures == 0 and 0 or 1)

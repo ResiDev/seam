@@ -98,17 +98,6 @@ function M.switch(name)
   to.show(M.place())
 end
 
---- The arrangement beside the one shown, `d` tabs to its right; none past either end.
----@param d integer
-function M.step(d)
-  local was = M.shown()
-  for i, a in ipairs(M.list) do
-    if a == was and M.list[i + d] then
-      return M.switch(M.list[i + d].name)
-    end
-  end
-end
-
 --- The tab strip at the head of the left column, `shown` lit: the string for a winbar, and
 --- its width. `compact`, only the tab shown has its name.
 ---@param shown 'tree'|'changes'|'threads'

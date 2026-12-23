@@ -139,7 +139,6 @@ local function base_name(t)
   end
   return parts[1]:match '^([%a_$][%w_$]*)%s*<' or parts[1]:match '^([%a_$][%w_$]*)$'
 end
-M.base_name = base_name
 
 -- the statement declaring a type on `line` of its file
 local function decl_node(C, line)
@@ -555,18 +554,6 @@ function M.near(m, path, line, col)
   end
 end
 
---- The uses of the binding at `line`, `col` after it, in its scope.
----@param path string
----@param line integer
----@param col integer
----@return { line: integer, col: integer, e: integer }[]
-function M.uses(path, line, col)
-  local C = file(path)
-  local n = C and C.root:named_descendant_for_range(line - 1, col, line - 1, col)
-  local b = n and REF[n:type()] and resolve(C, n)
-  return b and refs(C, b) or {}
-end
-
 --- The type of the expression node `n` in `path`, `{ text, written, made_by }`.
 ---@param m table
 ---@param path string
@@ -602,14 +589,6 @@ function M.binding_type(m, path, line, col)
   local n = C and C.root:named_descendant_for_range(line - 1, col, line - 1, col)
   local b = n and (REF[n:type()] or n:type() == 'shorthand_property_identifier_pattern') and resolve(C, n)
   return b and binding_type(m, C, b)
-end
-
---- The names a pattern binds: `{ node, field }` each.
----@param path string
----@param p any
----@return table[]
-function M.pattern(path, p)
-  return scope.pattern(p, file(path).src)
 end
 
 --- The tree and source of `path`, for what walks it.

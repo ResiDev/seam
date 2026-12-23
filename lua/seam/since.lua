@@ -307,14 +307,6 @@ function M.focused()
   return P ~= nil and api.nvim_get_current_win() == P.win
 end
 
---- What it shows, for the specs.
----@return seam.SinceRow[]|nil rows, integer|nil at
-function M.state()
-  if P then
-    return P.rows, api.nvim_win_get_cursor(P.win)[1]
-  end
-end
-
 --- Open it over the screen; `done` with the range picked, `closed` whether one was or not, before it.
 ---@param root string
 ---@param range seam.Range the one shown now, which the cursor starts on

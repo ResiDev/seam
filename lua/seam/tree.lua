@@ -6,10 +6,9 @@ local M = {}
 --- The package bar, or a space outside every package.
 ---@param r table
 ---@param pkg string|nil
----@param dim? boolean
-function M.bar(r, pkg, dim)
+function M.bar(r, pkg)
   if pkg and pkg ~= '.' then
-    r:add('▎', dim and 'SeamBarGrey' or theme.hue(pkg).bar)
+    r:add('▎', theme.hue(pkg).bar)
   else
     r:add ' '
   end
